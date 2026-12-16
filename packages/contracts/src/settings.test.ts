@@ -344,6 +344,21 @@ it.each(["chatgpt", "openai"])(
   },
 );
 
+it("enables CI status preferences for older clients and preserves opt-outs", () => {
+  const defaults = {
+    ciStatusPollingEnabled: true,
+    ciStatusShowDeployments: true,
+    ciStatusShowOtherRepos: true,
+  };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  for (const key of Object.keys(defaults)) {
+    const choices = { ...defaults, [key]: false };
+    expect(encodeClientSettings(decodeClientSettings(choices))).toMatchObject(choices);
+  }
+});
+
 it("defaults privacy off with path masking ready and preserves independent choices", () => {
   const defaults = { privacyModeEnabled: false, privacyModeMaskPaths: true };
   expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);

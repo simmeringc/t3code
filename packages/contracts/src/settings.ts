@@ -443,6 +443,9 @@ export const ClientSettingsSchema = Schema.Struct({
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
+  ciStatusPollingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  ciStatusShowDeployments: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  ciStatusShowOtherRepos: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   privacyModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   privacyModeMaskPaths: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   zenModeScope: ZenModeScope.pipe(

@@ -502,6 +502,15 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
       ? [gt`Diff colors`]
       : []),
+    ...(settings.ciStatusPollingEnabled !== DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled
+      ? [gt`Refresh CI status automatically`]
+      : []),
+    ...(settings.ciStatusShowDeployments !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments
+      ? [gt`Show GitHub deployments`]
+      : []),
+    ...(settings.ciStatusShowOtherRepos !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos
+      ? [gt`Show other repos`]
+      : []),
     ...(settings.privacyModeEnabled !== DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled
       ? [gt`Screen-share privacy mode`]
       : []),
@@ -762,6 +771,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     updateSettings({
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
+      ciStatusPollingEnabled: DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled,
+      ciStatusShowDeployments: DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments,
+      ciStatusShowOtherRepos: DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos,
       privacyModeEnabled: DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled,
       privacyModeMaskPaths: DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths,
       zenModeScope: DEFAULT_UNIFIED_SETTINGS.zenModeScope,
@@ -2023,6 +2035,93 @@ export function DiffsSettingsPanel() {
           }
         />
         <PullRequestLinksOpenInAppSetting />
+      </SettingsSection>
+      <SettingsSection
+        id="ci-status"
+        title={gt`CI & deploys`}
+        headerAction={
+          <Button
+            size="xs"
+            variant="outline"
+            render={<Link to="/settings/appearance" hash="thread-details-items" />}
+          >
+            {gt`Customize thread details`}
+          </Button>
+        }
+      >
+        <SettingsRow
+          devicePreference
+          {...setting("ci-status-polling")}
+          description={gt`Refresh every 60 seconds, or every 20 seconds while a workflow is active. You can always refresh manually.`}
+          resetAction={
+            settings.ciStatusPollingEnabled !== DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset automatic CI refresh to default`}
+                onClick={() =>
+                  updateSettings({
+                    ciStatusPollingEnabled: DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.ciStatusPollingEnabled}
+              onCheckedChange={(checked) => updateSettings({ ciStatusPollingEnabled: checked })}
+              aria-label={gt`Refresh CI status automatically`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("ci-status-deployments")}
+          description={gt`Show deployments recorded on GitHub, with links to environments or logs when available.`}
+          resetAction={
+            settings.ciStatusShowDeployments !==
+            DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset GitHub deployment visibility to default`}
+                onClick={() =>
+                  updateSettings({
+                    ciStatusShowDeployments: DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.ciStatusShowDeployments}
+              onCheckedChange={(checked) => updateSettings({ ciStatusShowDeployments: checked })}
+              aria-label={gt`Show GitHub deployments`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("ci-status-other-repos")}
+          description={gt`Add an expandable list of the latest workflow runs in other tracked GitHub repositories.`}
+          resetAction={
+            settings.ciStatusShowOtherRepos !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset other repo visibility to default`}
+                onClick={() =>
+                  updateSettings({
+                    ciStatusShowOtherRepos: DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.ciStatusShowOtherRepos}
+              onCheckedChange={(checked) => updateSettings({ ciStatusShowOtherRepos: checked })}
+              aria-label={gt`Show other repos`}
+            />
+          }
+        />
       </SettingsSection>
     </SettingsPageContainer>
   );

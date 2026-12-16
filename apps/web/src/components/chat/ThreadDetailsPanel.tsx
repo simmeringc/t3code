@@ -22,6 +22,7 @@ import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadDetailsCiPanel } from "./ThreadDetailsCiPanel";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadDetailsProjectPlan } from "./ThreadDetailsProjectPlan";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
@@ -292,6 +293,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 activeThreadRef={activeThreadRef}
                 {...(props.draftId ? { draftId: props.draftId } : {})}
                 {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+              />
+            ) : null,
+          ciStatus:
+            offersGit && folderIsRepo && density === "full" && visible.ciStatus ? (
+              <ThreadDetailsCiPanel
+                environmentId={props.environmentId}
+                projectId={props.projectId}
+                worktreePath={props.worktreePath}
               />
             ) : null,
           repositories: show.repositories ? (
