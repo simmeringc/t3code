@@ -66,13 +66,25 @@ function baseAlias(kind: EntityKind, id: string): string {
   }
 }
 
+function normalizePathForComparison(value: string): string {
+  const normalized = value.replaceAll("\\", "/");
+  if (/^\/+$/.test(normalized)) return "/";
+  if (/^[A-Za-z]:\/+$/.test(normalized)) return `${normalized.slice(0, 2)}/`;
+  return normalized.replace(/\/+$/, "");
+}
+
 export function createPrivacyLabelMasker(
   { enabled }: PrivacyMaskConfig,
   kind: EntityKind,
   knownIds?: readonly string[],
 ): (value: string, stableId?: string) => string {
   if (!enabled) return (value) => value;
-  if (!knownIds?.length) return (value: string, id = value) => baseAlias(kind, id);
+  if (!knownIds?.length) {
+    return (value: string, id?: string) => {
+      if (id === undefined && value.trim() === "") return value;
+      return baseAlias(kind, id ?? value);
+    };
+  }
   const counts = new Map<string, number>();
   const aliases = new Map<string, string>();
   const separator = kind === "branch" || kind === "repo" || kind === "worktree" ? "-" : " ";
@@ -82,7 +94,11 @@ export function createPrivacyLabelMasker(
     counts.set(base, count);
     aliases.set(id, count === 1 ? base : `${base}${separator}${count}`);
   }
-  return (value: string, id = value) => aliases.get(id) ?? baseAlias(kind, id);
+  return (value: string, id?: string) => {
+    if (id === undefined && value.trim() === "") return value;
+    const stableId = id ?? value;
+    return aliases.get(stableId) ?? baseAlias(kind, stableId);
+  };
 }
 
 export type PrivacyTextToken =
@@ -122,15 +138,20 @@ export function createPrivacyMasker(config: PrivacyMaskConfig, catalog: PrivacyM
   };
   const worktree = label("worktree", catalog.knownWorktreeIds);
   function path(value: string, projectId?: string, root = value) {
-    if (!enabled || !maskPaths) return value;
+    if (!enabled || !maskPaths || value.trim() === "") return value;
+    const normalizedValue = normalizePathForComparison(value);
+    const normalizedRoot = normalizePathForComparison(root);
     const workspace = `~/workspace/${labels
-      .project(projectId ?? root)
+      .project(projectId ?? normalizedRoot)
       .toLowerCase()
       .replaceAll(" ", "-")}`;
-    return value === root ? workspace : `${workspace}/${worktree(value)}`;
+    return normalizedValue === normalizedRoot
+      ? workspace
+      : `${workspace}/${worktree(normalizedValue)}`;
   }
   function url(value: string, repoId = value) {
-    return enabled && maskPaths ? `https://example.invalid/${labels.repo(repoId)}` : value;
+    if (!enabled || !maskPaths || value.trim() === "") return value;
+    return `https://example.invalid/${labels.repo(repoId)}`;
   }
   const fields = { ...labels, url };
   function text(value: string, tokens: readonly PrivacyTextToken[]) {

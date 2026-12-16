@@ -8,6 +8,8 @@ import { environmentThreadShells } from "../state/threads";
 import {
   getClientSettings,
   isClientSettingsHydrated,
+  subscribeClientSettings,
+  subscribeClientSettingsHydration,
   useClientSettings,
   useClientSettingsHydrated,
 } from "./useSettings";
@@ -44,6 +46,19 @@ export function getPrivacyMasker() {
   return appAtomRegistry.get(
     privacyAtom(isClientSettingsHydrated(), privacyModeEnabled, privacyModeMaskPaths),
   );
+}
+
+export function subscribePrivacyMask(listener: () => void): () => void {
+  const unsubSettings = subscribeClientSettings(listener);
+  const unsubHydration = subscribeClientSettingsHydration(listener);
+  const unsubProjects = appAtomRegistry.subscribe(environmentProjects.projectRefsAtom, listener);
+  const unsubThreads = appAtomRegistry.subscribe(environmentThreadShells.threadRefsAtom, listener);
+  return () => {
+    unsubSettings();
+    unsubHydration();
+    unsubProjects();
+    unsubThreads();
+  };
 }
 
 export function usePrivacyMask() {
