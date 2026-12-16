@@ -56,6 +56,8 @@ import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 interface RightPanelActionsInput {
+  readonly togglePanelPresentation?: (kind?: "preview" | "diff") => boolean;
+  readonly toggleDetailsPresentation?: () => void;
   readonly activeThreadRef: ScopedThreadRef | null;
   readonly activeProject: EnvironmentProject | null;
   readonly activeRightPanelSurface: RightPanelSurface | null;
@@ -137,6 +139,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useDiffPanelStore.getState().byThreadKey[scopedThreadKey(activeThreadRef)]?.kind ===
         "tool-call";
     if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
+    if (input.togglePanelPresentation?.("diff")) return;
     if (diffOpen) return close(activeThreadRef);
     onDiffPanelOpen?.();
     open(activeThreadRef, "diff");
@@ -233,6 +236,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const closePreviewPanelStable = useStableCallback(closePreviewPanel);
   const togglePreviewPanel = () => {
     if (!activeThreadRef || !browserAvailable) return;
+    if (input.togglePanelPresentation?.("preview")) return;
     if (previewPanelOpen) {
       closePreviewPanel();
       return;
@@ -284,7 +288,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const activateRightPanelSurfaceStable = useStableCallback(activateRightPanelSurface);
   const toggleRightPanel = () => {
-    if (!activeThreadRef) return;
+    if (!activeThreadRef || input.togglePanelPresentation?.()) return;
     if (rightPanelOpen) {
       closePreviewPanel();
       return;
@@ -296,6 +300,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const toggleRightPanelStable = useStableCallback(toggleRightPanel);
   const toggleThreadPanel = () => {
     if (!activeThreadRef) return;
+    if (input.toggleDetailsPresentation) return input.toggleDetailsPresentation();
     const store = useRightPanelStore.getState();
     if (threadPanelPresentation === "inline") {
       const open = selectThreadPanelOpen(

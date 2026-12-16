@@ -1703,6 +1703,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             forwarded.command === "workspace.focusPrevious" ||
             forwarded.command === "preview.focusUrl" ||
             forwarded.command === "thread.copyReference" ||
+            forwarded.command === "workspace.toggleZen" ||
             forwarded.command === "recap.toggle" ||
             forwarded.command === "thread.rename" ||
             forwarded.command === "thread.archive"

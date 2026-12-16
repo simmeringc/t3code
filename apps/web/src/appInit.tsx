@@ -9,6 +9,7 @@ import { createBrowserHistory, createHashHistory } from "@tanstack/react-router"
 import * as Schema from "effect/Schema";
 import { getMessages, msg, onLocaleChange } from "gt-react";
 
+import { effectiveChatWidth, useZenModeStore } from "./zenModeStore";
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
@@ -85,9 +86,9 @@ function startClientAppearance(): void {
     if (previous?.diffColorScheme !== settings.diffColorScheme) {
       root.dataset.diffColorScheme = settings.diffColorScheme;
     }
-    if (previous?.chatWidth !== settings.chatWidth) {
-      root.dataset.chatWidth = settings.chatWidth;
-    }
+    const width = effectiveChatWidth(useZenModeStore.getState().active, settings);
+    if (root.dataset.chatWidth !== width) root.dataset.chatWidth = width;
+    if (previous?.chatWidth !== settings.chatWidth) root.dataset.baseChatWidth = settings.chatWidth;
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
       root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
     }
@@ -124,6 +125,9 @@ function startClientAppearance(): void {
       });
     }
   };
+  useZenModeStore.subscribe((state, previous) => {
+    if (state.active !== previous.active) apply();
+  });
   subscribeClientSettings(apply);
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
   apply();

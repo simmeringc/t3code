@@ -205,6 +205,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
 }
 
 function SidebarProvider({
+  desktopPresentation,
   defaultOpen = true,
   storageKey,
   className,
@@ -212,17 +213,24 @@ function SidebarProvider({
   children,
   ...props
 }: React.ComponentProps<"div"> & {
+  desktopPresentation?: Pick<SidebarContextProps, "open" | "setOpen"> | undefined;
   defaultOpen?: boolean;
   storageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const m = useStableCallback(useMessages());
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
-  const { open, openMobile } = React.useSyncExternalStore(
+  const { open: storedOpen, openMobile } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
     store.getSnapshot,
   );
+  const presentation = isMobile ? undefined : desktopPresentation;
+  const open = presentation?.open ?? storedOpen;
+  const toggleSidebar = useStableCallback(() => {
+    if (presentation) presentation.setOpen(!presentation.open);
+    else store.toggle();
+  });
   const [mobileSheetMounted, setMobileSheetMounted] = React.useState(false);
   if (openMobile && !mobileSheetMounted) {
     setMobileSheetMounted(true);
@@ -240,10 +248,10 @@ function SidebarProvider({
     openMobile,
     mobileSheetMounted,
     setMobileSheetMounted,
-    setOpen: store.setOpen,
+    setOpen: presentation?.setOpen ?? store.setOpen,
     setOpenMobile: store.setOpenMobile,
     state,
-    toggleSidebar: store.toggle,
+    toggleSidebar,
     onCollapse: store.onCollapse,
   };
   const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };

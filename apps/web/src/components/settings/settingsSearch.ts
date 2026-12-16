@@ -409,6 +409,24 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "zen-mode",
+    title: msg("Zen mode"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus mode distraction free session hide panels")],
+  },
+  {
+    id: "zen-mode-scope",
+    title: msg("Zen mode scope"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus sidebars thread details right panel terminal drawer")],
+  },
+  {
+    id: "zen-mode-expand-chat",
+    title: msg("Expand chat width in Zen mode"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus comfortable wide messages composer")],
+  },
+  {
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",

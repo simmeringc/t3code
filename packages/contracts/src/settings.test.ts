@@ -344,6 +344,20 @@ it.each(["chatgpt", "openai"])(
   },
 );
 
+it("defaults Zen preferences without persisting the session", () => {
+  const defaults = { zenModeScope: "sidebars-and-right-panel", zenModeExpandChat: false };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  for (const zenModeScope of ["sidebars", "sidebars-and-right-panel", "all"]) {
+    const choices = { zenModeScope, zenModeExpandChat: true };
+    const encoded = encodeClientSettings(decodeClientSettings({ ...choices, zenModeActive: true }));
+    expect(encoded).toMatchObject(choices);
+    expect(encoded).not.toHaveProperty("zenModeActive");
+  }
+  expect(() => decodeClientSettings({ zenModeScope: "unknown" })).toThrow();
+});
+
 it("defaults missing Recap and plan board settings and preserves explicit choices across versions", () => {
   const defaults = {
     recapSidebarBadgeEnabled: true,

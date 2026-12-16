@@ -70,6 +70,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",
+  "workspace.toggleZen",
   "recap.toggle",
   "sidebar.toggleBoring",
   "project.addLocal",

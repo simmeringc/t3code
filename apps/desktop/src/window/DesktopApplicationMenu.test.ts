@@ -393,6 +393,32 @@ describe("DesktopApplicationMenu", () => {
       }
     }),
   );
+  it.effect("exposes Zen Mode in the View menu and dispatches workspace.toggleZen", () =>
+    Effect.gen(function* () {
+      const selectedAction = yield* Deferred.make<string>();
+      const applicationMenuTemplate =
+        yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+
+      yield* configureMenu(selectedAction, applicationMenuTemplate, { platform: "darwin" });
+
+      const template = yield* Deferred.await(applicationMenuTemplate);
+      const viewMenu = template.find((item) => item.label === "View");
+      assert.isDefined(viewMenu);
+      if (!Array.isArray(viewMenu.submenu)) {
+        throw new Error("Expected View menu submenu to be an array.");
+      }
+
+      const zenMode = viewMenu.submenu.find((item) => item.label === "Zen Mode");
+      assert.isUndefined(zenMode?.accelerator);
+      if (typeof zenMode?.click !== "function") {
+        throw new Error("Expected Zen Mode menu item to have a click handler.");
+      }
+
+      zenMode.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
+      assert.equal(yield* Deferred.await(selectedAction), "workspace.toggleZen");
+    }),
+  );
+
   it.effect("exposes Add Local Project… in the File menu and dispatches project.addLocal", () =>
     Effect.gen(function* () {
       const selectedAction = yield* Deferred.make<string>();

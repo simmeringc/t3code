@@ -449,6 +449,11 @@ export const make = Effect.gen(function* () {
             click: zoomClick("out"),
           },
           { type: "separator" },
+          {
+            label: m(msg("Zen Mode")),
+            click: () =>
+              runMenuEffect("workspace.toggleZen", dispatchMenuAction("workspace.toggleZen")),
+          },
           { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },
         ],
       },

@@ -67,6 +67,7 @@ import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
 import {
+  isZenModeToggleShortcut,
   isRecapToggleShortcut,
   isBoringSidebarToggleShortcut,
   isDiffToggleShortcut,
@@ -1203,6 +1204,7 @@ function TerminalSessionViewport({
           isTerminalNewShortcut(event, currentKeybindings, options) ||
           isTerminalCycleShortcut(event, currentKeybindings, options) ||
           isDiffToggleShortcut(event, currentKeybindings, options) ||
+          isZenModeToggleShortcut(event, currentKeybindings, options) ||
           isRecapToggleShortcut(event, currentKeybindings, options) ||
           isBoringSidebarToggleShortcut(event, currentKeybindings, options) ||
           // Match Sidebar's context, or a key it will reject skips the shell.

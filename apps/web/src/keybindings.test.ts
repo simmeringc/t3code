@@ -14,6 +14,7 @@ import {
 import {
   findStepFromShortcut,
   formatShortcutLabel,
+  isZenModeToggleShortcut,
   isRecapToggleShortcut,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -836,6 +837,32 @@ describe("composer and pull request shortcuts", () => {
       }),
       "⌃⌥⇧⌘V",
     );
+  });
+
+  it("matches Hyper+Z by glyph or physical key only on macOS", () => {
+    for (const [key, code] of [
+      ["Ω", "KeyZ"],
+      ["Dead", "KeyZ"],
+      ["Z", "KeyZ"],
+    ] as const) {
+      const chord = event({
+        key,
+        code,
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
+      assert.isTrue(
+        isZenModeToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context: { terminalFocus: true },
+        }),
+      );
+      assert.isFalse(
+        isZenModeToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux x86_64" }),
+      );
+    }
   });
 
   it("matches Hyper+I by glyph or physical key only on macOS", () => {
