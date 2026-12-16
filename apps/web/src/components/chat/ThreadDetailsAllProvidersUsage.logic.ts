@@ -14,6 +14,7 @@ import { type M, mSource, msg } from "gt-react";
 import { nextPoolReset, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 interface LimitWindow extends ServerProviderUsageWindow {
+  readonly windowKey: string;
   readonly sampleKey: string;
   readonly checkedAt: string;
 }
@@ -41,7 +42,12 @@ export function collectAllProviderLimitPools(
 ): ProviderLimitPool[] {
   const { environmentId, providers, sources, providerInstanceId, model } = input;
   const pools: ProviderLimitPool[] = [];
-  const activeFamily = /^(claude|gpt)-/i.test(model ?? "") ? "Claude" : "Gemini";
+  const activeProvider = providers.find((entry) => entry.instanceId === providerInstanceId);
+  const resolvedModel =
+    activeProvider && model
+      ? (activeProvider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model)
+      : model;
+  const activeFamily = /^(claude|gpt)-/i.test(resolvedModel ?? "") ? "Claude" : "Gemini";
   for (const provider of providers) {
     if (
       !provider.enabled ||
@@ -59,16 +65,22 @@ export function collectAllProviderLimitPools(
       const family =
         driver !== "antigravity" ? "" : window.id.startsWith("3p-") ? "Claude" : "Gemini";
       const windows = groups.get(family) ?? [];
+      const parsedReset = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+      // Quantize resetsAt to 5-minute buckets so API sub-second/few-second jitter does not fragment burst history.
+      const resetBucket = Number.isFinite(parsedReset)
+        ? Math.round(parsedReset / (5 * 60_000))
+        : null;
       windows.push({
         ...window,
         checkedAt,
+        windowKey: JSON.stringify([environmentId, instanceId, family, source, window.id]),
         sampleKey: JSON.stringify([
           environmentId,
           instanceId,
           family,
           source,
           window.id,
-          window.resetsAt,
+          resetBucket,
         ]),
       });
       groups.set(family, windows);
@@ -150,12 +162,12 @@ export function forecastLimitPools(
       return { window, forecast, runsOutAt };
     });
     const tightest = windows.reduce((best, row) => {
-      if (row.runsOutAt !== best.runsOutAt) {
-        return (row.runsOutAt ?? Infinity) < (best.runsOutAt ?? Infinity) ? row : best;
-      }
       if (row.forecast.tone !== best.forecast.tone) {
         const rank = { calm: 0, amber: 1, red: 2 };
         return rank[row.forecast.tone] > rank[best.forecast.tone] ? row : best;
+      }
+      if (row.runsOutAt !== best.runsOutAt) {
+        return (row.runsOutAt ?? Infinity) < (best.runsOutAt ?? Infinity) ? row : best;
       }
       return row.forecast.projectedPercent > best.forecast.projectedPercent ? row : best;
     });

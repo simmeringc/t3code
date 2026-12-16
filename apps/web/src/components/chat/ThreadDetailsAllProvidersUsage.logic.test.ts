@@ -122,5 +122,72 @@ describe("all-provider pools", () => {
     expect(
       new Set([...pools, ...remote, ...reset].map((pool) => pool.windows[0]?.sampleKey)).size,
     ).toBe(4);
+    const jittered = collectAllProviderLimitPools(
+      {
+        ...input,
+        providers: [
+          {
+            ...codex,
+            usageLimits: {
+              checkedAt,
+              windows: [{ ...session, resetsAt: "2026-05-01T15:00:01.420Z" }],
+            },
+          },
+        ],
+      },
+      now,
+    );
+    expect(jittered[0]?.windows[0]?.sampleKey).toBe(pools[0]?.windows[0]?.sampleKey);
+    expect(jittered[0]?.windows[0]?.windowKey).toBe(pools[0]?.windows[0]?.windowKey);
+    expect(reset[0]?.windows[0]?.windowKey).toBe(pools[0]?.windows[0]?.windowKey);
+  });
+
+  it("prioritizes red ceilings over amber projections and resolves Antigravity model aliases", () => {
+    const aliasedProvider: ServerProvider = {
+      ...provider,
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          aliases: ["antigravity-default"],
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "5h",
+            usedPercent: 92,
+            resetsAt: "2026-05-01T12:10:00Z",
+          },
+          {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent: 15,
+            resetsAt: "2026-05-08T11:00:00Z",
+          },
+          { id: "3p-weekly", kind: "weekly", label: "Weekly", usedPercent: 5 },
+        ],
+      },
+    };
+    const pools = collectAllProviderLimitPools(
+      { ...input, providers: [aliasedProvider], model: "antigravity-default" },
+      now,
+    );
+    expect(pools.find((pool) => pool.label === "AGY · Claude")?.active).toBe(true);
+    expect(pools.find((pool) => pool.label === "AGY · Gemini")?.active).toBe(false);
+    const [gemini] = forecastLimitPools(
+      pools.filter((pool) => pool.label === "AGY · Gemini"),
+      now,
+      new Map(),
+      "UTC",
+    );
+    expect(gemini?.tightest.window.id).toBe("gemini-5h");
+    expect(gemini?.tightest.forecast.tone).toBe("red");
   });
 });

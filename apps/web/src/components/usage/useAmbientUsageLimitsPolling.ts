@@ -73,6 +73,25 @@ function publish() {
   for (const listener of listeners) listener();
 }
 
+async function runEnvironmentLimitsRefresh(
+  environmentId: EnvironmentId,
+  refreshProviders: (args: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly limitsOnly: true; readonly fresh: boolean };
+  }) => Promise<unknown>,
+  fresh: boolean,
+) {
+  pending.add(environmentId);
+  publish();
+  try {
+    await refreshProviders({ environmentId, input: { limitsOnly: true, fresh } });
+    refreshed.set(environmentId, Date.now());
+  } finally {
+    pending.delete(environmentId);
+    publish();
+  }
+}
+
 export function useUsageBurstSamples() {
   return useSyncExternalStore(subscribe, () => samples);
 }
@@ -123,12 +142,7 @@ export function useAmbientUsageLimitsPolling(
     if (!enabled || view.document.hidden || pending.has(environmentId)) return;
     // A second visible panel may already have completed its refresh on the same timer tick.
     if (!fresh && (refreshed.get(environmentId) ?? null) !== lastRefresh) return;
-    pending.add(environmentId);
-    publish();
-    await refreshProviders({ environmentId, input: { limitsOnly: true, fresh } });
-    refreshed.set(environmentId, Date.now());
-    pending.delete(environmentId);
-    publish();
+    await runEnvironmentLimitsRefresh(environmentId, refreshProviders, fresh);
   }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Re-arm the owner window's timer when visibility, activity or a shared refresh changes.
