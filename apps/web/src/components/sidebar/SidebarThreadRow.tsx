@@ -92,7 +92,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import { formatRelativeTime } from "../../timestampFormat";
+import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -710,6 +710,8 @@ const TOP_STATUS_ICONS = {
   woke: AlarmClockFilledIcon,
 } as const;
 
+const SIDEBAR_DONE_STATUS_CLASS_NAME = "text-success-foreground";
+
 export function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
   const Icon = TOP_STATUS_ICONS[props.icon];
   // Icons center on the line box; Inter's caps sit half a pixel above its middle.
@@ -793,7 +795,7 @@ export function resolveThreadStatusPresentation(
                       ? {
                           label: gt({ context: "thread status" })`Done`,
                           icon: "done" as const,
-                          className: "text-success-foreground",
+                          className: SIDEBAR_DONE_STATUS_CLASS_NAME,
                         }
                       : null;
 }

@@ -251,8 +251,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             title: didArchive
               ? messages(msg("Thread archived, but navigation failed"))
               : messages(msg("Failed to archive thread")),
-            description:
-              thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+            description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
           }),
         );
       }
@@ -262,8 +261,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           stackedThreadToast({
             type: "error",
             title: messages(msg("Failed to archive thread")),
-            description:
-              thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+            description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
           }),
         );
       })
