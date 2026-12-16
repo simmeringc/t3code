@@ -150,7 +150,7 @@ export function UsageProjectBreakdownTable({ analytics, metric, onProject }: Bre
                 </td>
                 <td className="text-start">
                   <div
-                    className="flex h-1.5 min-w-28 overflow-hidden rounded-full bg-muted"
+                    className="flex h-1.5 min-w-44 overflow-hidden rounded-full bg-muted"
                     role="img"
                     aria-label={providers}
                   >
