@@ -449,6 +449,13 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import {
+  RecapError,
+  RecapGetInput,
+  RecapGetResult,
+  RecapRefreshInput,
+  RecapRefreshResult,
+} from "./recap.ts";
 import { UsageAnalyticsInput, UsageAnalyticsSummary } from "./usageAnalytics.ts";
 import {
   StorageCleanupReport,
@@ -703,6 +710,8 @@ export const WS_METHODS = {
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
+  recapGet: "recap.get",
+  recapRefresh: "recap.refresh",
   usageGetAnalytics: "usage.getAnalytics",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1339,6 +1348,18 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsRecapGetRpc = Rpc.make(WS_METHODS.recapGet, {
+  payload: RecapGetInput,
+  success: RecapGetResult,
+  error: Schema.Union([RecapError, EnvironmentAuthorizationError]),
+});
+
+const WsRecapRefreshRpc = Rpc.make(WS_METHODS.recapRefresh, {
+  payload: RecapRefreshInput,
+  success: RecapRefreshResult,
+  error: Schema.Union([RecapError, EnvironmentAuthorizationError]),
 });
 
 const WsUsageGetAnalyticsRpc = Rpc.make(WS_METHODS.usageGetAnalytics, {
@@ -2862,6 +2883,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsRecapGetRpc,
+  WsRecapRefreshRpc,
   WsUsageGetAnalyticsRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
