@@ -1,12 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import { totalTokens } from "@t3tools/provider-core/server/usage";
+import * as Schema from "effect/Schema";
 
 import {
-  type CodexScanState,
+  CodexScanState,
   codexUsageFormat,
   initialCodexScanState,
   parseCodexLine as parseCodexRecords,
 } from "./codexUsage.ts";
+
+const decodeScanState = Schema.decodeSync(CodexScanState);
 
 function parseCodexLine(line: string, state: CodexScanState) {
   const records = parseCodexRecords(line, state);
@@ -72,6 +75,18 @@ describe("parseCodexLine", () => {
     expect(record?.totals.uncachedInputTokens).toBe(19239 - 11008);
     expect(record?.totals.cachedInputTokens).toBe(11008);
     expect(record?.totals.reasoningTokens).toBe(116);
+  });
+
+  it("carries the session directory until a turn changes it, including old scan states", () => {
+    const state = decodeScanState(initialCodexScanState());
+    codexUsageFormat.parseProjected(
+      { type: "session_meta", payload: { id: "s", cwd: "/repo" } },
+      state,
+    );
+    parseCodexLine(turnContext, state);
+    expect(parseCodexLine(tokenCount(100, 0, 10, 0), state)?.cwd).toBe("/repo");
+    codexUsageFormat.parseProjected({ type: "turn_context", payload: { cwd: "/worktree" } }, state);
+    expect(parseCodexLine(tokenCount(120, 0, 15, 0), state)?.cwd).toBe("/worktree");
   });
 
   it("skips a repeated token_count so deltas are not double counted", () => {
@@ -149,7 +164,7 @@ describe("parseCodexLine", () => {
     const line = (type: string, time: string, payload: Record<string, unknown>) =>
       JSON.stringify({ type, timestamp: `2026-11-0${time}Z`, payload });
     const context = (time: string, turn_id: string, model: string) =>
-      line("turn_context", time, { turn_id, model });
+      line("turn_context", time, { turn_id, model, cwd: "/workspace/" + turn_id });
     const tier = (time: string, service_tier: string) =>
       line("event_msg", time, {
         type: "thread_settings_applied",
@@ -179,6 +194,14 @@ describe("parseCodexLine", () => {
       snapshot("2T00:00:07", counters(200, 30), counters(580, 75)),
     ].flatMap((value) => parseCodexRecords(value, state));
 
+    expect(parsed.map((record) => record.cwd)).toEqual([
+      "/workspace/turn-1",
+      "/workspace/turn-1",
+      "/workspace/turn-1",
+      "/workspace/turn-2",
+      "/workspace/turn-2",
+      "/workspace/turn-3",
+    ]);
     const at = (time: string) => Date.parse(`2026-11-0${time}Z`);
     expect(
       parsed.map((record) => ({
