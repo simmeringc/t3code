@@ -43,7 +43,8 @@ export function useUsageProjectLabel() {
       ids.set(id, ids.has(id) ? id : projectKey({ environmentId, projectId: id }));
     }
   }
-  return (label: string, key: string) => mask.project(label, ids.get(key) ?? key);
+  return (label: string, key: string) =>
+    key === "__unattributed__" ? label : mask.project(label, ids.get(key) ?? key);
 }
 
 type BreakdownProps<Fields extends keyof DashboardAnalytics = keyof DashboardAnalytics> = {
@@ -453,12 +454,14 @@ export function UsageSessionBreakdownTable({
                     onClick={() => onProject(row.projectKey, row.projectLabel)}
                   >
                     <span className="max-w-32 truncate">
-                      {mask.project(
-                        row.projectLabel,
-                        row.projectId
-                          ? projectKey({ environmentId, projectId: row.projectId })
-                          : row.projectKey,
-                      )}
+                      {row.projectKey === "__unattributed__"
+                        ? row.projectLabel
+                        : mask.project(
+                            row.projectLabel,
+                            row.projectId
+                              ? projectKey({ environmentId, projectId: row.projectId })
+                              : row.projectKey,
+                          )}
                     </span>
                   </Button>
                 </td>

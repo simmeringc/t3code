@@ -1376,6 +1376,7 @@ function UsageCoverageNotice({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const mask = usePrivacyMask();
   const failed = environments.filter((environment) => environment.error !== null);
   const mismatchByEnvironment = new Map(
     contractMismatches.map((mismatch) => [mismatch.environmentId, mismatch]),
@@ -1392,17 +1393,23 @@ function UsageCoverageNotice({
     <div className="flex flex-col gap-1 border-t border-border px-2 py-2 text-xs text-muted-foreground">
       {failed.map((environment) => (
         <span key={environment.label}>
-          {gt`${{ environment: environment.label }}: ${{ error: environment.error }}`}
+          {gt`${{ environment: mask.environment(environment.label, environment.environmentId) }}: ${{ error: environment.error }}`}
         </span>
       ))}
       {incompatible.map(({ environment, mismatch }) => (
         <span key={environment.environmentId}>
-          {formatUsageContractMismatch(environment.label, mismatch, m)}
+          {formatUsageContractMismatch(
+            mask.environment(environment.label, environment.environmentId),
+            mismatch,
+            m,
+          )}
         </span>
       ))}
       {duplicateSources.length > 0 ? (
         <span>
-          {gt`Counted once across environments sharing a transcript directory: ${{ sources: duplicateSources.join(", ") }}`}
+          {mask.enabled
+            ? gt`Counted once across environments sharing a transcript directory`
+            : gt`Counted once across environments sharing a transcript directory: ${{ sources: duplicateSources.join(", ") }}`}
         </span>
       ) : null}
     </div>
