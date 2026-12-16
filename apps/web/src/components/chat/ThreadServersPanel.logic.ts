@@ -107,7 +107,14 @@ function portRow(
     pid,
     host: server?.host ?? tcp!.host,
     url,
-    protocol: tcp?.protocol ?? (url?.startsWith("https:") ? "https" : "http"),
+    protocol:
+      tcp && tcp.protocol !== "tcp"
+        ? tcp.protocol
+        : url?.startsWith("https:")
+          ? "https"
+          : url !== null
+            ? "http"
+            : "tcp",
     bindAddress: tcp?.bindAddress ?? null,
     startedAt: tcp?.startedAt ?? null,
     processName: tcp ? tcp.processName : (server?.processName ?? null),
