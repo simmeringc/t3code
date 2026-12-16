@@ -131,18 +131,25 @@ sqlite3 "$BACKUP" "PRAGMA integrity_check; SELECT MAX(migration_id) FROM effect_
 ### Emergency Rollback (if a new release breaks)
 
 1. Quit `T3` (`⌘Q`) and confirm no T3 server/app processes remain (`pgrep -lf '/Applications/T3\.app|statev2\.sqlite' || true`).
-2. Verify the pinned pre-upgrade backup exists, passes `integrity_check`, and contains `effect_sql_migrations` **before** moving anything; then reset Git, **quarantine** `statev2.sqlite` + its `-wal` and `-shm` sidecars (never copy over a live DB while leaving stale `-wal`/`-shm` behind!), and restore:
+2. Run the rollback inside a fail-fast subshell (`set -eu`) that verifies the rollback Git tag exists and the pinned backup exists, passes `integrity_check`, and contains `effect_sql_migrations` **before** running `git reset --hard`, quarantining `statev2.sqlite*` (including `-wal` and `-shm`), or restoring:
    ```sh
-   BACKUP="$HOME/.t3/local-backups/pinned/statev2-before-<TARGET>-<STAMP>.sqlite"
-   test -s "$BACKUP" && \
-     [ "$(sqlite3 "$BACKUP" "PRAGMA integrity_check;")" = "ok" ] && \
-     sqlite3 "$BACKUP" "SELECT MAX(migration_id) FROM effect_sql_migrations;"
-   git reset --hard "backup/custom-before-<TARGET>-<STAMP>"
-   QUAR="$HOME/.t3/local-backups/quarantine-$(date +%Y%m%d-%H%M%S)"
-   mkdir -p "$QUAR"
-   mv ~/.t3/userdata/statev2.sqlite* "$QUAR/"
-   cp "$BACKUP" ~/.t3/userdata/statev2.sqlite
-   sqlite3 ~/.t3/userdata/statev2.sqlite "PRAGMA integrity_check; SELECT MAX(migration_id) FROM effect_sql_migrations;"
+   (
+     set -eu
+     TARGET="<TARGET>"
+     STAMP="<STAMP>"
+     TAG="backup/custom-before-${TARGET}-${STAMP}"
+     BACKUP="$HOME/.t3/local-backups/pinned/statev2-before-${TARGET}-${STAMP}.sqlite"
+     git rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null
+     test -s "$BACKUP"
+     test "$(sqlite3 "$BACKUP" "PRAGMA integrity_check;")" = "ok"
+     test -n "$(sqlite3 "$BACKUP" "SELECT MAX(migration_id) FROM effect_sql_migrations;")"
+     git reset --hard "$TAG"
+     QUAR="$HOME/.t3/local-backups/quarantine-$(date +%Y%m%d-%H%M%S)"
+     mkdir -p "$QUAR"
+     mv ~/.t3/userdata/statev2.sqlite* "$QUAR/"
+     cp "$BACKUP" ~/.t3/userdata/statev2.sqlite
+     sqlite3 ~/.t3/userdata/statev2.sqlite "PRAGMA integrity_check; SELECT MAX(migration_id) FROM effect_sql_migrations;"
+   )
    ```
 3. Rebuild and install the previous commit: `./scripts/local-rebuild.sh`.
 
