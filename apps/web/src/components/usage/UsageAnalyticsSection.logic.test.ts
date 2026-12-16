@@ -5,6 +5,8 @@ import {
   deltaPercent,
   mergeUsageAnalytics,
   rankUsage,
+  rankModels,
+  providerBreakdown,
   toggleProject,
   type EnvironmentAnalytics,
 } from "./UsageAnalyticsSection.logic";
@@ -81,11 +83,17 @@ function source(
         },
       },
     ],
+    providerSessions: [{ provider, sessions }],
     models: [
       {
         provider,
         model,
         ...totals,
+        unpriced: false,
+        cachedInputTokens,
+        uncachedInputTokens: totalTokens - cachedInputTokens,
+        cacheCreationTokens: 0,
+        outputTokens: 0,
         previousCostUsd,
         previousTotalTokens: 0,
         costDeltaPercent: deltaPercent(costUsd, previousCostUsd),
@@ -145,7 +153,24 @@ describe("usage analytics across environments", () => {
   it("recomputes rates, trends and pool totals from counts instead of averaging percentages", () => {
     const a = source("local", 6, 100, 100, 2);
     const b = source("remote", 4, 300, 0, 6);
-    const merged = mergeUsageAnalytics([a, b])!;
+    const merged = mergeUsageAnalytics([
+      a,
+      {
+        ...b,
+        summary: {
+          ...b.summary,
+          models: [
+            {
+              ...b.summary.models[0]!,
+              uncachedInputTokens: 130,
+              cacheCreationTokens: 20,
+              outputTokens: 150,
+            },
+          ],
+        },
+      },
+    ])!;
+    expect(merged.providerSessions).toEqual([{ provider: "antigravity", sessions: 2 }]);
     expect(merged.insights).toMatchObject({
       totalCostUsd: 10,
       totalTokens: 400,
@@ -160,6 +185,11 @@ describe("usage analytics across environments", () => {
     ]);
     expect(merged.models).toMatchObject([
       {
+        cachedInputTokens: 100,
+        uncachedInputTokens: 130,
+        cacheCreationTokens: 20,
+        outputTokens: 150,
+        cacheHitPercent: 40,
         previousCostUsd: 8,
         costDeltaPercent: 25,
         tokensDeltaPercent: null,
@@ -183,6 +213,32 @@ describe("usage analytics across environments", () => {
       models: ["gemini"],
     });
     expect(a.summary.projects[0]?.burningNow).toBe(false);
+  });
+
+  it("ranks all providers by the selected metric and includes unpriced tokens without double-counting sessions", () => {
+    const first = source("local", 6, 10, 0, 0).summary.models[0]!;
+    const models = [
+      first,
+      { ...first, provider: "codex" as const, costUsd: 4, totalTokens: 100 },
+      { ...first, model: "unknown", unpriced: true, costUsd: 0, totalTokens: 40 },
+    ];
+    const sessions = [
+      { provider: "antigravity" as const, sessions: 1 },
+      { provider: "codex" as const, sessions: 2 },
+    ];
+    expect(providerBreakdown(models, sessions, "cost")).toMatchObject([
+      { provider: "antigravity", share: 0.6, sessions: 1, totalTokens: 50 },
+      { provider: "codex", share: 0.4, sessions: 2 },
+    ]);
+    expect(providerBreakdown(models, sessions, "tokens")[0]).toMatchObject({
+      provider: "codex",
+      share: 2 / 3,
+    });
+    expect(rankModels(models, "tokens").at(-1)?.model).toBe("unknown");
+    expect(providerBreakdown([models[2]!], sessions, "cost")[0]).toMatchObject({
+      share: 0,
+      unpriced: true,
+    });
   });
 
   it("joins consecutive activity from different sources and keeps the local daily winners", () => {

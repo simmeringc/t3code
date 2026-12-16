@@ -44,6 +44,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { UsageForecastFill } from "./UsageForecastFill";
 import { useUsageBurstSamples } from "./useAmbientUsageLimitsPolling";
 import {
   collectExternalUsageLinks,
@@ -159,12 +160,6 @@ function formatForecastTime(
     minute: "2-digit",
     ...(timestampFormat === "locale" ? {} : { hour12: timestampFormat === "12-hour" }),
   }).format(atMs);
-}
-
-function toneBarFillClass(tone: UsageForecast["tone"]): string {
-  if (tone === "red") return "bg-error/50";
-  if (tone === "amber") return "bg-warning/45";
-  return "bg-foreground/20 dark:bg-foreground/25";
 }
 
 function forecastPace(
@@ -431,7 +426,6 @@ function PoolSegment({
   readonly account: LimitAccount;
   readonly window: LimitPoolMember["window"];
   readonly reset: LimitPoolWindow["resets"][number] | undefined;
-  readonly refillPercent: number;
   readonly color: string;
   readonly now: number;
   readonly index: number;
@@ -478,13 +472,11 @@ function SegmentTriggers({
   window,
   reset,
   redeem,
-  refillPercent,
   color,
   now,
   index,
   showAccountName,
 }: SegmentPayload & {
-  readonly refillPercent: number;
   readonly color: string;
   readonly now: number;
   readonly index: number;
@@ -512,7 +504,6 @@ function SegmentTriggers({
         ? null
         : usageLimitDisplayPercent(timeLeft, showUsed);
   const [segmentRef, paceMark] = usePaceMark(paceTarget);
-  const customAccent = showAccountName ? normalizeProviderAccentColor(account.accentColor) : null;
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
@@ -542,13 +533,6 @@ function SegmentTriggers({
   ]
     .filter(Boolean)
     .join(", ");
-  const showRefillHatch = showAccountName && remaining < 100 && Boolean(reset) && refillPercent > 0;
-  const hatchWidth = Math.min(100 - remaining, refillPercent);
-  // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
-  const hatchPattern = {
-    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
-    backgroundSize: "7px 7px",
-  };
   return (
     <>
       <PopoverTrigger
@@ -566,42 +550,8 @@ function SegmentTriggers({
         }
       >
         <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
-          {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
           <div className="absolute inset-0" style={paceMark?.gap}>
-            <div
-              aria-hidden
-              className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
-              style={{ width: `${displayed}%` }}
-            >
-              {customAccent && forecast.tone === "calm" ? (
-                <div
-                  className="absolute inset-0 opacity-35"
-                  style={{ backgroundColor: customAccent }}
-                />
-              ) : (
-                <div className={cn("absolute inset-0", toneBarFillClass(forecast.tone))} />
-              )}
-              {showUsed && showRefillHatch && displayed > 0 ? (
-                <div
-                  aria-hidden
-                  className="absolute inset-y-0 right-0 opacity-20"
-                  style={{
-                    width: `${(hatchWidth / displayed) * 100}%`,
-                    ...hatchPattern,
-                  }}
-                />
-              ) : null}
-            </div>
-            {!showUsed && showRefillHatch ? (
-              <div
-                aria-hidden
-                className="absolute inset-y-0 right-0 opacity-20"
-                style={{
-                  width: `${hatchWidth}%`,
-                  ...hatchPattern,
-                }}
-              />
-            ) : null}
+            <UsageForecastFill forecast={forecast} showUsed={showUsed} />
           </div>
         </div>
         {paceMark ? (
@@ -613,25 +563,19 @@ function SegmentTriggers({
         ) : null}
         <span
           aria-hidden
-          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
+          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground tabular-nums @2xl/pool:hidden"
         >
-          {index}
+          <span className="rounded-sm bg-background/95 px-1 py-0.5">{index}</span>
         </span>
         <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
           {showAccountName ? (
-            <AccountName
-              account={account}
-              className="min-w-0 truncate font-medium text-foreground"
-            />
-          ) : null}
-          {/* A single-account bar repeats the headline percentage. */}
-          {showAccountName ? (
-            <span className="shrink-0 font-semibold text-foreground tabular-nums">
-              {usageLimitDisplayPercent(remaining, showUsed)}%
+            <span className="flex min-w-0 items-center gap-1.5 rounded-sm bg-background/95 px-1.5 py-0.5 text-foreground">
+              <AccountName account={account} className="min-w-0 truncate font-medium" />
+              <span className="shrink-0 font-semibold tabular-nums">{displayed}%</span>
             </span>
           ) : null}
           {resetsIn || credits ? (
-            <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
+            <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/95 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
               {refillIn ?? ""}
               {credits ? (
                 <>
@@ -747,7 +691,6 @@ function PoolBar({
               account={member.account}
               window={member.window}
               reset={restores.get(member.account.key)}
-              refillPercent={member.refillPercent}
               color={normalizeProviderAccentColor(member.account.accentColor) ?? color}
               now={now}
               index={position + 1}
@@ -945,6 +888,14 @@ function PoolSection({
   const label = providerDisplayLabel(pool.driver);
   const gt = useGT();
   const m = useMessages();
+  const checkedAt = Math.max(
+    ...pool.windows
+      .flatMap((window) =>
+        window.members.map(({ account }) => Date.parse(account.limits.checkedAt)),
+      )
+      .filter(Number.isFinite),
+  );
+  const ageMs = Math.max(0, now - checkedAt);
   const rawWindows = displayLimitWindows(pool);
   const windows =
     pool.driver === "antigravity"
@@ -974,6 +925,13 @@ function PoolSection({
         {links.map((link) => (
           <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
         ))}
+        {Number.isFinite(checkedAt) && (
+          <span className="ms-auto text-end text-2xs text-muted-foreground tabular-nums">
+            {ageMs < 60_000
+              ? gt`Updated just now`
+              : gt`Updated ${{ age: formatDuration(ageMs, m) }} ago`}
+          </span>
+        )}
       </div>
       {windows.map((window) => {
         const details =

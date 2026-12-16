@@ -17,6 +17,12 @@ export const UsageAnalyticsInput = Schema.Struct({
 export type UsageAnalyticsInput = typeof UsageAnalyticsInput.Type;
 
 const totals = { costUsd: Schema.Number, totalTokens: Schema.Number };
+const tokenComposition = {
+  cachedInputTokens: Schema.Number,
+  uncachedInputTokens: Schema.Number,
+  cacheCreationTokens: Schema.Number,
+  outputTokens: Schema.Number,
+};
 const breakdown = {
   ...totals,
   sessions: Schema.Number,
@@ -38,10 +44,7 @@ export const UsageAnalyticsSummary = Schema.Struct({
   insights: Schema.Struct({
     totalCostUsd: Schema.Number,
     totalTokens: Schema.Number,
-    cachedInputTokens: Schema.Number,
-    uncachedInputTokens: Schema.Number,
-    cacheCreationTokens: Schema.Number,
-    outputTokens: Schema.Number,
+    ...tokenComposition,
     cacheHitPercent: Schema.Number,
     cacheSavingsUsd: Schema.Number,
     peakDay: Schema.NullOr(Schema.Struct({ day: UsageDay, ...totals })),
@@ -83,10 +86,15 @@ export const UsageAnalyticsSummary = Schema.Struct({
       }),
     }),
   ),
+  providerSessions: Schema.Array(
+    Schema.Struct({ provider: UsageProviderKind, sessions: Schema.Number }),
+  ),
   models: Schema.Array(
     Schema.Struct({
       provider: UsageProviderKind,
       model: Schema.String,
+      unpriced: Schema.Boolean,
+      ...tokenComposition,
       ...breakdown,
       ...shares,
       previousCostUsd: Schema.Number,

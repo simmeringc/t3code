@@ -19,10 +19,13 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { metricValue, type ActivityMetric } from "./UsageActivityHeatmap.logic";
 import {
+  providerBreakdown,
   rankUsage,
   ratio,
+  type BreakdownModel,
   type DashboardAnalytics,
   type Model,
+  type TokenComposition,
 } from "./UsageAnalyticsSection.logic";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
@@ -174,52 +177,106 @@ export function UsageProjectBreakdownTable({ analytics, metric, onProject }: Bre
   );
 }
 
-export function UsageAntigravitySplitCard({
+export function UsageProviderBreakdownCard({
   analytics,
+  models,
   metric,
-}: Pick<BreakdownProps, "analytics" | "metric">) {
+}: Pick<BreakdownProps, "analytics" | "metric"> & { models: readonly BreakdownModel[] }) {
   const gt = useGT();
   const locale = useLocale();
+  const providers = providerBreakdown(models, analytics.providerSessions, metric);
+  if (!providers.length) return null;
   const { gemini, claudeGpt } = analytics.antigravitySplit;
-  if (!gemini.models.length && !claudeGpt.models.length) return null;
-  const total = metricValue(gemini, metric) + metricValue(claudeGpt, metric);
-  const pools = [
-    { pool: gemini, name: gt`Gemini`, color: "bg-working-foreground" },
-    { pool: claudeGpt, name: gt`Claude/GPT`, color: "bg-info" },
-  ].map((row) => ({ ...row, share: ratio(metricValue(row.pool, metric), total) }));
+  const poolTotal = metricValue(gemini, metric) + metricValue(claudeGpt, metric);
+  const formatPool = (pool: typeof gemini) => {
+    const amount =
+      metric === "cost" ? formatUsd(pool.costUsd, locale) : formatTokens(pool.totalTokens, locale);
+    const share = formatPercent(ratio(metricValue(pool, metric), poolTotal), 1, locale);
+    return `${amount} (${share})`;
+  };
+  const showPools =
+    providers.some((row) => row.provider === "antigravity") &&
+    (poolTotal > 0 || gemini.totalTokens + claudeGpt.totalTokens > 0);
   return (
-    <section className="flex flex-col gap-2 rounded-lg border p-3 text-xs">
-      <h3 className="flex items-center gap-1.5 text-sm font-medium">
-        <ProviderInstanceIcon
-          driverKind={PROVIDER_PRESENTATION.antigravity.driverKind}
-          displayName={PROVIDER_PRESENTATION.antigravity.label}
-          iconClassName="size-4"
-        />
-        {gt`Antigravity`}
+    <section className="flex flex-col gap-2 rounded-lg border p-3 text-xs tabular-nums">
+      <h3 className="text-sm font-medium">
+        {metric === "cost" ? gt`Cost by provider` : gt`Tokens by provider`}
       </h3>
       <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-        {pools.map(({ name, color, share }) => (
-          <span key={name} className={color} style={{ width: `${100 * share}%` }} />
+        {providers.map(({ provider, share }) => (
+          <span
+            key={provider}
+            style={{
+              backgroundColor: PROVIDER_PRESENTATION[provider].color,
+              width: `${100 * share}%`,
+            }}
+          />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3 tabular-nums">
-        {pools.map(({ pool, name, share, color }) => (
-          <div key={name} className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5 font-medium">
-              <span className={cn("size-2 rounded-full", color)} />
-              {name}
-              <span className="text-muted-foreground">{formatPercent(share, 1, locale)}</span>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
+        {providers.map(({ provider, share, costUsd, totalTokens, sessions, unpriced }) => {
+          const { color, label } = PROVIDER_PRESENTATION[provider];
+          return (
+            <div key={provider} className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5 font-medium">
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: color }}
+                />
+                {label}
+                <span className="text-muted-foreground">{formatPercent(share, 1, locale)}</span>
+              </div>
+              <div className="flex flex-wrap gap-x-3">
+                <span>{unpriced ? gt`Unpriced` : formatUsd(costUsd, locale)}</span>
+                <span>{gt`${{ tokens: formatTokens(totalTokens, locale) }} tokens`}</span>
+                <span>{gt`Sessions: ${{ sessions: formatCount(sessions, locale) }}`}</span>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-x-3">
-              <span>{formatUsd(pool.costUsd, locale)}</span>
-              <span>{gt`${{ tokens: formatTokens(pool.totalTokens, locale) }} tokens`}</span>
-              <span>{gt`Sessions: ${{ sessions: formatCount(pool.sessions, locale) }}`}</span>
-            </div>
-            <div className="text-muted-foreground wrap-anywhere">{pool.models.join(", ")}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
+      {showPools && (
+        <p className="text-muted-foreground">
+          {gt`Antigravity pools: Gemini ${{ gemini: formatPool(gemini) }} · Claude & GPT ${{ claude: formatPool(claudeGpt) }}`}
+        </p>
+      )}
     </section>
+  );
+}
+
+export function UsageTokenComposition({
+  tokens,
+  scope,
+}: {
+  tokens: TokenComposition;
+  scope: "model" | "window";
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const { uncachedInputTokens, cachedInputTokens, cacheCreationTokens, outputTokens } = tokens;
+  const total = uncachedInputTokens + cachedInputTokens + cacheCreationTokens + outputTokens;
+  const rows = [
+    {
+      label: scope === "model" ? gt({ context: "input tokens" })`Input` : gt`Uncached input`,
+      count: uncachedInputTokens,
+    },
+    { label: gt`Cache read`, count: cachedInputTokens },
+    ...(scope === "window" || cacheCreationTokens > 0
+      ? [{ label: gt`Cache write`, count: cacheCreationTokens }]
+      : []),
+    { label: gt({ context: "output tokens" })`Output`, count: outputTokens },
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_auto_auto] gap-x-3 gap-y-1 text-xs tabular-nums">
+      {rows.map(({ label, count }) => (
+        <div key={label} className="col-span-3 grid grid-cols-subgrid">
+          <dt>{label}</dt>
+          <dd className="text-end">{formatCount(count, locale)}</dd>
+          <dd className="text-end">{formatPercent(ratio(count, total), 1, locale)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
