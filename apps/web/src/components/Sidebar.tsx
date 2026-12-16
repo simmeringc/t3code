@@ -2820,9 +2820,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
+  const canChangeGroup = (key: string) => {
+    const thread = allThreadByKey.get(key);
+    return Boolean(
+      thread && groupEnabled && readEnvironmentThreadGroupsEnabled(thread.environmentId),
+    );
+  };
   const resolveTarget = (key: string, overId: string) =>
     folderRows
-      ? resolveBoringDropTarget(folderRows, sidebarListItems, key, overId)
+      ? resolveBoringDropTarget(folderRows, sidebarListItems, key, overId, canChangeGroup)
       : resolveSidebarDropTarget(sidebarListItems, key, overId);
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
@@ -2965,7 +2971,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const dragList = useStableCallback(() => threadListRef.current);
   const dndCollisionDetection = folderRows
-    ? createBoringSidebarCollisionDetection(sidebarListItems, folderRows, dragList)
+    ? createBoringSidebarCollisionDetection(sidebarListItems, folderRows, dragList, canChangeGroup)
     : draggedKey === undefined
       ? createSidebarCollisionDetection(() => true)
       : createSidebarCollisionDetection((id) => planDrop(draggedKey, id) !== null, {
@@ -2987,7 +2993,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (optimisticDrop) return;
     const planned = planDrop(key, overId);
     if (planned === null) {
-      if (folderRows && key !== overId && resolveTarget(key, overId))
+      if (folderRows && key !== overId && resolveTarget(key, overId)?.section === "active")
         toastManager.add({
           type: "error",
           title: gt`Cannot move these threads`,

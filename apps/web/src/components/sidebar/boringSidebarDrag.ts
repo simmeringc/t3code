@@ -174,10 +174,21 @@ export function resolveBoringDropTarget(
   items: readonly SidebarListItem[],
   activeKey: string,
   overId: string,
+  canChangeGroup?: (activeKey: string) => boolean,
 ) {
   const folder = folders.get(activeKey);
   if (folder && (folders.has(overId) || overId === ungroupedSlot(folder, activeKey))) {
-    return folderPlacement(folder, activeKey, overId)?.target ?? null;
+    const placement = folderPlacement(folder, activeKey, overId);
+    if (
+      !placement ||
+      (placement.source.kind === "thread" &&
+        placement.from !== placement.to &&
+        canChangeGroup &&
+        !canChangeGroup(activeKey))
+    ) {
+      return null;
+    }
+    return placement.target;
   }
   const target = resolveSidebarDropTarget(items, activeKey, overId);
   return target?.section === "active" ? null : target;
@@ -189,6 +200,7 @@ export function createBoringSidebarCollisionDetection(
   items: readonly SidebarListItem[],
   folders: ReadonlyMap<string, Folder>,
   list: () => HTMLElement | null,
+  canChangeGroup?: (activeKey: string) => boolean,
 ): CollisionDetection {
   return ({ active, pointerCoordinates: point, droppableRects: rects, droppableContainers }) => {
     const bounds = list()?.getBoundingClientRect();
@@ -202,7 +214,9 @@ export function createBoringSidebarCollisionDetection(
           ? (node.current?.firstElementChild?.getBoundingClientRect().bottom ?? rect.bottom)
           : rect.bottom;
       if (point.y < rect.top || point.y >= bottom) continue;
-      return resolveBoringDropTarget(folders, items, key, String(id)) ? [{ id }] : [];
+      return resolveBoringDropTarget(folders, items, key, String(id), canChangeGroup)
+        ? [{ id }]
+        : [];
     }
     return [];
   };
@@ -362,7 +376,18 @@ export function planBoringFolderDrop(input: {
     const heir = from.ids[0]!;
     const next = member(heir).key;
     const anchor = from.anchorKey!;
-    const following = blocks[indexOfBlock(from.ids) + 1]?.key;
+    const nextBlock = blocks[indexOfBlock(from.ids) + 1];
+    let following = nextBlock?.key;
+    if (nextBlock) {
+      for (const assignment of assignments) {
+        if (
+          nextBlock.ids.includes(assignment.id) &&
+          (following === undefined || assignment.orderKey < following)
+        ) {
+          following = assignment.orderKey;
+        }
+      }
+    }
     if (
       next > anchor &&
       (from !== to || (following !== undefined && next >= following)) &&

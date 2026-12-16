@@ -1,4 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { orderBoringFolderBlocks } from "@t3tools/client-runtime/state/boring-folder-order";
 import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { ThreadId, EnvironmentId } from "@t3tools/contracts";
@@ -173,4 +174,36 @@ it("clears a partial drop and refreshes each affected environment once before no
   expect(clear).toHaveBeenCalledBefore(refresh);
   expect(refresh.mock.calls).toEqual([[a.environmentId], [b.environmentId]]);
   expect(refresh).toHaveBeenCalledBefore(notify);
+});
+it("preserves adjacent group order when moving group 1's leader into slot 0 of group 2", () => {
+  const g1a = row("g1a", "b", "g1"),
+    g1b = row("g1b", "f", "g1"),
+    g2a = row("g2a", "d", "g2"),
+    g2b = row("g2b", "h", "g2");
+  const { plan, folder } = setup([g1a, g1b, g2a, g2b]);
+  const g2Heading = folder.outlines.find((o) => o.group.id === "g2")!;
+  const moved = plan(key(g1a), g2Heading.id)!;
+  const byId = new Map(moved.plan.assignments.map((a) => [a.id, a.orderKey]));
+  const updated = [g1a, g1b, g2a, g2b].map((t) => ({
+    ...t,
+    activeOrderKey: byId.get(key(t)) ?? t.activeOrderKey,
+    group: key(t) === key(g1a) ? (moved.group?.to ?? t.group) : t.group,
+  }));
+  const ordered = orderBoringFolderBlocks(updated, {
+    ...manualOrder,
+    groupEnabled: true,
+    folderKey: () => "one",
+  });
+  expect(ordered.groups.map((g) => g.groupId)).toEqual(["g1", "g2"]);
+  expect(ordered.groups[1]!.members.map((m) => m.id)).toEqual(["g1a", "g2a", "g2b"]);
+});
+it("rejects dropping a thread from a groups-disabled environment onto a folder group", () => {
+  const grouped = row("a", "b", "g1"),
+    disabled = { ...row("b", "d"), environmentId: EnvironmentId.make("disabled") };
+  const { folder } = setup([grouped, disabled]);
+  const folders = indexBoringFolders([{ projection: folder }]);
+  const heading = folder.outlines[0]!;
+  expect(
+    resolveBoringDropTarget(folders, folder.items, key(disabled), heading.id, () => false),
+  ).toBeNull();
 });
