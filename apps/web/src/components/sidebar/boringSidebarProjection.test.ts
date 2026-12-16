@@ -21,6 +21,7 @@ import {
   sidebarGroupLabel,
   sidebarThreadLabel,
 } from "./boringSidebarProjection";
+import { buildSidebarOutlines } from "./SidebarThreadGroup";
 
 const local = EnvironmentId.make("local");
 const remote = EnvironmentId.make("remote");
@@ -280,5 +281,35 @@ describe("Boring folder projection", () => {
       stop();
       registry.dispose();
     }
+  });
+
+  it("inherits fallback group icons from other loaded threads and keeps collapsed members addressable", () => {
+    const iconlessGroup = { id: "shared", name: "Shared" };
+    const first = row("a", { group: iconlessGroup });
+    const second = row("b", { group: iconlessGroup });
+    const settledIconCarrier = row("settled-carrier", {
+      group,
+      settledOverride: "settled",
+    });
+    const folder = projectBoringFolder({
+      ...input([first, second]),
+      collapsedGroups: new Set(["folder:env:1::/tmp/a:b:shared"]),
+    });
+    expect(folder.visibleThreads).toEqual([]);
+    expect(folder.hiddenThreads).toEqual([first, second]);
+    expect(folder.outlines[0]?.members).toEqual([first, second]);
+    const built = buildSidebarOutlines({
+      collapsedGroups: new Set(["folder:env:1::/tmp/a:b:shared"]),
+      folderOutlines: folder.outlines,
+      sections: [],
+      routeKey: null,
+      threadKeys: [],
+      settledThreads: [settledIconCarrier],
+      loadedThreads: [first, second, settledIconCarrier],
+    });
+    const resolved = built.outlinesById.get(folder.outlines[0]!.id);
+    expect(resolved?.group.icon).toEqual(group.icon);
+    expect(built.outlines.get(key(first))?.group.icon).toEqual(group.icon);
+    expect(built.outlines.get(key(second))?.members).toEqual([first, second]);
   });
 });
