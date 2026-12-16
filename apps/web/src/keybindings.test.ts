@@ -815,7 +815,7 @@ describe("composer and pull request shortcuts", () => {
     );
   });
 
-  it("matches macOS Hyper+U (Dead key and Option glyph) to thread.markUnread", () => {
+  it("matches macOS Hyper+U (Dead key and Option glyph) to thread.toggleRead", () => {
     for (const key of ["Dead", "¨"]) {
       const hyperU = event({
         key,
@@ -831,11 +831,11 @@ describe("composer and pull request shortcuts", () => {
           platform: "MacIntel",
           context: { isDesktop: true, terminalFocus: true },
         }),
-        "thread.markUnread",
+        "thread.toggleRead",
       );
     }
     assert.strictEqual(
-      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.markUnread", {
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.toggleRead", {
         platform: "MacIntel",
         context: { isDesktop: true },
       }),

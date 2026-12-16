@@ -1,4 +1,4 @@
-export type SidebarThreadActionCommand = "thread.rename" | "thread.markUnread" | "thread.archive";
+export type SidebarThreadActionCommand = "thread.rename" | "thread.toggleRead" | "thread.archive";
 
 type SidebarThreadActionHandler = (
   command: SidebarThreadActionCommand,

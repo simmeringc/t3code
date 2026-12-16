@@ -259,7 +259,7 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   pin: "thread.pin",
   unpin: "thread.pin",
   rename: "thread.rename",
-  "mark-unread": "thread.markUnread",
+  "mark-unread": "thread.toggleRead",
   archive: "thread.archive",
   "regenerate-title": "thread.regenerateTitle",
 };

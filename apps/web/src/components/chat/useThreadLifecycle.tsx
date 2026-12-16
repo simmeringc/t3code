@@ -36,7 +36,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
 import { settleAndAdvance } from "../../settleAndAdvance";
-import type { ChatShortcutCommands } from "./useChatShortcuts";
+import { isSideChatCommandTarget, type ChatShortcutCommands } from "./useChatShortcuts";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
@@ -264,19 +264,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       .finally(() => {
         releaseThreadArchiveLock();
       });
-  });
-  const markActiveThreadUnreadStable = useStableCallback(() => {
-    if (!activeThreadShell || !activeThreadRef) return;
-    if (
-      (activeThreadShell.lastVisitedAt !== undefined &&
-        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) ||
-      !canMarkLatestRunUnread(activeThreadShell.latestRun) ||
-      !threadRuntimeCanArchive(activeThreadShell.runtime) ||
-      activeThreadShell.source.latestRunQuiet === true
-    ) {
-      return;
-    }
-    markThreadUnread(activeThreadRef);
   });
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -783,38 +770,50 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         }),
       );
     };
+  const toggleActiveThreadReadStable = useStableCallback((): boolean => {
+    if (activeThreadRef === null) return false;
+    const thread = readThreadShell(activeThreadRef);
+    if (
+      !thread ||
+      (thread.lastVisitedAt !== undefined &&
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) ||
+      !canMarkLatestRunUnread(thread.latestRun) ||
+      !threadRuntimeCanArchive(thread.runtime) ||
+      thread.source.latestRunQuiet === true
+    ) {
+      return false;
+    }
+    const lastVisitedAt = resolveThreadLastVisitedAt(
+      thread.lastVisitedAt,
+      useUiStateStore.getState().threadLastVisitedAtById[scopedThreadKey(activeThreadRef)],
+    );
+    if (hasUnseenCompletion({ ...thread, lastVisitedAt })) {
+      const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
+      const visitedAt =
+        Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt;
+      markThreadVisited(activeThreadRef, visitedAt);
+    } else {
+      markThreadUnread(activeThreadRef);
+    }
+    return true;
+  });
   const shortcuts = {
     "thread.toggleRead": ({ event }) => {
+      if (event.repeat || isThreadShortcutEventClaimed(event)) return;
+      if (
+        !isSideChatCommandTarget(event.target) &&
+        runSidebarThreadAction("thread.toggleRead", event)
+      ) {
+        return;
+      }
       if (
         activeThreadRef === null ||
         eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null
       ) {
         return false;
       }
-      const thread = readThreadShell(activeThreadRef);
-      if (
-        !thread ||
-        (thread.lastVisitedAt !== undefined &&
-          !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) ||
-        !canMarkLatestRunUnread(thread.latestRun) ||
-        !threadRuntimeCanArchive(thread.runtime) ||
-        thread.source.latestRunQuiet === true
-      ) {
-        return false;
-      }
-      if (event.repeat) return;
-      const lastVisitedAt = resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        useUiStateStore.getState().threadLastVisitedAtById[scopedThreadKey(activeThreadRef)],
-      );
-      if (hasUnseenCompletion({ ...thread, lastVisitedAt })) {
-        const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
-        const visitedAt =
-          Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt;
-        markThreadVisited(activeThreadRef, visitedAt);
-      } else {
-        markThreadUnread(activeThreadRef);
-      }
+      if (!toggleActiveThreadReadStable()) return false;
+      claimThreadShortcutEvent(event);
     },
     "thread.settle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
@@ -875,24 +874,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       claimThreadShortcutEvent(event);
       onStartRename?.();
     },
-    "thread.markUnread": ({ event }) => {
-      if (event.repeat || isThreadShortcutEventClaimed(event)) return;
-      if (runSidebarThreadAction("thread.markUnread", event)) return;
-      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
-        return false;
-      if (!activeThreadShell || !activeThreadRef) return false;
-      if (
-        (activeThreadShell.lastVisitedAt !== undefined &&
-          !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) ||
-        !canMarkLatestRunUnread(activeThreadShell.latestRun) ||
-        !threadRuntimeCanArchive(activeThreadShell.runtime) ||
-        activeThreadShell.source.latestRunQuiet === true
-      ) {
-        return false;
-      }
-      claimThreadShortcutEvent(event);
-      markThreadUnread(activeThreadRef);
-    },
     "thread.archive": ({ event }) => {
       if (event.repeat || isThreadShortcutEventClaimed(event)) return;
       if (runSidebarThreadAction("thread.archive", event)) return;
@@ -935,7 +916,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
     archiveActiveThreadStable,
-    markActiveThreadUnreadStable,
+    toggleActiveThreadReadStable,
     onOpenRelatedThread,
     onOpenRelatedThreadStable,
     sendStandaloneCommand,
