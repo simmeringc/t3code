@@ -13,6 +13,7 @@ BACKUP_ROOT="${HOME}/.t3/local-backups"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 MODE="full"
 FORCE_DB_BACKUP=0
+AUTO_OPEN=1
 
 for arg in "$@"; do
   case "${arg}" in
@@ -25,19 +26,23 @@ for arg in "$@"; do
     --backup-db)
       FORCE_DB_BACKUP=1
       ;;
+    --no-open)
+      AUTO_OPEN=0
+      ;;
     -h|--help)
       cat <<'EOF'
-Usage: ./scripts/local-rebuild.sh [--build-only | --install-built] [--backup-db]
+Usage: ./scripts/local-rebuild.sh [--build-only | --install-built] [--backup-db] [--no-open]
 
-  (default)        Build, sign, swap into /Applications, clean release/
+  (default)        Build, sign, swap into /Applications, clean release/, launch T3.app
   --build-only     Build, sign, and verify into release/ while T3 stays open
-  --install-built  Instant APFS swap of release/mac-arm64/T3.app after quitting T3
+  --install-built  Instant APFS swap of release/mac-arm64/T3.app after quitting T3, then launch T3.app
   --backup-db      Force a pre-swap SQLite backup (otherwise automatic only on version bumps)
+  --no-open        Skip launching /Applications/T3.app after install
 EOF
       exit 0
       ;;
     *)
-      echo "ERROR: Unknown option: ${arg} (expected --build-only, --install-built, or --backup-db)" >&2
+      echo "ERROR: Unknown option: ${arg} (expected --build-only, --install-built, --backup-db, or --no-open)" >&2
       exit 1
       ;;
   esac
@@ -195,4 +200,9 @@ else
 fi
 
 rm -rf "${REPO_ROOT}/release"
-echo "==> Done! Launch ${APP_NAME} from your Dock."
+if [[ "${AUTO_OPEN}" -eq 1 ]]; then
+  echo "==> Launching ${INSTALL_PATH}..."
+  open "${INSTALL_PATH}"
+else
+  echo "==> Done! Launch ${APP_NAME} from your Dock (--no-open set)."
+fi
