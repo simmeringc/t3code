@@ -1,4 +1,5 @@
-import { projectKey, threadKey as entityThreadKey } from "@t3tools/client-runtime/state/entities";
+import { sidebarThreadLabel } from "./boringSidebarProjection";
+import { projectKey } from "@t3tools/client-runtime/state/entities";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -371,10 +372,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={mask.thread(
-          thread.title,
-          entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-        )}
+        title={sidebarThreadLabel(mask, thread)}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -913,6 +911,8 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  inProjectFolder?: boolean;
+  hideProjectIcon?: boolean;
   /** Outline rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
@@ -1046,10 +1046,7 @@ function useSidebarLabels(
   props: Pick<SidebarThreadRowProps, "projectDisplayName" | "environmentLabel">,
 ) {
   const mask = usePrivacyMask();
-  const displayTitle = mask.thread(
-    thread.title,
-    entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-  );
+  const displayTitle = sidebarThreadLabel(mask, thread);
   const projectDisplayName =
     props.projectDisplayName && mask.project(props.projectDisplayName, projectKey(thread));
   const environmentLabel =
@@ -1955,6 +1952,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // A dragged row sits at the depth the drop gives it.
           (props.dragInGroup ?? outline) && "ps-5",
           outline && "relative",
+          outline && props.inProjectFolder && "ms-2",
           // A thread dragged on its own can land in another group, so it drops its tint.
           outline &&
             props.groupTint &&
@@ -2042,7 +2040,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline ? projectFavicon : null}
+            {outline && !props.hideProjectIcon ? projectFavicon : null}
             {draftIndicator}
             {title}
             {outline ? (
