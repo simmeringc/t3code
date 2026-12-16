@@ -305,12 +305,12 @@ export const make = Effect.gen(function* () {
           isAppAccessFallbackError(error),
         (originalError) =>
           api.credential(host, { personal: true }).pipe(
+            Effect.mapError(() => originalError),
             Effect.flatMap((personal) =>
               personal.fingerprint === held.fingerprint
                 ? Effect.fail(originalError)
                 : runWithHeld(host, "personal", personal, use),
             ),
-            Effect.mapError(() => originalError),
           ),
       ),
     );

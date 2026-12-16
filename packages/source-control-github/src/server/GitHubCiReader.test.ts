@@ -359,7 +359,14 @@ it.effect(
   "falls back to personal credential when GitHub App cannot read a repository without thrashing app validators",
   () =>
     Effect.gen(function* () {
-      const seenFingerprints: string[] = [];
+      const seen: Array<{ path: string; fingerprint: string; ifNoneMatch: string | undefined }> =
+        [];
+      const appRepo = {
+        ...repository,
+        name: "app-repo",
+        fullName: "org/app-repo",
+        repositoryUrl: "https://github.com/org/app-repo",
+      };
       const reader = yield* make.pipe(
         Effect.provideService(GitHubRest, {
           credential: (_host, options) =>
@@ -379,22 +386,32 @@ it.effect(
           appCredential: () => Effect.succeedNone,
           rest: Effect.fnUntraced(function* (input) {
             const pinned = yield* PinnedGitHubCredential;
-            seenFingerprints.push(pinned?.credentialFingerprint ?? "none");
-            if (pinned?.credentialFingerprint === "app-fp") {
+            const fingerprint = pinned?.credentialFingerprint ?? "none";
+            seen.push({ path: input.path, fingerprint, ifNoneMatch: input.ifNoneMatch });
+            if (input.path.includes("org/repo") && fingerprint === "app-fp") {
               return yield* new GitHubApiNotFoundError({
                 host: input.host,
                 operation: input.operation,
               });
             }
-            return yield* response({ workflow_runs: [run] });
+            return yield* input.ifNoneMatch
+              ? response(null, 304)
+              : response({ workflow_runs: [run] });
           }),
         }),
         Effect.provide(TestSourceControlHost.layer({ settings: DEFAULT_SERVER_SETTINGS })),
       );
+      expect((yield* reader.getRepoSummary(appRepo, 0)).state).toBe("ok");
       const summary = yield* reader.getRepoSummary(repository, 0);
       expect(summary.state).toBe("ok");
       expect(summary.latestRun?.id).toBe(12);
-      expect(seenFingerprints).toEqual(["app-fp", "personal-fp"]);
+      expect((yield* reader.getRepoSummary(appRepo, 0)).state).toBe("ok");
+      expect(seen.map((item) => [item.fingerprint, item.ifNoneMatch])).toEqual([
+        ["app-fp", undefined],
+        ["app-fp", undefined],
+        ["personal-fp", undefined],
+        ["app-fp", "validator"],
+      ]);
     }),
 );
 
