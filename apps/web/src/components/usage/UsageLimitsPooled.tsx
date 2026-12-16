@@ -13,6 +13,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import { forecastUsage, type UsageSample } from "@t3tools/shared/usageForecast";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -30,6 +31,7 @@ import {
 
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -40,6 +42,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { useUsageBurstSamples } from "./useAmbientUsageLimitsPolling";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -126,6 +129,36 @@ function AccountName({
   );
 }
 
+function samplesForLimitWindow(
+  samples: ReadonlyMap<string, readonly UsageSample[]>,
+  windowId: string,
+  resetsAt: string | null | undefined,
+): readonly UsageSample[] {
+  const parsedReset = resetsAt ? Date.parse(resetsAt) : Number.NaN;
+  const resetBucket = Number.isFinite(parsedReset) ? Math.round(parsedReset / (5 * 60_000)) : null;
+  const suffix = `${JSON.stringify(windowId)},${JSON.stringify(resetBucket)}]`;
+  let match: readonly UsageSample[] | undefined;
+  for (const [key, ring] of samples) {
+    if (!key.endsWith(suffix)) continue;
+    if (match !== undefined) return [];
+    match = ring;
+  }
+  return match ?? [];
+}
+
+function formatForecastTime(
+  atMs: number,
+  locale: string | undefined,
+  timestampFormat: "locale" | "12-hour" | "24-hour",
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(timestampFormat === "locale" ? {} : { hour12: timestampFormat === "12-hour" }),
+  }).format(atMs);
+}
+
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3">
@@ -152,11 +185,19 @@ function SegmentPopover({
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const locale = useFormattingLocale();
+  const samples = useUsageBurstSamples();
   const gt = useGT();
   const m = useMessages();
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
+  const forecast = forecastUsage(
+    window,
+    now,
+    undefined,
+    samplesForLimitWindow(samples, window.id, window.resetsAt),
+  );
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -222,6 +263,32 @@ function SegmentPopover({
             {showUsed
               ? gt`${{ elapsed: usageLimitDisplayPercent(timeLeft, true) }}% used by now`
               : gt`${{ timeLeft }}% left by now`}
+          </Row>
+        ) : null}
+        {forecast.status !== "insufficient" ? (
+          <Row label={gt`Active pace`}>
+            <span
+              className={cn(
+                forecast.tone === "red"
+                  ? "text-error-foreground"
+                  : forecast.tone === "amber"
+                    ? "text-warning-foreground"
+                    : undefined,
+              )}
+            >
+              {forecast.status === "exhausted"
+                ? gt`Limit reached`
+                : forecast.projectedRunOutAtMs !== null
+                  ? gt`Runs out ${{ time: formatForecastTime(forecast.projectedRunOutAtMs, locale, timestampFormat) }}`
+                  : gt`Will last until reset`}
+            </span>
+          </Row>
+        ) : null}
+        {forecast.burst.active && forecast.burst.runsOutAtMs !== null ? (
+          <Row label={gt`90m burst`}>
+            <span className="text-warning-foreground">
+              {gt`Runs out ${{ time: formatForecastTime(forecast.burst.runsOutAtMs, locale, timestampFormat) }}`}
+            </span>
           </Row>
         ) : null}
         {reset && reset.restoresPercent > 0 ? (
@@ -652,10 +719,34 @@ function PoolWindowCard({
   readonly description?: string | undefined;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const locale = useFormattingLocale();
+  const samples = useUsageBurstSamples();
+  const gt = useGT();
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const primaryWindow = pool.members[0]?.window;
+  const forecast =
+    pool.members.length === 1 && primaryWindow
+      ? forecastUsage(
+          primaryWindow,
+          now,
+          undefined,
+          samplesForLimitWindow(samples, primaryWindow.id, primaryWindow.resetsAt),
+        )
+      : primaryWindow
+        ? forecastUsage(
+            {
+              usedPercent: 100 - pool.remainingPercent,
+              kind: pool.kind,
+              windowDurationMins: primaryWindow.windowDurationMins,
+              resetsAt: nextRefill ? new Date(nextRefill.at).toISOString() : primaryWindow.resetsAt,
+            },
+            now,
+          )
+        : null;
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
+    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[12.5rem_minmax(0,1fr)]">
       <div className="flex flex-col gap-1">
         {label !== null ? (
           <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
@@ -675,6 +766,27 @@ function PoolWindowCard({
             {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
           </span>
         </span>
+        {forecast && forecast.status !== "insufficient" ? (
+          <span
+            className={cn(
+              "text-xs tabular-nums",
+              forecast.tone === "red"
+                ? "font-medium text-error-foreground"
+                : forecast.tone === "amber"
+                  ? "text-warning-foreground"
+                  : "text-muted-foreground",
+            )}
+          >
+            {forecast.status === "exhausted"
+              ? gt`Limit reached`
+              : forecast.projectedRunOutAtMs !== null
+                ? gt`Runs out ${{ time: formatForecastTime(forecast.projectedRunOutAtMs, locale, timestampFormat) }}`
+                : gt`Will last`}
+            {forecast.burst.active && forecast.burst.runsOutAtMs !== null
+              ? ` · ${gt`90m burst`}`
+              : null}
+          </span>
+        ) : null}
         {nextRefill && pool.columns.length > 1 ? (
           <span className="text-xs text-muted-foreground tabular-nums">
             <T context="usage limit refill">

@@ -57,7 +57,6 @@ import { useUsage } from "../../state/usage";
 import { useUsageAnalytics } from "../../state/usageAnalytics";
 import { UsageActivityHeatmap } from "./UsageActivityHeatmap";
 import type { HeatmapRange } from "./UsageActivityHeatmap.logic";
-import { UsageForecastCockpit } from "./UsageForecastCockpit";
 import {
   UsageAntigravitySplitCard,
   UsageModelDeltaBadge,
@@ -614,18 +613,11 @@ export function UsagePage() {
                     : gt`Select an environment to see usage.`}
               </p>
             ) : showingLimits ? (
-              <>
-                <UsageForecastCockpit
-                  mode="full"
-                  selectedEnvironmentIds={selectedEnvironmentIds}
-                  hiddenProviders={hiddenProviders}
-                />
-                <UsageLimitsSection
-                  selectedEnvironmentIds={selectedEnvironmentIds}
-                  hiddenProviders={hiddenProviders}
-                  now={limitsNow}
-                />
-              </>
+              <UsageLimitsSection
+                selectedEnvironmentIds={selectedEnvironmentIds}
+                hiddenProviders={hiddenProviders}
+                now={limitsNow}
+              />
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (
@@ -640,12 +632,6 @@ export function UsagePage() {
               </div>
             ) : (
               <>
-                <UsageForecastCockpit
-                  mode="compact"
-                  selectedEnvironmentIds={selectedEnvironmentIds}
-                  hiddenProviders={hiddenProviders}
-                  onOpen={() => selectMetric("limits")}
-                />
                 {merged.duplicateSources.length > 0 && analyticsView.analytics && (
                   <p className="text-xs text-warning-foreground">{gt`Environments share usage files. Analytics count each environment separately, so totals may exceed the provider chart.`}</p>
                 )}
