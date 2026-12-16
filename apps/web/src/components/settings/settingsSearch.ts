@@ -426,7 +426,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
     searchTerms: [
       msg(
-        "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
+        "customize show hide panel card environment editor scripts branch pull request git changes servers automations project plan autopilot slices lineage usage limits 5 hour weekly quota tokens context window",
       ),
     ],
   },
@@ -447,6 +447,18 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Prewarm Recap highlights"),
     to: "/settings/threads",
     searchTerms: [msg("recap and plans background pre-warm unread completion")],
+  },
+  {
+    id: "plan-board-enabled",
+    title: msg("Plan board"),
+    to: "/settings/threads",
+    searchTerms: [msg("recap plans autopilot progress")],
+  },
+  {
+    id: "plan-board-infer-worktrees",
+    title: msg("Infer worktrees from Git"),
+    to: "/settings/threads",
+    searchTerms: [msg("recap plans branches checkouts")],
   },
   {
     id: "live-ports-tcp-discovery",

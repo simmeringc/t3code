@@ -175,6 +175,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -440,4 +441,28 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it("hides the project plan for scratch projects and preserves the row choice when Plans is disabled", async () => {
+  using stack = new DisposableStack();
+  const initial = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(initial));
+  const settings = {
+    ...initial,
+    threadDetailsItems: { projectPlan: true },
+    planBoardEnabled: true,
+  };
+  __setClientSettingsForTests(settings);
+  using fixture = setup({ workspaceRoot: "/repo", folder: "/repo" });
+  await using screen = await render(<Panel fixture={fixture} />);
+  const row = page.getByRole("button", { name: /^Project plan/ });
+  await expect.element(row).toBeVisible();
+  __setClientSettingsForTests({ ...settings, planBoardEnabled: false });
+  await screen.rerender(<Panel fixture={fixture} worktreePath={null} />);
+  await expect.element(row).not.toBeInTheDocument();
+  expect(getClientSettings().threadDetailsItems.projectPlan).toBe(true);
+  __setClientSettingsForTests(settings);
+  state.workspaceRoot = SCRATCH_ROOT;
+  await screen.rerender(<Panel fixture={fixture} worktreePath="/scratch" />);
+  await expect.element(row).not.toBeInTheDocument();
 });

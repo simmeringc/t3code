@@ -542,6 +542,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.recapAiHighlightsEnabled !== DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled
       ? [gt`AI highlights in Recap`]
       : []),
+    ...(settings.planBoardEnabled !== DEFAULT_UNIFIED_SETTINGS.planBoardEnabled
+      ? [gt`Plan board`]
+      : []),
+    ...(settings.planBoardInferWorktrees !== DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees
+      ? [gt`Infer worktrees from Git`]
+      : []),
     ...(settings.recapPrewarmEnabled !== DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled
       ? [gt`Prewarm Recap highlights`]
       : []),
@@ -756,6 +762,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageActiveHoursStart: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart,
       usageActiveHoursEnd: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd,
       usageHeatmapRange: DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange,
+      planBoardEnabled: DEFAULT_UNIFIED_SETTINGS.planBoardEnabled,
+      planBoardInferWorktrees: DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees,
       recapSidebarBadgeEnabled: DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled,
       recapAiHighlightsEnabled: DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled,
       recapPrewarmEnabled: DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled,
@@ -2335,13 +2343,24 @@ export function ThreadsSettingsPanel() {
         id="recap-and-plans"
         title={gt`Recap & plans`}
         headerAction={
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => useRecapOverlayStore.getState().openOverlay({ tab: "needs-you" })}
-          >
-            {gt`Open Recap`}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => useRecapOverlayStore.getState().openOverlay({ tab: "needs-you" })}
+            >
+              {gt`Open Recap`}
+            </Button>
+            {settings.planBoardEnabled && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => useRecapOverlayStore.getState().openOverlay({ tab: "plans" })}
+              >
+                {gt`Open Plans`}
+              </Button>
+            )}
+          </div>
         }
       >
         <SettingsRow
@@ -2391,6 +2410,54 @@ export function ThreadsSettingsPanel() {
               checked={settings.recapPrewarmEnabled}
               onCheckedChange={(checked) => updateSettings({ recapPrewarmEnabled: checked })}
               aria-label={gt`Prewarm Recap highlights`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("plan-board-enabled")}
+          description={gt`Show the Plans tab in Recap and allow the optional Project plan row in Thread details.`}
+          resetAction={
+            settings.planBoardEnabled !== DEFAULT_UNIFIED_SETTINGS.planBoardEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Plan board to default`}
+                onClick={() =>
+                  updateSettings({ planBoardEnabled: DEFAULT_UNIFIED_SETTINGS.planBoardEnabled })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.planBoardEnabled}
+              onCheckedChange={(checked) => updateSettings({ planBoardEnabled: checked })}
+              aria-label={gt`Plan board`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("plan-board-infer-worktrees")}
+          description={gt`Show Git worktrees, branches and checkout status when a project has no plan files.`}
+          resetAction={
+            settings.planBoardInferWorktrees !==
+            DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Infer worktrees from Git to default`}
+                onClick={() =>
+                  updateSettings({
+                    planBoardInferWorktrees: DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              disabled={!settings.planBoardEnabled}
+              checked={settings.planBoardInferWorktrees}
+              onCheckedChange={(checked) => updateSettings({ planBoardInferWorktrees: checked })}
+              aria-label={gt`Infer worktrees from Git`}
             />
           }
         />

@@ -21,6 +21,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+import { ThreadDetailsProjectPlan } from "./ThreadDetailsProjectPlan";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
@@ -102,6 +103,7 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const planBoardEnabled = useClientSettings((s) => s.planBoardEnabled);
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -164,7 +166,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+      contentKey={`${planBoardEnabled}:${order.join()}:${THREAD_DETAILS_ITEMS.filter(
+        (item) => visible[item.id],
+      )
         .map((item) => item.id)
         .join()}`}
       onContextMenu={(event) => {
@@ -310,6 +314,19 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadAutomationsPanel
                 environmentId={props.environmentId}
                 threadId={props.threadId}
+              />
+            ) : null,
+          projectPlan:
+            density === "full" &&
+            !props.draftId &&
+            planBoardEnabled &&
+            visible.projectPlan &&
+            project &&
+            serverConfig &&
+            !isScratchProject(project, serverConfig.scratchWorkspaceRoot) ? (
+              <ThreadDetailsProjectPlan
+                environmentId={props.environmentId}
+                projectId={props.projectId}
               />
             ) : null,
           relationships:

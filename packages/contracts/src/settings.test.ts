@@ -344,11 +344,13 @@ it.each(["chatgpt", "openai"])(
   },
 );
 
-it("defaults missing Recap settings and preserves explicit choices across versions", () => {
+it("defaults missing Recap and plan board settings and preserves explicit choices across versions", () => {
   const defaults = {
     recapSidebarBadgeEnabled: true,
     recapAiHighlightsEnabled: true,
     recapPrewarmEnabled: false,
+    planBoardEnabled: true,
+    planBoardInferWorktrees: true,
   };
   expect(decodeClientSettings({})).toMatchObject(defaults);
   expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
@@ -357,6 +359,8 @@ it("defaults missing Recap settings and preserves explicit choices across versio
     recapSidebarBadgeEnabled: false,
     recapAiHighlightsEnabled: false,
     recapPrewarmEnabled: true,
+    planBoardEnabled: false,
+    planBoardInferWorktrees: false,
   };
   expect(
     encodeClientSettings(decodeClientSettings({ ...overrides, futureField: true })),
