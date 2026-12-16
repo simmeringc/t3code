@@ -43,9 +43,13 @@ const harness = Effect.fn("PlanBoardTest.harness")(function* () {
       stdout:
         cwd === "dirty"
           ? "# branch.head (detached)\n? changed\n"
-          : "# branch.oid abc\n# branch.head main\n",
+          : cwd === "large-dirty"
+            ? "# branch.oid abc\n# branch.head feature\n? changed-1\n? partial"
+            : cwd === "large"
+              ? "# branch.oid abc\n# branch.head main\n? partial"
+              : "# branch.oid abc\n# branch.head main\n",
       stderr: "",
-      stdoutTruncated: cwd === "large",
+      stdoutTruncated: cwd === "large" || cwd === "large-dirty",
       stderrTruncated: false,
     }),
   );
@@ -128,6 +132,9 @@ it.layer(NodeServices.layer)("PlanBoardService", (it) => {
       expect(invalid.reason).toBe("invalid_project");
       expect(h.lstat).not.toHaveBeenCalled();
       yield* h.write("PLAN.md", "# A\n- [x] task");
+      expect(
+        (yield* h.getBoard({ inferWorktrees: false, projectIds: [id, id] })).entries,
+      ).toHaveLength(1);
       const initial = (yield* h.read())?.documents[0];
       expect(initial?.progress).toEqual({ done: 1, total: 1 });
       expect((yield* h.read())?.documents[0]).toBe(initial);
@@ -206,6 +213,18 @@ it.layer(NodeServices.layer)("PlanBoardService", (it) => {
     }),
   );
 
+  it.effect("falls through to lower-precedence entrypoints when docs is a regular file", () =>
+    Effect.gen(function* () {
+      const h = yield* harness();
+      yield* h.write("docs", "not a directory");
+      yield* h.write("PLAN.md", "# Fallback Plan");
+      expect(yield* h.read()).toMatchObject({
+        state: "plan",
+        documents: [{ relativePath: "PLAN.md", title: "Fallback Plan" }],
+      });
+    }),
+  );
+
   it.effect(
     "sorts context documents, caps documents and limits the default project selection",
     () =>
@@ -242,15 +261,23 @@ it.layer(NodeServices.layer)("PlanBoardService", (it) => {
         expect(h.execute).not.toHaveBeenCalled();
         expect((yield* h.read(true))?.state).toBe("missing");
         h.listWorktreePaths.mockReturnValue(
-          Effect.succeed([h.root, "dirty", "large", "error", ...Array<string>(20).fill("extra")]),
+          Effect.succeed([
+            h.root,
+            "dirty",
+            "large-dirty",
+            "large",
+            "error",
+            ...Array<string>(20).fill("extra"),
+          ]),
         );
         const inferred = yield* h.read(true);
         expect(inferred?.state).toBe("inferred");
         expect(inferred?.worktrees).toHaveLength(16);
-        expect(inferred?.worktrees.slice(0, 4)).toMatchObject([
+        expect(inferred?.worktrees.slice(0, 5)).toMatchObject([
           { isMain: true, branch: "main", cleanliness: "clean" },
           { isMain: false, branch: null, cleanliness: "dirty" },
-          { cleanliness: "unknown" },
+          { isMain: false, branch: "feature", cleanliness: "dirty" },
+          { isMain: false, branch: "main", cleanliness: "unknown" },
           { cleanliness: "unknown" },
         ]);
         expect(h.execute).toHaveBeenCalledWith(
@@ -268,6 +295,8 @@ it.layer(NodeServices.layer)("PlanBoardService", (it) => {
             env: { GIT_OPTIONAL_LOCKS: "0" },
             timeoutMs: 1000,
             maxOutputBytes: 4096,
+            appendTruncationMarker: true,
+            stopAtOutputLimit: true,
             allowNonZeroExit: true,
           }),
         );

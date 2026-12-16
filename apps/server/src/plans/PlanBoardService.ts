@@ -34,6 +34,12 @@ const entrypoints = ["docs/custom/plans/README.md", "docs/plans/README.md", "PLA
 const malformed = Effect.fail("malformed" as const);
 const fileFailure = (error: PlatformError.PlatformError) =>
   error.reason._tag === "PermissionDenied" ? ("inaccessible" as const) : ("malformed" as const);
+const isAbsentEntryError = (error: PlatformError.PlatformError) => {
+  if (error.reason._tag === "NotFound") return true;
+  if (error.reason._tag !== "BadResource") return false;
+  const cause = error.reason.cause;
+  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ENOTDIR";
+};
 const readFailure = (error: unknown) =>
   typeof error === "object" &&
   error !== null &&
@@ -90,14 +96,17 @@ const statFile = (file: string) => NodeFSP.stat(file, { bigint: true });
 function gitStatus(
   result: GitVcsDriver.ExecuteGitResult | null,
 ): Pick<WorktreeLane, "branch" | "cleanliness"> {
-  if (!result || result.exitCode !== 0 || result.stdoutTruncated || result.stderrTruncated) {
+  if (!result || result.exitCode !== 0 || result.stderrTruncated) {
     return { branch: null, cleanliness: "unknown" };
   }
-  const lines = result.stdout.split(/\r?\n/);
+  const rawLines = result.stdout.split(/\r?\n/);
+  const lines =
+    result.stdoutTruncated && !/\r?\n$/.test(result.stdout) ? rawLines.slice(0, -1) : rawLines;
   const branch = lines.find((line) => line.startsWith("# branch.head "))?.slice(14);
+  const dirty = lines.some((line) => line.length > 0 && !line.startsWith("# "));
   return {
     branch: !branch || branch === "(detached)" ? null : branch,
-    cleanliness: lines.some((line) => line && !line.startsWith("# ")) ? "dirty" : "clean",
+    cleanliness: dirty ? "dirty" : result.stdoutTruncated ? "unknown" : "clean",
   };
 }
 
@@ -129,6 +138,8 @@ const make = Effect.gen(function* () {
             env: { GIT_OPTIONAL_LOCKS: "0" },
             timeoutMs: 1000,
             maxOutputBytes: 4096,
+            appendTruncationMarker: true,
+            stopAtOutputLimit: true,
             allowNonZeroExit: true,
           })
           .pipe(
@@ -145,7 +156,7 @@ const make = Effect.gen(function* () {
       .lstat(candidate)
       .pipe(
         Effect.catch((e) =>
-          e.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(fileFailure(e)),
+          isAbsentEntryError(e) ? Effect.succeed(null) : Effect.fail(fileFailure(e)),
         ),
       );
     if (!info) return null;
@@ -236,7 +247,7 @@ const make = Effect.gen(function* () {
       const ids = input.projectIds ?? active.slice(0, 20).map((project) => project.id);
       if (ids.length > 20) return yield* new PlanBoardError({ reason: "invalid_project" });
       const selected = [];
-      for (const id of ids) {
+      for (const id of new Set(ids)) {
         const project = byId.get(id);
         if (!project) return yield* new PlanBoardError({ reason: "invalid_project" });
         selected.push(project);
