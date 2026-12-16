@@ -310,8 +310,124 @@ describe("triage workspace v1", () => {
       relationshipToParent: "subagent",
       branch: "task",
       checkoutCwd: "/repo/task",
+      awarenessPhase: "completed",
       tab: null,
     });
-    expect(snapshot.items[2]).toMatchObject({ delegatedFrom, workspaceRoot: null });
+    expect(snapshot.items[2]).toMatchObject({
+      delegatedFrom,
+      workspaceRoot: null,
+      awarenessPhase: "completed",
+      tab: null,
+    });
+  });
+
+  it("keeps live awareness phases on unlisted subagents and remote delegates without triaging them", () => {
+    const parent = thread("parent", { lastVisitedAt: later });
+    const remote = EnvironmentId.make("remote");
+    const delegatedFrom = { ...ref("parent"), title: parent.title };
+    const subagentRunning = thread("sub-running", {
+      ...running,
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    const subagentFailed = thread("sub-failed", {
+      status: "failed",
+      lastError: "tool failed",
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    const remoteFailed = presentThreadShell(remote, {
+      ...subagentFailed.source,
+      id: ThreadId.make("remote-failed"),
+      delegatedFrom,
+    });
+    const snapshot = buildTriageWorkspaceSnapshotV1({
+      now,
+      projects: [],
+      threads: [parent, subagentRunning, subagentFailed, remoteFailed],
+    });
+    expect(snapshot.attentionCount).toBe(0);
+    expect(snapshot.counts).toEqual({
+      "needs-you": 0,
+      "unread-done": 0,
+      "drafts-queued": 0,
+      working: 0,
+    });
+    expect(snapshot.items[1]).toMatchObject({ awarenessPhase: "running", tab: null });
+    expect(snapshot.items[2]).toMatchObject({ awarenessPhase: "failed", tab: null });
+    expect(snapshot.items[3]).toMatchObject({ awarenessPhase: "failed", tab: null });
+  });
+
+  it("excludes settled threads from triage unless live runtime requests, queues, or runs remain", () => {
+    const detail = makeThreadProjectionFixture();
+    const queued = {
+      id: RunId.make("queued-settled"),
+      threadId: detail.thread.id,
+      ordinal: 1,
+      providerInstanceId: detail.thread.providerInstanceId,
+      modelSelection: detail.thread.modelSelection,
+      providerThreadId: null,
+      userMessageId: MessageId.make("message"),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: "queued",
+      requestedAt: earlier,
+      startedAt: null,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    } as const;
+    const snapshot = buildTriageWorkspaceSnapshotV1({
+      now,
+      projects: [],
+      threads: [
+        thread("settled-failed", {
+          settledOverride: "settled",
+          status: "failed",
+          lastError: "stale error",
+        }),
+        thread("settled-plan", { settledOverride: "settled", ...plan }),
+        thread("settled-draft", { settledOverride: "settled" }),
+        thread("settled-approval", {
+          settledOverride: "settled",
+          pendingRuntimeRequest: { ...request, kind: "command" },
+        }),
+        thread("settled-queued", { settledOverride: "settled" }),
+        thread("settled-running", { settledOverride: "settled", ...running }),
+      ],
+      draftsByThreadKey: { [key("settled-draft")]: draft },
+      detailsByThreadKey: new Map([[key("settled-queued"), { ...detail, runs: [queued] }]]),
+    });
+    expect(snapshot.attentionCount).toBe(1);
+    expect(snapshot.counts).toEqual({
+      "needs-you": 1,
+      "unread-done": 0,
+      "drafts-queued": 1,
+      working: 1,
+    });
+    expect(snapshot.items[0]).toMatchObject({
+      hasError: true,
+      errorSummary: "stale error",
+      tab: null,
+      waitAgeMs: null,
+    });
+    expect(snapshot.items[1]).toMatchObject({
+      pendingRequest: { kind: "plan" },
+      tab: null,
+      waitAgeMs: null,
+    });
+    expect(snapshot.items[2]).toMatchObject({ hasDraft: true, tab: null });
+    expect(snapshot.items[3]).toMatchObject({
+      pendingRequest: { kind: "approval" },
+      tab: "needs-you",
+    });
+    expect(snapshot.items[4]).toMatchObject({ queuedCount: 1, tab: "drafts-queued" });
+    expect(snapshot.items[5]).toMatchObject({ awarenessPhase: "running", tab: "working" });
   });
 });
