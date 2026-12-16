@@ -345,3 +345,94 @@ it("ignores read and visit metadata when recording and validating moves", async 
   await undoSidebarMovement();
   expect(write).toHaveBeenCalledOnce();
 });
+
+it("undoes settling, pinning, and re-snoozing threads with expired historical snoozedUntil", async () => {
+  const pastWake = "2020-01-01T00:00:00.000Z";
+  const unsettle = vi.spyOn(threadEnvironment.unsettle, "run").mockImplementation(receipt);
+  const unpin = vi.spyOn(threadEnvironment.unpin, "run").mockImplementation(receipt);
+  const unsnooze = vi.spyOn(threadEnvironment.unsnooze, "run").mockImplementation(receipt);
+  const snooze = vi.spyOn(threadEnvironment.snooze, "run").mockImplementation(receipt);
+
+  // Settle a previously-woken thread (past snoozedUntil) → Cmd+Z un-settles without re-snoozing.
+  captureShelfMovement({ ...thread, snoozedUntil: pastWake }, "Settled")(success);
+  vi.mocked(entities.readThreadShell).mockReturnValue({
+    ...thread,
+    settledOverride: "settled",
+    snoozedUntil: null,
+  });
+  await undoSidebarMovement();
+  expect(unsettle).toHaveBeenCalledOnce();
+  expect(snooze).not.toHaveBeenCalled();
+
+  // Pin a previously-woken thread (past snoozedUntil) → Cmd+Z unpins without redundant unsnooze.
+  captureShelfMovement({ ...thread, snoozedUntil: pastWake }, "Pinned")(success);
+  vi.mocked(entities.readThreadShell).mockReturnValue({
+    ...thread,
+    pinnedAt: thread.createdAt,
+    snoozedUntil: null,
+  });
+  await undoSidebarMovement();
+  expect(unpin).toHaveBeenCalledOnce();
+  expect(unsnooze).not.toHaveBeenCalled();
+
+  // Re-snooze a previously-woken thread → Cmd+Z unsnoozes back to active.
+  captureShelfMovement({ ...thread, snoozedUntil: pastWake }, "Snoozed", undefined, time)(success);
+  vi.mocked(entities.readThreadShell).mockReturnValue({ ...thread, snoozedUntil: time });
+  await undoSidebarMovement();
+  expect(unsnooze).toHaveBeenCalledOnce();
+  expect(snooze).not.toHaveBeenCalled();
+  expect(toastManager.add).not.toHaveBeenCalled();
+});
+
+it("undoes settling or pinning a snoozed thread cleanly even after its prior wake time elapses", async () => {
+  const expiredWake = "2020-01-01T00:00:00.000Z";
+  const unsettle = vi.spyOn(threadEnvironment.unsettle, "run").mockImplementation(receipt);
+  const unpin = vi.spyOn(threadEnvironment.unpin, "run").mockImplementation(receipt);
+  const snooze = vi.spyOn(threadEnvironment.snooze, "run").mockImplementation(receipt);
+  const unsnooze = vi.spyOn(threadEnvironment.unsnooze, "run").mockImplementation(receipt);
+
+  captureShelfMovement({ ...thread, snoozedUntil: expiredWake }, "Settled")(success);
+  vi.mocked(entities.readThreadShell).mockReturnValue({
+    ...thread,
+    settledOverride: "settled",
+    snoozedUntil: null,
+  });
+  await undoSidebarMovement();
+  expect(unsettle).toHaveBeenCalledOnce();
+
+  captureShelfMovement({ ...thread, snoozedUntil: expiredWake }, "Pinned")(success);
+  vi.mocked(entities.readThreadShell).mockReturnValue({
+    ...thread,
+    pinnedAt: thread.createdAt,
+    snoozedUntil: null,
+  });
+  await undoSidebarMovement();
+  expect(unpin).toHaveBeenCalledOnce();
+  expect(snooze).not.toHaveBeenCalled();
+  expect(unsnooze).not.toHaveBeenCalled();
+  expect(toastManager.add).not.toHaveBeenCalled();
+});
+
+it("undoes joining a snoozed group by unsnoozing and removing the server-inherited group", async () => {
+  const group = { id: "snoozed-group", name: "Snoozed Group" };
+  const unsnooze = vi.spyOn(threadEnvironment.unsnooze, "run").mockImplementation(receipt);
+  const setGroup = vi.spyOn(threadEnvironment.setGroup, "run").mockImplementation(receipt);
+  vi.spyOn(waits, "waitForAtomValue").mockResolvedValue(true);
+  const batch = createSidebarMovement("Grouped");
+  recordGroupMovement([{ thread, group }], [success], batch);
+
+  vi.mocked(entities.readThreadShell).mockReturnValue({
+    ...thread,
+    group,
+    snoozedUntil: time,
+  });
+  await undoSidebarMovement();
+  expect(unsnooze).toHaveBeenCalledOnce();
+  expect(setGroup).toHaveBeenCalledOnce();
+  expect(setGroup.mock.calls[0]![1].input).toMatchObject({
+    threadId: thread.id,
+    group: null,
+    expectedGroup: group,
+  });
+  expect(toastManager.add).not.toHaveBeenCalled();
+});

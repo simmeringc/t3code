@@ -43,24 +43,35 @@ export const useThreadUndoNotice = create<{
 }>(() => ({ notice: null, movement: null }));
 
 const MOVEMENT = {
-  Settled: msg("Settled,"),
-  Reopened: msg("Reopened,"),
-  Snoozed: msg("Snoozed,"),
-  Woke: msg("Woke,"),
-  Pinned: msg("Pinned,"),
-  Unpinned: msg("Unpinned,"),
-  Archived: msg("Archived,"),
-  Unarchived: msg("Unarchived,"),
-  Project: msg("Moved project,"),
-  Moved: msg("Moved,"),
-  Grouped: msg("Grouped,"),
-  Ungrouped: msg("Ungrouped,"),
-  Edited: msg("Edited group,"),
-};
+  Settled: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Settled,", other: part`Settled ${{ count }},` })}`,
+  Reopened: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Reopened,", other: part`Reopened ${{ count }},` })}`,
+  Snoozed: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Snoozed,", other: part`Snoozed ${{ count }},` })}`,
+  Woke: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Woke,", other: part`Woke ${{ count }},` })}`,
+  Pinned: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Pinned,", other: part`Pinned ${{ count }},` })}`,
+  Unpinned: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Unpinned,", other: part`Unpinned ${{ count }},` })}`,
+  Archived: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Archived,", other: part`Archived ${{ count }},` })}`,
+  Unarchived: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Unarchived,", other: part`Unarchived ${{ count }},` })}`,
+  Project: () => msg("Moved project,"),
+  Moved: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Moved,", other: part`Moved ${{ count }},` })}`,
+  Grouped: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Grouped,", other: part`Grouped ${{ count }},` })}`,
+  Ungrouped: ({ count }: { count: number }) =>
+    msg`${plural({ count }, { "=1": "Ungrouped,", other: part`Ungrouped ${{ count }},` })}`,
+  Edited: () => msg("Edited group,"),
+} satisfies Record<MovementNotice["action"], (values: { count: number }) => string | Msg>;
 
 export function movementSummary(notice: MovementNotice, m: MessageResolver) {
   const { action, count } = notice;
-  if (!notice.confirmation) return m(MOVEMENT[action]);
+  if (!notice.confirmation) return m(MOVEMENT[action]({ count }));
   if (action === "Project") return m(msg("Undid project move"));
   if (action === "Edited") return m(msg("Undid group edit"));
   if (action === "Grouped" || action === "Ungrouped")
