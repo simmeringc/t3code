@@ -21,6 +21,7 @@ import {
   useAmbientUsageLimitsPolling,
   useUsageBurstSamples,
 } from "../usage/useAmbientUsageLimitsPolling";
+import { barColor } from "../usage/UsageLimits";
 import { UsageForecastFill } from "../usage/UsageForecastFill";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -58,10 +59,12 @@ function WindowGauge({
   reading,
   showUsed,
   now,
+  calmColor,
 }: {
   reading: Reading;
   showUsed: boolean;
   now: number;
+  calmColor: string;
 }) {
   const { window, forecast } = reading;
   const { tone, remainingPercent, elapsedPercent } = forecast;
@@ -75,7 +78,7 @@ function WindowGauge({
         aria-hidden
         className="relative h-[3px] min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
       >
-        <UsageForecastFill forecast={forecast} showUsed={showUsed} />
+        <UsageForecastFill forecast={forecast} showUsed={showUsed} calmColor={calmColor} />
         {tick !== null && (
           <span
             className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/80"
@@ -180,7 +183,12 @@ function PoolReading({
           )}
           <span className="truncate">{isPrimaryRow ? pool.label : label}</span>
         </span>
-        <WindowGauge reading={reading} showUsed={showUsed} now={now} />
+        <WindowGauge
+          reading={reading}
+          showUsed={showUsed}
+          now={now}
+          calmColor={barColor(pool.driver)}
+        />
         {onToggle ? (
           <ChevronDownIcon
             aria-hidden
