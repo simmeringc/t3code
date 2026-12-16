@@ -2710,6 +2710,7 @@ export const make = Effect.gen(function* () {
     if (!result.analytics) {
       return yield* new UsageReadError({ reason: "scanFailed", detail: "Missing usage records" });
     }
+    yield* schedulePersist;
     return result.analytics;
   });
 

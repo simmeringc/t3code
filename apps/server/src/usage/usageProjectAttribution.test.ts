@@ -156,3 +156,38 @@ it("leaves missing and corrupt indexes unattributed without creating a database"
     expect(await NodeFSP.readFile(path, "utf8")).toBe("broken");
   }
 });
+
+it("refreshes cached SQLite attribution indexes when WAL appends new rows", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "usage-wal-"));
+  const root = NodePath.join(temp.path, "antigravity");
+  const workspace = NodePath.join(temp.path, "wal-project");
+  await NodeFSP.mkdir(root, { recursive: true });
+  await NodeFSP.mkdir(workspace, { recursive: true });
+  const dbPath = NodePath.join(root, "conversation_summaries.db");
+  const db = new NodeSqlite.DatabaseSync(dbPath);
+  try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
+    db.exec(
+      "CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT)",
+    );
+    const insert = db.prepare(
+      "INSERT INTO conversation_summaries (conversation_id, title, workspace_uris, parent_conversation_id) VALUES (?, ?, ?, ?)",
+    );
+    const uris = JSON.stringify([NodeURL.pathToFileURL(workspace).href]);
+    insert.run("c1", "First", uris, "");
+
+    const read = makeAttributionReader();
+    const firstItem = entry(root, "antigravity", "c1");
+    const secondItem = entry(root, "antigravity", "c2");
+    const before = await read([firstItem, secondItem], [], []);
+    expect(before.projectFor(firstItem).label).toBe("wal-project");
+    expect(before.projectFor(secondItem).unattributed).toBe(true);
+
+    insert.run("c2", "Second", uris, "");
+    const after = await read([firstItem, secondItem], [], []);
+    expect(after.projectFor(secondItem).label).toBe("wal-project");
+    expect(after.sessionFor(secondItem).title).toBe("Second");
+  } finally {
+    db.close();
+  }
+});
