@@ -32,6 +32,8 @@ import type { ProjectIconColor, ScopedProjectRef, ThreadGroup } from "@t3tools/c
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
   ClockIcon,
   ChevronDownIcon,
   CircleCheckIcon,
@@ -241,6 +243,8 @@ export function buildSidebarOutlines(input: {
 export function SidebarThreadGroup(props: {
   outline: Omit<SidebarOutline, "collapseKey">;
   inProjectFolder?: boolean;
+  moveOptions?: ((key: string) => { up: boolean; down: boolean } | undefined) | undefined;
+  onMoveGroup?: (key: string, direction: "up" | "down") => void;
   navigationParent?: string | undefined;
   canEdit: boolean;
   canSettle: boolean;
@@ -306,9 +310,11 @@ export function SidebarThreadGroup(props: {
     // (e.g. across a laptop sleep) in one step.
     setSnoozeGateNowMs(() => Math.max(Date.now(), edgeAt));
   }
+  const [moves, setMoves] = useState<{ up: boolean; down: boolean }>();
   const prepareMenu = () => {
     const now = new Date();
     setSnoozeGateNowMs(now.getTime());
+    setMoves(props.moveOptions?.(id));
     setDestinations(props.newThreadDestinations());
     if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
   };
@@ -533,6 +539,19 @@ export function SidebarThreadGroup(props: {
             </MenuItem>
           )}
           <MenuSeparator />
+          {props.moveOptions && moves ? (
+            <>
+              <MenuItem disabled={!moves.up} onClick={() => props.onMoveGroup?.(id, "up")}>
+                <ArrowUpIcon />
+                <T>Move up</T>
+              </MenuItem>
+              <MenuItem disabled={!moves.down} onClick={() => props.onMoveGroup?.(id, "down")}>
+                <ArrowDownIcon />
+                <T>Move down</T>
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
           {pinnable ? (
             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
               {section === "pinned" ? <PinOffIcon /> : <PinIcon />}

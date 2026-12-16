@@ -1,3 +1,7 @@
+import {
+  createBoringSidebarSortingStrategy,
+  type indexBoringFolders,
+} from "./sidebar/boringSidebarDrag";
 import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
@@ -178,6 +182,7 @@ export function createSidebarCollisionDetection(
 }
 
 export function createSidebarSortingStrategy(input: {
+  folderRows?: ReturnType<typeof indexBoringFolders> | null;
   items: readonly SidebarListItem[];
   enabled?: boolean;
   settledOrder: readonly string[];
@@ -189,6 +194,7 @@ export function createSidebarSortingStrategy(input: {
   slimHeight?: number;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
+  if (input.folderRows) return createBoringSidebarSortingStrategy(input.items, input.folderRows);
   const { items } = input;
   const indices = new Map(items.map((item, index) => [sidebarListItemId(item), index]));
   let previous: Pick<Layout, "rects" | "activeIndex" | "overIndex"> | undefined;
