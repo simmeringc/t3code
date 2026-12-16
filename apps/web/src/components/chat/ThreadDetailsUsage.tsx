@@ -44,6 +44,7 @@ import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ThreadDetailsAllProvidersUsage, UsageScopeToggle } from "./ThreadDetailsAllProvidersUsage";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -86,16 +87,42 @@ function openUsageLimits() {
   saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
 }
 
-export function ThreadDetailsUsage({
+type UsageProps = Omit<ThreadDetailsUsageInput, "contextWindow"> & {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string | null;
+};
+
+export function ThreadDetailsUsage(props: UsageProps) {
+  const showAllProviders = useClientSettings(
+    (settings) => settings.threadDetailsUsageShowAllProviders,
+  );
+  if (!showAllProviders) return <ThreadOnlyUsage {...props} />;
+  const { environmentId, providers, providerInstanceId } = props;
+  const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
+  return (
+    <ThreadDetailsAllProvidersUsage
+      {...props}
+      openUsageLimits={openUsageLimits}
+      access={
+        provider?.usageLimits?.needsUsageAccess ? (
+          <UsageAccessRow
+            environmentId={environmentId}
+            instanceId={provider.instanceId}
+            providers={providers}
+          />
+        ) : null
+      }
+    />
+  );
+}
+
+function ThreadOnlyUsage({
   environmentId,
   providerInstanceId,
   model,
   sources,
   cwd,
-}: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
-  readonly environmentId: EnvironmentId;
-  readonly cwd: string | null;
-}) {
+}: UsageProps) {
   const gt = useGT();
   const m = useMessages();
   const providers = resolveProvidersForCwd(
@@ -155,7 +182,13 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  if (
+    !resolved &&
+    quotas.length === 0 &&
+    !providers.some((entry) => entry.usageLimits) &&
+    !sources.length
+  )
+    return null;
 
   return (
     <ThreadDetailsSection
@@ -292,6 +325,9 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
+      </div>
+      <div className="flex justify-end pe-1">
+        <UsageScopeToggle showAll={false} />
       </div>
     </ThreadDetailsSection>
   );
