@@ -3,7 +3,7 @@
 - **Status:** `Approved (Locked — Revised after GPT-6.3 Architectural Review; executes after Plan 3)` — 2026-12-16
 - **Owner:** Master (Neon) · Executor slices via `codex` / `gpt-6.3-astra` (`reasoningEffort: "high"`) in isolated worktrees off `custom`.
 - **Target branch:** `custom` (Autopilot seams `4A` and `4B`, branched from Plan 3's verified integration commit on `custom`)
-- **Base revision:** `8bf962a790` _(pin to Plan 3's verified merge commit on `custom` at execution kickoff)_
+- **Base revision:** `76f3e0f226` _(pin to Plan 3's verified merge commit on `custom` at execution kickoff)_
 - **Dependency:** Consumes Plan 3's frozen `CommandCenterTabExtension` (`CommandCenterOverlay.tsx`) and `TriageWorkspaceSnapshotV1` (`triageWorkspace.ts`) so Plans 3 & 4 share one shortcut (`Hyper+I`), one overlay controller, and zero duplicated awareness code.
 - **Reference inspiration:**
   - [Agenttrail (`sodiumsun`)](https://herdr.dev/mods/sodiumsun/agenttrail--herdr--agenttrail/) — read-only project plan cards with slice progress, live agent badges, and git worktree fallback when no plan file exists.

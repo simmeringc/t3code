@@ -1,9 +1,9 @@
 # Plan 5 · Zen Mode, Screen-Share Privacy Mode & Repo-Wide CI / Deploy Status
 
-- **Status:** `Draft (Revised after GPT-6.3 Architectural Review — Awaiting Approval)` — 2026-12-16
+- **Status:** `Approved (Locked — Revised after GPT-6.3 Architectural Review)` — 2026-12-16
 - **Owner:** Master (Neon) · Executor slices via `codex` / `gpt-6.3-astra` (`reasoningEffort: "high"`) in isolated worktrees off `custom`.
 - **Target branch:** `custom` (3 independent, sequential Autopilot seams: **`5A` Zen**, **`5B` Privacy**, **`5C` Repo CI & Deploys** — each independently reviewable, mergeable, and rollbackable with zero overlapping chokepoints)
-- **Base revision:** `8bf962a790` (`custom` on top of `upstream/main` `e783df705d`)
+- **Base revision:** `76f3e0f226` (`custom` on top of `upstream/main` `e783df705d`)
 - **Reference inspiration:**
   - **Zen (`5A`):** Herdr `Zen` mod — one-key focus toggle hiding surrounding chrome and restoring exact workspace state on exit.
   - **Hide Names (`5B`):** Herdr `Hide Names` mod — deterministic presentation-only masking of application chrome & structured metadata without mutating stored data.
