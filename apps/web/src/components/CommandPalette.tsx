@@ -1,3 +1,5 @@
+import { projectKey as entityProjectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -53,6 +55,7 @@ import {
   AuthFilesystemReadScope,
   type DesktopWslState,
   type EnvironmentId,
+  type ProjectId,
   type FilesystemBrowseResult,
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -120,7 +123,11 @@ import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstra
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { configuredHostedAppUrl } from "../hostedPairing";
-import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
+import {
+  privacyCopyDescription,
+  copyActiveReference,
+  resolveActiveReferenceCopyTarget,
+} from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -775,6 +782,12 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
+  const mask = usePrivacyMask();
+  const projectLabel = (project: { environmentId: EnvironmentId; id: ProjectId }, title: string) =>
+    mask.project(
+      title,
+      entityProjectKey({ environmentId: project.environmentId, projectId: project.id }),
+    );
   const projectGroups = useSortedProjectGroups(environmentLabelById);
   const contextualProjectRef = resolveThreadActionProjectRef({
     activeDraftThread,
@@ -788,7 +801,7 @@ function OpenCommandPaletteDialog(props: {
   });
   const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
     ...targetProject,
-    displayName: group.displayName,
+    displayName: projectLabel(targetProject, group.displayName),
   }));
   const projectGroupByTargetKey = new Map(
     projectPickerEntries.map(({ group, targetProject }) => [
@@ -805,7 +818,7 @@ function OpenCommandPaletteDialog(props: {
     const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
     return group && canPinProjectGroup(group)
       ? {
-          name: group.displayName,
+          name: projectLabel(project, group.displayName),
           pinned: group.pinned,
           toggle: () => toggleProjectGroupPin(group),
         }
@@ -1486,16 +1499,16 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value,
     searchTerms: [option.label, option.environmentId, option.isPrimary ? "this device" : ""],
-    title: option.label,
+    title: mask.environment(option.label, option.environmentId),
     description: option.isConnected
       ? option.isPrimary
         ? gt`This device`
-        : option.environmentId
+        : mask.environment(option.environmentId, option.environmentId)
       : option.status,
     disabled: !option.isConnected,
     icon: <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />,
     pin: {
-      name: option.label,
+      name: mask.environment(option.label, option.environmentId),
       pinned: option.pinned === true,
       toggle: () => setEnvironmentPinned(option.environmentId, !option.pinned),
     },
@@ -1605,9 +1618,8 @@ function OpenCommandPaletteDialog(props: {
 
   if (projects.length > 0) {
     const activeProjectTitle =
-      projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
-      currentProject?.title ??
-      null;
+      pickerProjects.find((_, index) => projectPickerEntries[index]?.isPreferred)?.displayName ??
+      (currentProject ? projectLabel(currentProject, currentProject.title) : null);
 
     if (activeProjectTitle) {
       actionItems.push({
@@ -1800,7 +1812,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:copy-thread-reference",
       searchTerms: [...activeThreadReferenceCopyTarget.paletteSearchTerms],
       title: activeThreadReferenceCopyTarget.paletteTitle,
-      description: activeThreadReferenceCopyTarget.description,
+      description: privacyCopyDescription(activeThreadReferenceCopyTarget, mask),
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "thread.copyReference",
       run: copyActiveThreadReference,
@@ -1817,7 +1829,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:copy-thread-link",
       searchTerms: [...target.paletteSearchTerms],
       title: target.paletteTitle,
-      description: target.description,
+      description: privacyCopyDescription(target, mask),
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       run: () => copyActiveReference(target, { notifySuccess: true }),
     });
@@ -2041,7 +2053,10 @@ function OpenCommandPaletteDialog(props: {
       value: "action:add-project:wsl-folder",
       searchTerms: ["add project", "open", "wsl", "linux", "folder", "directory"],
       title: gt`Open WSL folder`,
-      description: wslAddProjectEnvironmentOption.label,
+      description: mask.environment(
+        wslAddProjectEnvironmentOption.label,
+        wslAddProjectEnvironmentOption.environmentId,
+      ),
       icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
@@ -2251,7 +2266,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:project-pin",
       searchTerms: ["pin", "unpin", "project", "favorite"],
       title: currentProjectGroup.pinned ? gt`Unpin project` : gt`Pin project`,
-      description: currentProjectGroup.displayName,
+      description: projectLabel(currentProjectGroup, currentProjectGroup.displayName),
       icon: currentProjectGroup.pinned ? (
         <PinOffIcon className={ITEM_ICON_CLASS} />
       ) : (
@@ -2279,7 +2294,7 @@ function OpenCommandPaletteDialog(props: {
         "t3.json",
       ],
       title: gt`Project settings`,
-      description: contextualProjectGroup.displayName,
+      description: projectLabel(contextualProjectGroup, contextualProjectGroup.displayName),
       icon: <FolderIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({
@@ -3125,7 +3140,9 @@ function OpenCommandPaletteDialog(props: {
                     : gt`Create private repository on ${{ host: newProjectPublishTarget.definition.label }}`,
                 description:
                   newProjectName.length > 0
-                    ? getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview)
+                    ? mask.repo(
+                        getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview),
+                      )
                     : (newProjectPublishTarget.owner ??
                       gt`Your ${{ host: newProjectPublishTarget.definition.label }} account`),
                 icon: sourceControlHostIcon(newProjectPublishTarget.definition, ITEM_ICON_CLASS),
@@ -3773,6 +3790,10 @@ function OpenCommandPaletteDialog(props: {
                     hasHighlightedBrowseItem,
                   })
                 : undefined,
+        ...(mask.enabled &&
+        ((isBrowsing && mask.maskPaths) || isRemoteProjectRepositoryStep || newProjectFlow !== null)
+          ? { type: "password" as const, autoComplete: "off" as const }
+          : {}),
         placeholder: inputPlaceholder,
         "aria-describedby": inputAccessory ? submitButtonId : undefined,
         ...(isSubmenu
@@ -3824,10 +3845,12 @@ function OpenCommandPaletteDialog(props: {
     >
       {newProjectPathPreview !== null ? (
         <NewProjectSummary
-          name={newProjectName}
-          pathPreview={newProjectPathPreview}
-          projectsRoot={newProjectsRoot}
-          environmentLabel={newProjectEnvironmentLabel}
+          name={mask.project(newProjectName)}
+          pathPreview={mask.path(newProjectPathPreview)}
+          projectsRoot={newProjectsRoot && mask.path(newProjectsRoot)}
+          environmentLabel={
+            newProjectEnvironmentLabel && mask.environment(newProjectEnvironmentLabel)
+          }
         />
       ) : null}
       {addProjectCloneFlow?.step === "confirm" ? (

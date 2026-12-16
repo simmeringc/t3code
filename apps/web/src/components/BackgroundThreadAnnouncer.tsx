@@ -1,3 +1,5 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { getPrivacyMasker, usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
@@ -44,6 +46,7 @@ export function startBackgroundThreadAnnouncements(
     const threads = registry.get(environmentThreadShells.quietThreadShellsAtom);
     const liveEnvironmentIds = registry.get(liveShellEnvironmentIdsAtom);
     const now = new Date().toISOString();
+    const mask = getPrivacyMasker();
     const snapshots: BackgroundThreadSnapshot[] = [];
     for (const thread of threads) {
       // Subagents and side chats have no row of their own; their requests surface on the parent.
@@ -51,7 +54,10 @@ export function startBackgroundThreadAnnouncements(
       if (!liveEnvironmentIds.has(thread.environmentId)) continue;
       snapshots.push({
         key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-        title: thread.title,
+        title: mask.thread(
+          thread.title,
+          threadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        ),
         ...resolveBackgroundThreadRequest(thread),
         runId: thread.latestRun?.runId ?? null,
         runStatus: resolveBackgroundThreadRunStatus(thread),
@@ -89,6 +95,14 @@ export function startBackgroundThreadAnnouncements(
  * the sidebar because a collapsed sidebar is inert, which silences its rows.
  */
 export function BackgroundThreadAnnouncer() {
+  const mask = usePrivacyMask();
   // No role="status": Orca 50 maps it to a status bar in Chromium and drops its updates.
-  return <div ref={attachBackgroundThreadRegion} aria-live="polite" className="sr-only" />;
+  return (
+    <div
+      key={String(mask.enabled)}
+      ref={attachBackgroundThreadRegion}
+      aria-live="polite"
+      className="sr-only"
+    />
+  );
 }

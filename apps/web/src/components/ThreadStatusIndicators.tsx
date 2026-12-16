@@ -1,3 +1,4 @@
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import {
   scopeProjectRef,
@@ -611,6 +612,7 @@ function PullRequestBadge({
   onOpenPullRequest: (event: MouseEvent<HTMLElement>, url?: string) => void;
   side: ThreadLinkBadgeSide | undefined;
 }) {
+  const mask = usePrivacyMask();
   const onClick = opensList
     ? (event: MouseEvent<HTMLElement>) => {
         event.preventDefault();
@@ -628,7 +630,11 @@ function PullRequestBadge({
     render,
     props: {
       render: element,
-      "aria-label": presentation.label,
+      "aria-label": status
+        ? mask.text(presentation.label, [
+            { kind: "pullRequest", value: status.tooltipTitle, id: status.url },
+          ])
+        : presentation.label,
       onPointerEnter: preloadTarget,
       onFocus: preloadTarget,
       onPointerDown: (event: MouseEvent<HTMLElement>) => event.stopPropagation(),
@@ -776,14 +782,15 @@ export function ThreadLinkedIssueBadgeControl({
 }) {
   const gt = useGT();
   const firstIssue = issues[0];
+  const mask = usePrivacyMask();
   const issueCount = issues.length;
   const issueState = useSidebarLinkedIssueState(environmentId, liveStatus ? issues : undefined);
   const issueStatus = issueState === null ? null : issueStatePresentation(issueState);
   const issueLabel =
     issueCount === 1 && firstIssue
       ? issueStatus
-        ? gt`Issue ${{ key: firstIssue.displayKey }}: ${{ title: firstIssue.title }}, ${{ state: issueStatus.label }}`
-        : gt`Issue ${{ key: firstIssue.displayKey }}: ${{ title: firstIssue.title }}`
+        ? gt`Issue ${{ key: firstIssue.displayKey }}: ${{ title: mask.issue(firstIssue.title, firstIssue.url) }}, ${{ state: issueStatus.label }}`
+        : gt`Issue ${{ key: firstIssue.displayKey }}: ${{ title: mask.issue(firstIssue.title, firstIssue.url) }}`
       : gt`${plural(
           { count: issueCount },
           {
@@ -963,6 +970,7 @@ function ThreadPullRequestMiniListItem({
   presentation: Pick<ThreadPullRequestBadgePresentation, "Icon" | "toneClassName"> | null;
   onOpenPullRequest?: ((event: MouseEvent<HTMLAnchorElement>, url: string) => void) | undefined;
 }) {
+  const mask = usePrivacyMask();
   const Icon = presentation?.Icon ?? PullRequestGlyph.pullRequest;
   const content = (
     <>
@@ -972,7 +980,7 @@ function ThreadPullRequestMiniListItem({
       />
       <span className="shrink-0 font-mono tabular-nums">#{number}</span>
       <span className="min-w-0 truncate text-foreground/75" dir={textDirection(title)}>
-        {title}
+        {mask.pullRequest(title, url)}
       </span>
     </>
   );
@@ -1037,12 +1045,13 @@ export function ChangeRequestStatusIcon({
 }
 
 function PrStatusTooltipContent({ status }: { status: PrStatusIndicator }) {
+  const mask = usePrivacyMask();
   return (
     <span className="flex max-w-[min(34rem,calc(100vw-2rem))] items-stretch overflow-hidden whitespace-nowrap">
       <span className="shrink-0 pr-2 font-medium">{status.tooltipLead}</span>
       <span className="min-h-4 shrink-0 border-border/70 border-l" aria-hidden="true" />
       <span className="min-w-0 truncate pl-2" dir={textDirection(status.tooltipTitle)}>
-        {status.tooltipTitle}
+        {mask.pullRequest(status.tooltipTitle, status.url)}
       </span>
     </span>
   );
@@ -1173,14 +1182,15 @@ export function ThreadWorktreeIndicator({
   thread: Pick<SidebarThreadSummary, "id" | "branch" | "worktreePath">;
 }) {
   const gt = useGT();
+  const mask = usePrivacyMask();
   const worktreePath = thread.worktreePath?.trim();
   if (!worktreePath) {
     return null;
   }
 
-  const displayPath = formatWorktreePathForDisplay(worktreePath);
+  const displayPath = formatWorktreePathForDisplay(mask.path(worktreePath));
   const tooltip = thread.branch
-    ? gt`Worktree: ${{ path: displayPath }} (${{ branch: thread.branch }})`
+    ? gt`Worktree: ${{ path: displayPath }} (${{ branch: mask.branch(thread.branch) }})`
     : gt`Worktree: ${{ path: displayPath }}`;
 
   return (
@@ -1253,6 +1263,7 @@ function ThreadStatusLabel({
 }
 
 export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummary }) {
+  const mask = usePrivacyMask();
   const gt = useGT();
   const m = useMessages();
   const { leaseLiveStatus, rowRef } = useSidebarRowSubscriptionLease(false);
@@ -1334,7 +1345,7 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
         <SharedTooltipTrigger
           render={
             <span
-              aria-label={prStatus.tooltip}
+              aria-label={mask.enabled ? prStatus.tooltipLead : prStatus.tooltip}
               className={`inline-flex items-center justify-center ${prStatus.colorClass}`}
             />
           }

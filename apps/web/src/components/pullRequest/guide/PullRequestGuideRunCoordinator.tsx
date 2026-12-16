@@ -1,3 +1,4 @@
+import { getPrivacyMasker } from "~/hooks/usePrivacyMask";
 import { msg } from "gt-react";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { PullRequestReviewGuideResult } from "@t3tools/contracts";
@@ -94,10 +95,13 @@ function watchGuideRun(
     if (looking && isGuideShown(runKey)) return;
 
     const title = failure === null ? m(msg("Review guide ready")) : m(msg("Review guide failed"));
-    const body =
+    const mask = getPrivacyMasker();
+    const body = mask.pullRequest(
       watch.title ??
-      observedPullRequestTitle(registry, watch.environmentId, watch.reference) ??
-      `${watch.reference.repository} #${watch.reference.number}`;
+        observedPullRequestTitle(registry, watch.environmentId, watch.reference) ??
+        `${watch.reference.repository} #${watch.reference.number}`,
+      runKey,
+    );
     const open = () => {
       useGuideRunStore.getState().showPageDetailTab(runKey, "guide");
       void router.navigate({
@@ -122,7 +126,7 @@ function watchGuideRun(
       const toastId = toastManager.add({
         type: failure === null ? "success" : "error",
         title,
-        description: failure === null ? body : `${body}: ${failure}`,
+        description: failure === null || mask.enabled ? body : `${body}: ${failure}`,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -149,7 +153,11 @@ function watchGuideRun(
     )
       return;
     try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
+      const notification = new Notification(title, {
+        body,
+        ...(mask.enabled ? {} : { tag: `guide:${runKey}` }),
+        silent: true,
+      });
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();

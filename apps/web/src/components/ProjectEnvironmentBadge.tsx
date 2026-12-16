@@ -1,3 +1,4 @@
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
@@ -11,6 +12,7 @@ export function ProjectEnvironmentBadge(props: {
   readonly machineByEnvironmentId: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
 }) {
   const gt = useGT();
+  const mask = usePrivacyMask();
   const remoteMembers = props.group.memberProjects
     .filter((member) => member.environmentId !== props.primaryEnvironmentId)
     .map((member) => ({
@@ -21,7 +23,7 @@ export function ProjectEnvironmentBadge(props: {
   const first = remoteMembers[0];
   if (!first) return null;
   const labels = remoteMembers
-    .map((member) => member.environmentLabel)
+    .map((member) => mask.environment(member.environmentLabel, member.environmentId))
     .filter((label, index, all) => all.indexOf(label) === index)
     .join(", ");
   const alsoHere = remoteMembers.length < props.group.memberProjects.length;

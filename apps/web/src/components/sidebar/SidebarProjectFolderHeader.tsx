@@ -1,3 +1,5 @@
+import { projectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -65,6 +67,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
+  const displayName = usePrivacyMask().project(
+    group.displayName,
+    projectKey({ environmentId: group.environmentId, projectId: group.id }),
+  );
   const [dragOver, setDragOver] = useState(false);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =
@@ -150,18 +156,18 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               ref={(name) => {
                 if (name === null) return;
                 return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
+                  setCutOffName(name.scrollWidth > name.clientWidth ? displayName : null),
                 );
               }}
               className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-              dir={textDirection(group.displayName)}
+              dir={textDirection(displayName)}
             />
           }
-          label={group.displayName}
+          label={displayName}
           align="start"
-          disabled={cutOffName !== group.displayName}
+          disabled={cutOffName !== displayName}
         >
-          {group.displayName}
+          {displayName}
         </SharedTooltipTrigger>
         {group.pinned ? (
           <PinIcon
@@ -205,14 +211,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               data-sidebar-action-for={rowId}
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt`New thread in ${{ project: group.displayName }}`}
+              aria-label={gt`New thread in ${{ project: displayName }}`}
               onClick={() => props.onNewThread(group)}
             />
           }
           label={
             <>
               <T>
-                New thread in <Var>{group.displayName}</Var>
+                New thread in <Var>{displayName}</Var>
               </T>
             </>
           }

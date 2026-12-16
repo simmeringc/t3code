@@ -1,3 +1,4 @@
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
@@ -22,6 +23,11 @@ export interface CommandPaletteProjectLocation {
   readonly kind: "local" | "remote";
   readonly label: string;
   readonly machine: EnvironmentMachineKind;
+}
+
+function EnvironmentLabel({ label }: { label: string }) {
+  const name = usePrivacyMask().environment(label);
+  return <bdi dir={textDirection(name)}>{name}</bdi>;
 }
 
 interface ProjectItemsInput {
@@ -81,7 +87,7 @@ export function buildProjectSearchItems(
           {metadata.environmentLabels.map((label, index) => (
             <Fragment key={label}>
               {index > 0 ? " · " : null}
-              <bdi dir={textDirection(label)}>{label}</bdi>
+              <EnvironmentLabel label={label} />
             </Fragment>
           ))}
         </span>
@@ -135,6 +141,7 @@ function ProjectLocationDescription(props: {
   readonly current?: boolean;
 }) {
   const gt = useGT();
+  const mask = usePrivacyMask();
   const location: CommandPaletteProjectLocation = props.location ?? {
     kind: "remote",
     label: gt({ context: "machine location" })`Remote`,
@@ -159,11 +166,11 @@ function ProjectLocationDescription(props: {
           />
         ) : null}
         <span className="truncate" dir={textDirection(location.label)}>
-          {location.label}
+          {mask.environment(location.label)}
         </span>
       </span>
       <CommandPaletteMetaDot />
-      <span className="min-w-0 flex-1 truncate">{props.workspaceRoot}</span>
+      <span className="min-w-0 flex-1 truncate">{mask.path(props.workspaceRoot)}</span>
     </span>
   );
 }

@@ -1,3 +1,4 @@
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { resolvePullRequestDetailChecks } from "@t3tools/client-runtime/pull-request-checks";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../pullRequest/changeRequestTerm";
@@ -95,7 +96,7 @@ export function ThreadDetailsPrRow({
   reference: linkedReference,
   status,
   project,
-  label,
+  label: rawLabel,
   onOpen,
   onActed,
   onStopWatching,
@@ -286,7 +287,10 @@ export function ThreadDetailsPrRow({
     statePresentation ??
     (pr ? resolvePullRequestState({ state: pr.state, isDraft: pr.isDraft === true }, m) : null)
   )?.label.toLowerCase();
-  const title = (detail?.title ?? pr?.title)?.trim();
+  const mask = usePrivacyMask();
+  const rawTitle = (detail?.title ?? pr?.title)?.trim();
+  const title = rawTitle && mask.pullRequest(rawTitle, detail?.url ?? pr?.url);
+  const label = mask.enabled ? (title ? `#${number}: ${title}` : `#${number}`) : rawLabel;
   const openAriaLabel =
     stateLabel && title
       ? gt`${select(
@@ -328,7 +332,7 @@ export function ThreadDetailsPrRow({
     detail === null || statePresentation === null
       ? {
           label:
-            status?.tooltip ??
+            (mask.enabled ? status?.tooltipLead : status?.tooltip) ??
             gt`${select(
               { term },
               {
@@ -348,9 +352,9 @@ export function ThreadDetailsPrRow({
               <div className="flex min-w-0 items-baseline gap-1.5 text-xs leading-none">
                 <span
                   className="min-w-0 truncate font-medium text-foreground"
-                  dir={textDirection(detail.title)}
+                  dir={textDirection(title ?? "")}
                 >
-                  {detail.title}
+                  {title}
                 </span>
                 <span className="shrink-0 text-muted-foreground">#{detail.number}</span>
               </div>
@@ -367,7 +371,7 @@ export function ThreadDetailsPrRow({
                 <div className="flex min-w-0 items-center gap-2">
                   <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
                   <div className="min-w-0 truncate text-foreground/75">
-                    {detail.baseBranch} ← {detail.headBranch}
+                    {mask.branch(detail.baseBranch)} ← {mask.branch(detail.headBranch)}
                   </div>
                 </div>
                 {detail.state === "open" && checksState !== "none" ? (
@@ -394,7 +398,7 @@ export function ThreadDetailsPrRow({
                     />
                     <div className="min-w-0 flex-1 wrap-break-word">
                       <T>
-                        Merge conflicts with <Var>{detail.baseBranch}</Var>
+                        Merge conflicts with <Var>{mask.branch(detail.baseBranch)}</Var>
                       </T>
                     </div>
                   </div>
@@ -589,7 +593,7 @@ export function ThreadDetailsPrRow({
       {detail !== null && (showChecks || trailingAction !== null || watching) ? (
         <div className="flex min-h-9 min-w-0 flex-wrap items-center justify-end gap-x-2 pe-1">
           <div className="flex min-w-0 grow basis-36 flex-col">
-            {openRow(detail.title, "heading")}
+            {openRow(title ?? label, "heading")}
             {showChecks && checksRollup !== null ? (
               <PullRequestChecksPopover
                 checksState={checksRollup}

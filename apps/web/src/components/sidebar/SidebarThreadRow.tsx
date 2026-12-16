@@ -1,3 +1,5 @@
+import { projectKey, threadKey as entityThreadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -358,6 +360,7 @@ function SidebarThreadTooltip({
   terminalProcessCount: number;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
+  const mask = usePrivacyMask();
   const worktreePath = thread.worktreePath?.trim();
   const previousProviderNames = thread.providerInstanceHistory
     .filter((instanceId) => instanceId !== modelInstanceId)
@@ -368,7 +371,10 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={mask.thread(
+          thread.title,
+          entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+        )}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -415,13 +421,18 @@ function SidebarThreadTooltip({
         {thread.branch ? (
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
-            <MiddleTruncate value={thread.branch} className="flex" />
+            <MiddleTruncate value={mask.branch(thread.branch)} className="flex" />
           </div>
         ) : null}
         {worktreePath ? (
           <div className="flex min-w-0 items-center gap-2">
             <FolderGit2Icon className="size-3 shrink-0 stroke-muted-foreground" />
-            <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
+            <MiddleTruncate
+              value={formatWorktreePathForDisplay(
+                mask.path(worktreePath, projectKey(thread), project?.workspaceRoot),
+              )}
+              className="flex"
+            />
           </div>
         ) : null}
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
@@ -1030,11 +1041,27 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
+function useSidebarLabels(
+  thread: SidebarThreadSummary,
+  props: Pick<SidebarThreadRowProps, "projectDisplayName" | "environmentLabel">,
+) {
+  const mask = usePrivacyMask();
+  const displayTitle = mask.thread(
+    thread.title,
+    entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  const projectDisplayName =
+    props.projectDisplayName && mask.project(props.projectDisplayName, projectKey(thread));
+  const environmentLabel =
+    props.environmentLabel && mask.environment(props.environmentLabel, thread.environmentId);
+
+  return { mask, displayTitle, projectDisplayName, environmentLabel };
+}
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
   const {
-    isRenaming,
     onCancelRename,
     onCommitRename,
     onContextMenu,
@@ -1056,6 +1083,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variant,
     variantAction,
   } = props;
+  const { mask, displayTitle, projectDisplayName, environmentLabel } = useSidebarLabels(
+    thread,
+    props,
+  );
+  const isRenaming = props.isRenaming && !mask.enabled;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
@@ -1175,8 +1207,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
-      projectDisplayName={props.projectDisplayName}
-      environmentLabel={props.environmentLabel}
+      projectDisplayName={projectDisplayName}
+      environmentLabel={environmentLabel}
       environmentMachine={props.environmentMachine}
       providerEntry={providerEntry}
       providerEntryByInstanceId={props.providerEntryByInstanceId}
@@ -1372,9 +1404,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: displayTitle,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName,
     isActive: props.isActive,
   });
 
@@ -1438,11 +1470,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(thread.title)}
+      dir={textDirection(displayTitle)}
     >
-      {thread.title}
+      {displayTitle}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
@@ -1583,17 +1615,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   ) : null;
   const compactEnvironment =
-    props.environmentLabel === null ? null : (
+    environmentLabel === null ? null : (
       <SharedTooltipTrigger
         render={
           <span
             role="img"
-            aria-label={props.environmentLabel}
+            aria-label={environmentLabel}
             className="inline-flex shrink-0 items-center"
           />
         }
         side="top"
-        label={props.environmentLabel}
+        label={environmentLabel}
       >
         {environmentIcon}
       </SharedTooltipTrigger>
@@ -1606,19 +1638,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       render={
         <span
           role="img"
-          aria-label={checkoutThread.branch}
+          aria-label={mask.branch(checkoutThread.branch)}
           className="inline-flex shrink-0 items-center"
         />
       }
       side="top"
-      label={checkoutThread.branch}
+      label={mask.branch(checkoutThread.branch)}
     >
       <GitBranchIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
     </SharedTooltipTrigger>
   ) : null;
   const worktreeIndicator = <ThreadWorktreeIndicator thread={checkoutThread} />;
   const branchName = checkoutThread.branch ? (
-    <MiddleTruncate value={checkoutThread.branch} showTitle={false} />
+    <MiddleTruncate value={mask.branch(checkoutThread.branch)} showTitle={false} />
   ) : null;
   const providerIcon = (
     <SidebarProviderStack
@@ -1663,19 +1695,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectIcon":
         return projectFavicon;
       case "projectName":
-        return props.projectDisplayName ? (
+        return projectDisplayName ? (
           <span
             className={cn(
               "truncate font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
-            dir={textDirection(props.projectDisplayName)}
+            dir={textDirection(projectDisplayName)}
           >
-            {props.projectDisplayName}
+            {projectDisplayName}
           </span>
         ) : null;
       case "environment":
-        if (props.environmentLabel === null) return null;
+        if (environmentLabel === null) return null;
         return token.form === "compact" ? (
           compactEnvironment
         ) : (
@@ -1686,8 +1718,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           >
             {environmentIcon}
-            <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
-              {props.environmentLabel}
+            <span className="min-w-0 truncate" dir={textDirection(environmentLabel)}>
+              {environmentLabel}
             </span>
           </span>
         );
@@ -2403,10 +2435,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const thread =
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
+  const { displayTitle, projectDisplayName, environmentLabel } = useSidebarLabels(thread, props);
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: displayTitle,
     statusLabel: null,
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName,
     isActive: props.isRouteActive,
   });
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
@@ -2486,8 +2519,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             thread={checkoutThread}
             project={props.project}
             projectIconFallbacks={projectIconFallbacks}
-            projectDisplayName={props.projectDisplayName}
-            environmentLabel={props.environmentLabel}
+            projectDisplayName={projectDisplayName}
+            environmentLabel={environmentLabel}
             environmentMachine={props.environmentMachine}
             providerEntry={providerEntry}
             providerEntryByInstanceId={props.providerEntryByInstanceId}
@@ -2570,9 +2603,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              {thread.title}
+              {displayTitle}
               {isRegeneratingTitle ? (
-                <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+                <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">

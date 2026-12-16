@@ -1,3 +1,4 @@
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { randomUUID } from "../lib/utils";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -127,6 +128,7 @@ const visibleGroupMemberCountAtom = Atom.family((groupId: string) =>
 );
 
 function ThreadGroupDialog({ request, close }: { request: Request; close: () => void }) {
+  const mask = usePrivacyMask();
   const gt = useGT();
   const groups = useAtomValue(
     request.kind === "add"
@@ -227,9 +229,10 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             {request.kind === "rename" ? (
               <Suspense fallback={<div className="h-[34rem]" />}>
                 <GroupIconEditor
-                  name={name}
+                  name={mask.group(name, request.group.id)}
                   onNameChange={setName}
-                  fallbackName={request.group.name}
+                  readOnlyName={mask.enabled}
+                  fallbackName={mask.group(request.group.name, request.group.id)}
                   icon={icon}
                   onIconChange={setIcon}
                   count={memberCount}
@@ -267,7 +270,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                         className="size-4 shrink-0 text-muted-foreground"
                       />
                       <span className="truncate" dir={textDirection(g.name)}>
-                        {g.name}
+                        {mask.group(g.name, g.id)}
                       </span>
                     </button>
                   ))}

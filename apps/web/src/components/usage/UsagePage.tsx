@@ -1,3 +1,5 @@
+import { PrivacyModeBannerPill } from "../PrivacyModeBannerPill";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -64,6 +66,7 @@ import { UsageActivityHeatmap } from "./UsageActivityHeatmap";
 import type { HeatmapRange } from "./UsageActivityHeatmap.logic";
 import {
   UsageProviderBreakdownCard,
+  useUsageProjectLabel,
   UsageTokenComposition,
   UsageModelDeltaBadge,
   UsageProjectBreakdownTable,
@@ -211,6 +214,8 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
+  const mask = usePrivacyMask();
+  const projectLabel = useUsageProjectLabel();
   const navigate = useNavigate();
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -253,12 +258,20 @@ export function UsagePage() {
   const isPast24Hours = windowDays === 1;
   const {
     merged: answeredUsage,
-    environments,
-    selectedEnvironments,
+    environments: rawEnvironments,
+    selectedEnvironments: rawSelected,
     shown,
     isPartial,
     refresh,
   } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
+  const environments = rawEnvironments.map((e) => ({
+    ...e,
+    label: mask.environment(e.label, e.environmentId),
+  }));
+  const selectedEnvironments = rawSelected.map((e) => ({
+    ...e,
+    label: mask.environment(e.label, e.environmentId),
+  }));
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -484,10 +497,10 @@ export function UsagePage() {
           <Button
             variant="secondary"
             size="xs-pill"
-            aria-label={gt`Clear project filter ${{ project: project.label }}`}
+            aria-label={gt`Clear project filter ${{ project: projectLabel(project.label, project.key) }}`}
             onClick={() => setProject(null)}
           >
-            <span className="max-w-40 truncate">{gt`Project: ${{ project: project.label }}`}</span>
+            <span className="max-w-40 truncate">{gt`Project: ${{ project: projectLabel(project.label, project.key) }}`}</span>
             <XIcon aria-hidden />
           </Button>
         </div>
@@ -626,6 +639,7 @@ export function UsagePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
+          <PrivacyModeBannerPill keybindings={keybindings} />
           <AppRouteModalClose />
         </header>
 
@@ -672,7 +686,7 @@ export function UsagePage() {
                   </p>
                 )}
                 {project && (
-                  <p className="text-xs text-muted-foreground">{gt`Insights, activity, models and sessions show ${{ project: project.label }}. Providers, totals, time breakdown and model details cover all projects.`}</p>
+                  <p className="text-xs text-muted-foreground">{gt`Insights, activity, models and sessions show ${{ project: projectLabel(project.label, project.key) }}. Providers, totals, time breakdown and model details cover all projects.`}</p>
                 )}
                 <UsageActivityHeatmap
                   analytics={analyticsView.analytics}

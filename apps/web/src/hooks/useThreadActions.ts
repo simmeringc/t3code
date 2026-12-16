@@ -1,3 +1,5 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { getPrivacyMasker } from "~/hooks/usePrivacyMask";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -703,9 +705,10 @@ export function useThreadActions() {
       );
     };
     const orphanedWorktreePath = await findOrphanedWorktreePath(survivingThreads);
-    const displayWorktreePath = orphanedWorktreePath
-      ? formatWorktreePathForDisplay(orphanedWorktreePath)
-      : null;
+    const displayWorktreePath = () =>
+      orphanedWorktreePath
+        ? formatWorktreePathForDisplay(getPrivacyMasker().path(orphanedWorktreePath))
+        : null;
     const localApi = readLocalApi();
     let canDeleteWorktree = false;
     if (
@@ -731,7 +734,7 @@ export function useThreadActions() {
         localApi.dialogs.confirm(
           [
             m(msg("This thread is the only one linked to this worktree:")),
-            displayWorktreePath ?? orphanedWorktreePath,
+            displayWorktreePath() ?? orphanedWorktreePath,
             "",
             m(msg("Delete the worktree too?")),
           ].join("\n"),
@@ -889,7 +892,7 @@ export function useThreadActions() {
             : m(msg("Worktree deleted, but Git status refresh failed")),
           description: removalFailed
             ? m(
-                msg`Could not remove ${{ path: displayWorktreePath ?? orphanedWorktreePath }}. ${{ message }}`,
+                msg`Could not remove ${{ path: displayWorktreePath() ?? orphanedWorktreePath }}. ${{ message }}`,
               )
             : message,
         }),
@@ -1072,7 +1075,9 @@ export function useThreadActions() {
         [
           title === undefined
             ? m(msg('Unpin thread "this thread"?'))
-            : m(msg`Unpin thread "${{ title }}"?`),
+            : m(
+                msg`Unpin thread "${{ title: getPrivacyMasker().thread(title, threadKey(target)) }}"?`,
+              ),
           m(msg("This will move the thread out of your pinned section.")),
         ].join("\n"),
       ));
@@ -1227,7 +1232,9 @@ export function useThreadActions() {
           [
             title === null
               ? m(msg('Delete thread "this thread"?'))
-              : m(msg`Delete thread "${{ title }}"?`),
+              : m(
+                  msg`Delete thread "${{ title: getPrivacyMasker().thread(title, threadKey(target)) }}"?`,
+                ),
             m(msg("This permanently clears conversation history for this thread.")),
           ].join("\n"),
           { variant: "destructive" },

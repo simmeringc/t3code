@@ -1,3 +1,5 @@
+import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -326,6 +328,7 @@ type Props = { ref: Ref<TriageKeys>; tab: Tab; context: CommandCenterTabContext 
 type Reply = { key: string; text: string };
 type SnoozeMenu = { key: string; presets: readonly SnoozePreset[] };
 export function RecapTriageView({ ref, tab, context }: Props) {
+  const mask = usePrivacyMask();
   const m = useMessages();
   const gt = useGT();
   const { snapshot, projectFilter, searchQuery } = context;
@@ -430,7 +433,7 @@ export function RecapTriageView({ ref, tab, context }: Props) {
             <article
               key={key}
               tabIndex={-1}
-              aria-label={item.title}
+              aria-label={mask.thread(item.title, threadKey(threadRef))}
               onFocus={() => select(key)}
               onClick={() => select(key)}
               className={`space-y-3 rounded-lg border bg-card p-4 text-sm wrap-anywhere outline-none ${item === current ? "border-ring ring-1 ring-ring/40" : "border-border"}`}
@@ -441,9 +444,13 @@ export function RecapTriageView({ ref, tab, context }: Props) {
                   size="xs"
                   onClick={() => context.setProjectFilter(item.projectRef)}
                 >
-                  <span className="max-w-52 truncate">{item.projectTitle}</span>
+                  <span className="max-w-52 truncate">
+                    {mask.project(item.projectTitle, projectKey(item.projectRef))}
+                  </span>
                 </Button>
-                {item.branch && <span className="max-w-60 truncate">{item.branch}</span>}
+                {item.branch && (
+                  <span className="max-w-60 truncate">{mask.branch(item.branch)}</span>
+                )}
                 {item.pullRequestBadge && (
                   <Badge variant="outline">
                     #{item.pullRequestBadge.number} {item.pullRequestBadge.status}
@@ -459,7 +466,7 @@ export function RecapTriageView({ ref, tab, context }: Props) {
                 )}
               </div>
               <h3 className="font-semibold">
-                {item.title}{" "}
+                {mask.thread(item.title, threadKey(threadRef))}{" "}
                 {actions.busy?.key === key && actions.busy.title && (
                   <span role="status">
                     <T>Updating title…</T>

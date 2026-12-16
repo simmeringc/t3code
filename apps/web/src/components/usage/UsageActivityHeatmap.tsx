@@ -1,3 +1,4 @@
+import { useUsageProjectLabel } from "./UsageAnalyticsSection";
 import {
   formatCount,
   formatDayShort,
@@ -45,6 +46,7 @@ function DayDetails({
   onProject: SelectProject;
 }) {
   const gt = useGT();
+  const projectLabel = useUsageProjectLabel();
   const locale = useLocale();
   const key = day.topProjectKey;
   const project = day.topProjectLabel ?? gt`Unattributed`;
@@ -75,7 +77,7 @@ function DayDetails({
           <dd>
             {key ? (
               <InlineButton onClick={() => onProject(key, project)}>
-                <span className="max-w-44 truncate">{project}</span>
+                <span className="max-w-44 truncate">{projectLabel(project, key)}</span>
               </InlineButton>
             ) : (
               "–"

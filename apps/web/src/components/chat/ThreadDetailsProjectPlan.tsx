@@ -1,3 +1,4 @@
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedProjectRef } from "@t3tools/contracts";
 import { part, plural, useGT, useMessages } from "gt-react";
@@ -20,6 +21,7 @@ export function ThreadDetailsProjectPlan(props: ScopedProjectRef) {
 
 function ProjectPlanRow({ environmentId, projectId }: ScopedProjectRef) {
   const gt = useGT();
+  const mask = usePrivacyMask();
   const m = useMessages();
   const { canRead, query } = usePlanBoard(environmentId, [projectId]);
   const entry = query.data?.entries.find((item) => item.projectId === projectId);
@@ -37,7 +39,9 @@ function ProjectPlanRow({ environmentId, projectId }: ScopedProjectRef) {
           ? m(boardStateLabels[entry.state])
           : count > 1
             ? gt`${plural({ count }, { one: part`${{ count }} plan`, other: part`${{ count }} plans` })}`
-            : (doc?.title ?? gt`No plans`);
+            : doc && mask.enabled
+              ? gt`Plan`
+              : (doc?.title ?? gt`No plans`);
   return (
     <ThreadDetailsSection
       headingId="thread-details-project-plan-heading"

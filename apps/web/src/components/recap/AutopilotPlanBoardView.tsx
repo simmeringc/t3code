@@ -1,3 +1,5 @@
+import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
@@ -138,6 +140,7 @@ function EnvironmentBoard({
   showEnvironment: boolean;
 }) {
   const gt = useGT();
+  const mask = usePrivacyMask();
   const visible = projects.slice(0, 20);
   const ids = visible.map((p) => p.id).sort();
   const { canRead, query } = usePlanBoard(environmentId, ids);
@@ -150,7 +153,9 @@ function EnvironmentBoard({
   });
   return (
     <section className="space-y-3">
-      {showEnvironment && <h3 className="text-xs text-muted-foreground">{environmentId}</h3>}
+      {showEnvironment && (
+        <h3 className="text-xs text-muted-foreground">{mask.environment(environmentId)}</h3>
+      )}
       {!canRead ? (
         <p>{gt`File access is required to read plans.`}</p>
       ) : query.error ? (
@@ -174,7 +179,9 @@ function EnvironmentBoard({
               variant="outline"
               onClick={() => context.setProjectFilter(scopeProjectRef(environmentId, p.id))}
             >
-              <span className="max-w-[50vw] truncate">{p.title}</span>
+              <span className="max-w-[50vw] truncate">
+                {mask.project(p.title, projectKey(scopeProjectRef(environmentId, p.id)))}
+              </span>
             </Button>
           ))}
         </div>
@@ -189,6 +196,7 @@ function ProjectCard({ card, context }: { card: PlanCard; context: Context }) {
   const active = useThreadRouteRef();
   const [expanded, setExpanded] = useState(false);
   const { entry, project, checkouts } = card;
+  const mask = usePrivacyMask();
   const showAll = expanded || context.searchQuery.trim() !== "";
   const target = resolvePlanDocumentTarget(
     card.threads.map((t) => t.item),
@@ -199,7 +207,7 @@ function ProjectCard({ card, context }: { card: PlanCard; context: Context }) {
   return (
     <article className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold">{card.title}</h3>
+        <h3 className="font-semibold">{mask.project(card.title, projectKey(project))}</h3>
         {entry.state !== "plan" && (
           <Badge
             variant={
@@ -209,9 +217,13 @@ function ProjectCard({ card, context }: { card: PlanCard; context: Context }) {
             {m(boardStateLabels[entry.state])}
           </Badge>
         )}
-        <span className="text-xs text-muted-foreground">{entry.workspaceRoot}</span>
+        <span className="text-xs text-muted-foreground">
+          {mask.path(entry.workspaceRoot, projectKey(project))}
+        </span>
       </header>
-      {entry.errorDetail && <p className="text-xs text-warning-foreground">{entry.errorDetail}</p>}
+      {entry.errorDetail && !mask.enabled && (
+        <p className="text-xs text-warning-foreground">{entry.errorDetail}</p>
+      )}
       {entry.documents.map((doc) => (
         <DocumentRow
           key={doc.id}
@@ -225,10 +237,14 @@ function ProjectCard({ card, context }: { card: PlanCard; context: Context }) {
             <GitBranchIcon className="size-3.5" />
             {lane && (
               <span className="font-medium text-foreground">
-                {lane.branch ?? gt`Unknown branch`}
+                {lane.branch ? mask.branch(lane.branch) : gt`Unknown branch`}
               </span>
             )}
-            {main ? gt`Project root` : (path ?? gt`Unknown checkout`)}
+            {main
+              ? gt`Project root`
+              : path
+                ? mask.path(path, projectKey(project), entry.workspaceRoot)
+                : gt`Unknown checkout`}
             {lane && (
               <Badge size="sm" variant="outline">
                 {m(cleanliness[lane.cleanliness])}
@@ -258,11 +274,14 @@ function ThreadRow({ thread, context }: { thread: PlanCard["threads"][number]; c
   const m = useMessages();
   const gt = useGT();
   const { item, role, parentTitle, hop, slice, failed, stopCard, headline } = thread;
+  const mask = usePrivacyMask();
   const working = item.awarenessPhase === "running" || item.awarenessPhase === "starting";
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       <Button size="xs" variant="secondary" onClick={() => context.openThread(item.threadRef)}>
-        <span className="max-w-[min(55vw,28rem)] truncate">{item.title}</span>
+        <span className="max-w-[min(55vw,28rem)] truncate">
+          {mask.thread(item.title, threadKey(item.threadRef))}
+        </span>
       </Button>
       <Badge size="sm" variant="outline">
         {m(roles[role])}
@@ -283,7 +302,9 @@ function ThreadRow({ thread, context }: { thread: PlanCard["threads"][number]; c
         >{gt`Failed`}</Badge>
       )}
       {stopCard && <Badge variant="error">{gt`Stop Card`}</Badge>}
-      {parentTitle && <span className="max-w-48 truncate">{gt`From ${{ parentTitle }}`}</span>}
+      {parentTitle && (
+        <span className="max-w-48 truncate">{gt`From ${{ parentTitle: mask.thread(parentTitle, item.parentThreadRef ? threadKey(item.parentThreadRef) : undefined) }}`}</span>
+      )}
       {headline && (stopCard || (role === "master" && (failed || item.pendingRequest))) && (
         <span>{headline}</span>
       )}
@@ -295,6 +316,7 @@ function DocumentRow({ doc, open }: { doc: PlanDocumentSummary; open: (() => voi
   const m = useMessages();
   const gt = useGT();
   const [showPath, setShowPath] = useState(false);
+  const mask = usePrivacyMask();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const { done, total } = doc.progress;
   return (
@@ -303,11 +325,13 @@ function DocumentRow({ doc, open }: { doc: PlanDocumentSummary; open: (() => voi
         <Button
           size="sm"
           variant="ghost"
-          aria-description={doc.relativePath}
+          aria-description={mask.path(doc.relativePath)}
           onClick={open ?? (() => setShowPath(true))}
         >
           <FileTextIcon />
-          <span className="max-w-[min(50vw,32rem)] truncate">{doc.title}</span>
+          <span className="max-w-[min(50vw,32rem)] truncate">
+            {mask.enabled ? gt`Plan` : doc.title}
+          </span>
         </Button>
         <Badge
           variant={
@@ -320,7 +344,7 @@ function DocumentRow({ doc, open }: { doc: PlanDocumentSummary; open: (() => voi
       </div>
       {done !== null && total !== null && total > 0 && (
         <progress
-          aria-label={doc.title}
+          aria-label={mask.enabled ? gt`Plan` : doc.title}
           className="block h-1 w-full accent-primary"
           value={done}
           max={total}
@@ -329,7 +353,7 @@ function DocumentRow({ doc, open }: { doc: PlanDocumentSummary; open: (() => voi
       {!open && showPath && (
         <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
           <span>{gt`No open thread in this checkout`}</span>
-          <code>{doc.relativePath}</code>
+          <code>{mask.path(doc.relativePath)}</code>
           <Button variant="outline" size="xs" onClick={() => copyToClipboard(doc.relativePath)}>
             {isCopied ? gt`Copied` : gt`Copy path`}
           </Button>
@@ -342,7 +366,7 @@ function DocumentRow({ doc, open }: { doc: PlanDocumentSummary; open: (() => voi
             {doc.slices.map((slice) => (
               <li key={slice.id} className="flex items-baseline gap-2">
                 <span className="text-muted-foreground">{slice.id}</span>
-                <span>{slice.title}</span>
+                <span>{mask.enabled ? gt`Slice` : slice.title}</span>
                 {slice.status !== "unknown" && (
                   <span className="ml-auto">{m(statuses[slice.status])}</span>
                 )}

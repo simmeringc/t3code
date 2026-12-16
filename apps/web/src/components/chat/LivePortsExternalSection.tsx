@@ -1,3 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -74,6 +77,7 @@ function PortAction({
 }
 
 export function LivePortRow({
+  environmentId,
   row,
   current,
   overflow,
@@ -90,6 +94,7 @@ export function LivePortRow({
   stoppingThisRow,
   onStop,
 }: {
+  environmentId: EnvironmentId;
   row: LocalPortRow;
   current: boolean;
   overflow: boolean;
@@ -112,6 +117,16 @@ export function LivePortRow({
   const view = useOwnerWindow();
   const modifier = isMacPlatform(view.navigator.platform) ? "⌘-click" : "Ctrl-click";
   const { port, pid, url } = row;
+  const mask = usePrivacyMask();
+  const threadTitle = row.threadId
+    ? mask.thread(
+        row.threadTitle ?? row.threadId,
+        threadKey({ environmentId, threadId: row.threadId }),
+      )
+    : "";
+  const project = row.projectId
+    ? projectKey({ environmentId, projectId: row.projectId })
+    : undefined;
   const address = url ?? `localhost:${port}`;
   const process = displayProcessName(row.processName);
   const origin = current
@@ -121,11 +136,11 @@ export function LivePortRow({
         ? gt`Agent`
         : null
     : row.threadId
-      ? (row.threadTitle ?? row.threadId)
+      ? threadTitle
       : null;
   const subtitle = [
     forwardedPort !== undefined ? gt`Forwarded to :${{ port: forwardedPort }}` : null,
-    !current && row.projectLabel,
+    !current && row.projectLabel && mask.project(row.projectLabel, project),
     origin,
     process,
     !origin && !row.projectLabel && pid !== null ? gt`PID ${{ pid }}` : null,
@@ -180,7 +195,7 @@ export function LivePortRow({
             <div className="flex max-w-72 flex-col gap-0.5 wrap-anywhere">
               <span>{address}</span>
               {pid !== null && <span>{gt`PID ${{ pid }}`}</span>}
-              {row.cwd && <span>{row.cwd}</span>}
+              {row.cwd && <span>{mask.path(row.cwd, project, row.checkoutRoot ?? undefined)}</span>}
               {subtitle && <span>{subtitle}</span>}
               <span className="text-muted-foreground">
                 {url === null
@@ -192,10 +207,7 @@ export function LivePortRow({
         </Tooltip>
         <div className="pointer-events-none absolute end-1 top-0.5 flex items-center">
           {onJump && (
-            <PortAction
-              label={gt`Open thread ${{ title: row.threadTitle ?? row.threadId }}`}
-              onClick={onJump}
-            >
+            <PortAction label={gt`Open thread ${{ title: threadTitle }}`} onClick={onJump}>
               <ArrowUpRightIcon aria-hidden className="size-3.5" />
             </PortAction>
           )}

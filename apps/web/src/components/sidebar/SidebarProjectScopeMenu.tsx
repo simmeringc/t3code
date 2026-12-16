@@ -1,3 +1,5 @@
+import { projectKey as entityProjectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type {
@@ -124,7 +126,7 @@ export function SidebarProjectScopeMenu({
 
   const projectLabel =
     scopedProjectGroups.length > 0
-      ? gt`Projects: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
+      ? gt`Projects: ${{ projects: scopedProjectGroups.map(displayProject).join(", ") }}`
       : gt`Projects`;
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
@@ -180,10 +182,17 @@ export function SidebarProjectScopeMenu({
           );
         });
 
+  const mask = usePrivacyMask();
+  const displayProject = (p: SidebarProjectSnapshot) =>
+    mask.project(
+      p.displayName,
+      entityProjectKey({ environmentId: p.environmentId, projectId: p.id }),
+    );
   const labelForKey = (key: string) => {
     if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
     if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
-    return projectGroupByScopeKey.get(key)?.displayName ?? key;
+    const project = projectGroupByScopeKey.get(key);
+    return project ? displayProject(project) : mask.project(key);
   };
 
   const pinShortcutLabel = hasPopupContent
@@ -446,7 +455,7 @@ export function SidebarProjectScopeMenu({
                     pin={
                       canPinProjectGroup(project) ? (
                         <ProjectPinButton
-                          name={project.displayName}
+                          name={displayProject(project)}
                           pinned={project.pinned}
                           shortcutLabel={pinShortcutLabel}
                           onToggle={() => toggleProjectGroupPin(project)}
@@ -459,7 +468,7 @@ export function SidebarProjectScopeMenu({
                         variant="ghost-muted"
                         tabIndex={-1}
                         aria-hidden="true"
-                        title={gt`Project settings for ${{ project: project.displayName }}`}
+                        title={gt`Project settings for ${{ project: displayProject(project) }}`}
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
                           handleProjectSettings(event, project);
