@@ -33,6 +33,73 @@ interface PoolInput {
   readonly sources: UsageLimitSourceSnapshots;
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
+  readonly showSubPools?: boolean | undefined;
+}
+
+function sidebarProviderLabel(provider: Pick<ServerProvider, "driver" | "displayName">): string {
+  const custom = provider.displayName?.trim();
+  const defaultName = PROVIDER_DISPLAY_NAMES[provider.driver];
+  if (custom && custom !== defaultName) return custom;
+  if (provider.driver === "antigravity") return "AGY";
+  if (provider.driver === "cursor") return "Grok";
+  return defaultName || String(provider.driver);
+}
+
+const GEMINI_FAMILY = msg("Gemini");
+const CLAUDE_GPT_FAMILY = msg("Claude & GPT");
+
+export function antigravityWindowFamily(
+  window: Pick<ServerProviderUsageWindow, "id" | "label">,
+  resolve: M = mSource,
+): string {
+  if (window.id.startsWith("3p-")) return resolve(CLAUDE_GPT_FAMILY);
+  if (window.id.startsWith("gemini-")) return resolve(GEMINI_FAMILY);
+  const label = window.label.trim();
+  const lower = label.toLowerCase();
+  if (lower === "session" || lower === "weekly" || lower.startsWith("gemini")) {
+    return resolve(GEMINI_FAMILY);
+  }
+  if (lower.includes("claude") || lower.includes("gpt")) return resolve(CLAUDE_GPT_FAMILY);
+  const prefix = label.match(/^(.+?)(?:\s*·\s*.+|\s+(?:session|weekly|quota))$/i)?.[1]?.trim();
+  if (prefix && prefix.toLowerCase() !== "antigravity") return prefix;
+  return resolve(GEMINI_FAMILY);
+}
+
+function filterSidebarWindows(
+  driver: ServerProvider["driver"],
+  windows: readonly ServerProviderUsageWindow[],
+  showSubPools: boolean,
+): readonly ServerProviderUsageWindow[] {
+  if (driver === "cursor") {
+    const hasAuto = windows.some((window) => window.id === "autoPercentUsed");
+    const hasApi = windows.some((window) => window.id === "apiPercentUsed");
+    const total = windows.find((window) => window.id === "totalPercentUsed");
+    const nonTotal = windows.filter((window) => window.id !== "totalPercentUsed");
+    const duplicateTotal =
+      total !== undefined &&
+      nonTotal.length === 1 &&
+      Math.round(total.usedPercent) === Math.round(nonTotal[0]!.usedPercent) &&
+      total.resetsAt === nonTotal[0]!.resetsAt;
+    const deduped =
+      (hasAuto && hasApi) || duplicateTotal
+        ? windows.filter((window) => window.id !== "totalPercentUsed")
+        : windows;
+    if (!showSubPools && hasAuto && hasApi) {
+      return total ? [total] : deduped.filter((window) => window.id === "autoPercentUsed");
+    }
+    return deduped;
+  }
+  if (driver === "claudeAgent" && !showSubPools) {
+    const primary = windows.filter((window) => !window.id.startsWith("seven_day_"));
+    return primary.length > 0 ? primary : windows;
+  }
+  if (driver === "antigravity" && !showSubPools) {
+    const primary = windows.filter(
+      (window) => antigravityWindowFamily(window) === mSource(GEMINI_FAMILY),
+    );
+    return primary.length > 0 ? primary : windows;
+  }
+  return windows;
 }
 
 export function collectAllProviderLimitPools(
@@ -40,14 +107,23 @@ export function collectAllProviderLimitPools(
   now: number,
   resolve: M = mSource,
 ): ProviderLimitPool[] {
-  const { environmentId, providers, sources, providerInstanceId, model } = input;
+  const {
+    environmentId,
+    providers,
+    sources,
+    providerInstanceId,
+    model,
+    showSubPools = false,
+  } = input;
   const pools: ProviderLimitPool[] = [];
   const activeProvider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const resolvedModel =
     activeProvider && model
       ? (activeProvider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model)
       : model;
-  const activeFamily = /^(claude|gpt)-/i.test(resolvedModel ?? "") ? "Claude" : "Gemini";
+  const activeFamily = /^(claude|gpt)-/i.test(resolvedModel ?? "")
+    ? resolve(CLAUDE_GPT_FAMILY)
+    : resolve(GEMINI_FAMILY);
   for (const provider of providers) {
     if (
       !provider.enabled ||
@@ -60,10 +136,11 @@ export function collectAllProviderLimitPools(
       continue;
     }
     const { driver, instanceId, usageLimits } = provider;
+    const baseLabel = sidebarProviderLabel(provider);
     const groups = new Map<string, LimitWindow[]>();
     function add(window: ServerProviderUsageWindow, checkedAt: string, source = "") {
       const family =
-        driver !== "antigravity" ? "" : window.id.startsWith("3p-") ? "Claude" : "Gemini";
+        driver === "antigravity" && showSubPools ? antigravityWindowFamily(window, resolve) : "";
       const windows = groups.get(family) ?? [];
       const parsedReset = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
       // Quantize resetsAt to 5-minute buckets so API sub-second/few-second jitter does not fragment burst history.
@@ -74,14 +151,7 @@ export function collectAllProviderLimitPools(
         ...window,
         checkedAt,
         windowKey: JSON.stringify([environmentId, instanceId, family, source, window.id]),
-        sampleKey: JSON.stringify([
-          environmentId,
-          instanceId,
-          family,
-          source,
-          window.id,
-          resetBucket,
-        ]),
+        sampleKey: JSON.stringify([environmentId, instanceId, source, window.id, resetBucket]),
       });
       groups.set(family, windows);
     }
@@ -91,12 +161,17 @@ export function collectAllProviderLimitPools(
       !usageLimits.unavailable &&
       usageLimits.windows.length
     ) {
-      for (const window of sortUsageWindows(driver, usageLimits.windows)) {
+      const ordered = sortUsageWindows(
+        driver,
+        filterSidebarWindows(driver, usageLimits.windows, showSubPools),
+      );
+      for (const window of ordered) {
         add(window, usageLimits.checkedAt);
       }
     } else if (sources.length) {
       const resolved = resolveThreadDetailsLimits(instanceId, null, providers, sources, now);
       if (resolved?.kind === "pool") {
+        const mapped: Array<{ window: ServerProviderUsageWindow; checkedAt: string }> = [];
         for (const window of resolved.windows) {
           const next = nextPoolReset(window, now);
           const checkedAt = window.members
@@ -104,8 +179,9 @@ export function collectAllProviderLimitPools(
             .sort()
             .at(-1);
           if (!checkedAt) continue;
-          add(
-            {
+          mapped.push({
+            checkedAt,
+            window: {
               id: window.id,
               kind: window.kind,
               label: window.label,
@@ -113,8 +189,17 @@ export function collectAllProviderLimitPools(
               resetsAt: next?.member.window.resetsAt,
               windowDurationMins: next?.member.window.windowDurationMins,
             },
-            checkedAt,
-          );
+          });
+        }
+        const allowed = new Set(
+          filterSidebarWindows(
+            driver,
+            mapped.map((entry) => entry.window),
+            showSubPools,
+          ).map((window) => window.id),
+        );
+        for (const entry of mapped) {
+          if (allowed.has(entry.window.id)) add(entry.window, entry.checkedAt);
         }
       }
     }
@@ -135,15 +220,17 @@ export function collectAllProviderLimitPools(
       pools.push({
         poolKey: JSON.stringify([environmentId, instanceId, family]),
         driver,
-        label: family
-          ? resolve(msg`AGY · ${{ family }}`)
-          : provider.displayName?.trim() || PROVIDER_DISPLAY_NAMES[driver] || driver,
+        label: family ? resolve(msg`${{ base: baseLabel }} · ${{ family }}`) : baseLabel,
         active: instanceId === providerInstanceId && (!family || activeFamily === family),
         windows,
       });
     }
   }
-  return pools;
+  return pools.toSorted(
+    (left, right) =>
+      left.label.localeCompare(right.label, undefined, { sensitivity: "base" }) ||
+      left.poolKey.localeCompare(right.poolKey),
+  );
 }
 
 export function forecastLimitPools(

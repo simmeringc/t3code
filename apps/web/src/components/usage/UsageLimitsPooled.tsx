@@ -5,6 +5,7 @@ import {
   collectLimitPools,
   displayLimitWindows,
   type LimitAccount,
+  type LimitPace,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
@@ -13,7 +14,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { forecastUsage, type UsageSample } from "@t3tools/shared/usageForecast";
+import { forecastUsage, type UsageForecast, type UsageSample } from "@t3tools/shared/usageForecast";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -35,6 +36,7 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { antigravityWindowFamily } from "../chat/ThreadDetailsAllProvidersUsage.logic";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
@@ -159,6 +161,40 @@ function formatForecastTime(
   }).format(atMs);
 }
 
+function toneBarFillClass(tone: UsageForecast["tone"]): string {
+  if (tone === "red") return "bg-error/50";
+  if (tone === "amber") return "bg-warning/45";
+  return "bg-foreground/20 dark:bg-foreground/25";
+}
+
+function forecastPace(
+  forecast: UsageForecast | null,
+  fallback: LimitPace | null,
+): LimitPace | null {
+  if (!forecast || forecast.status === "insufficient") return fallback;
+  if (forecast.status === "exhausted" || forecast.status === "ahead" || forecast.burst.active) {
+    return "ahead";
+  }
+  if (forecast.elapsedPercent !== null) {
+    const gap = forecast.usedPercent - forecast.elapsedPercent;
+    if (gap > 5) return "ahead";
+    if (gap < -5) return "under";
+    return "on";
+  }
+  return "under";
+}
+
+function providerDisplayLabel(driver: LimitPool["driver"]): string {
+  return providerClients.get(driver)?.label ?? String(driver);
+}
+
+const ANTIGRAVITY_KIND_ORDER: Record<LimitPoolWindow["kind"], number> = {
+  session: 0,
+  weekly: 1,
+  monthly: 2,
+  other: 3,
+};
+
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3">
@@ -198,6 +234,12 @@ function SegmentPopover({
     undefined,
     samplesForLimitWindow(samples, window.id, window.resetsAt),
   );
+  const activeTarget =
+    forecast.elapsedPercent !== null
+      ? Math.round(showUsed ? forecast.elapsedPercent : 100 - forecast.elapsedPercent)
+      : timeLeft !== null
+        ? usageLimitDisplayPercent(timeLeft, showUsed)
+        : null;
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -258,11 +300,11 @@ function SegmentPopover({
             {resetsIn ? ` · ${resetsIn}` : ""}
           </Row>
         ) : null}
-        {timeLeft !== null ? (
-          <Row label={gt`Even pace`}>
+        {activeTarget !== null ? (
+          <Row label={gt`Pace target`}>
             {showUsed
-              ? gt`${{ elapsed: usageLimitDisplayPercent(timeLeft, true) }}% used by now`
-              : gt`${{ timeLeft }}% left by now`}
+              ? gt`${{ elapsed: activeTarget }}% used by now`
+              : gt`${{ timeLeft: activeTarget }}% left by now`}
           </Row>
         ) : null}
         {forecast.status !== "insufficient" ? (
@@ -449,14 +491,28 @@ function SegmentTriggers({
   readonly showAccountName: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const samples = useUsageBurstSamples();
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
-  const [segmentRef, paceMark] = usePaceMark(
-    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
+  const forecast = forecastUsage(
+    window,
+    now,
+    undefined,
+    samplesForLimitWindow(samples, window.id, window.resetsAt),
   );
+  const paceTarget =
+    forecast.elapsedPercent !== null
+      ? showUsed
+        ? forecast.elapsedPercent
+        : 100 - forecast.elapsedPercent
+      : timeLeft === null
+        ? null
+        : usageLimitDisplayPercent(timeLeft, showUsed);
+  const [segmentRef, paceMark] = usePaceMark(paceTarget);
+  const customAccent = showAccountName ? normalizeProviderAccentColor(account.accentColor) : null;
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
@@ -469,7 +525,11 @@ function SegmentTriggers({
       ? gt`${{ name }}: ${{ used: displayed }}% used`
       : gt`${{ name }}: ${{ remaining }}% left`,
     resetsIn,
-    timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
+    paceTarget === null
+      ? null
+      : showUsed
+        ? gt`${{ elapsed: Math.round(paceTarget) }}% of active window elapsed`
+        : gt`${{ timeLeft: Math.round(paceTarget) }}% of active window left`,
     credits
       ? gt`${plural(
           { count: credits },
@@ -482,7 +542,7 @@ function SegmentTriggers({
   ]
     .filter(Boolean)
     .join(", ");
-  const showRefillHatch = remaining < 100 && Boolean(reset) && refillPercent > 0;
+  const showRefillHatch = showAccountName && remaining < 100 && Boolean(reset) && refillPercent > 0;
   const hatchWidth = Math.min(100 - remaining, refillPercent);
   // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
   const hatchPattern = {
@@ -501,7 +561,7 @@ function SegmentTriggers({
             type="button"
             style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
             aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-7"
           />
         }
       >
@@ -513,7 +573,14 @@ function SegmentTriggers({
               className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
               style={{ width: `${displayed}%` }}
             >
-              <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
+              {customAccent && forecast.tone === "calm" ? (
+                <div
+                  className="absolute inset-0 opacity-35"
+                  style={{ backgroundColor: customAccent }}
+                />
+              ) : (
+                <div className={cn("absolute inset-0", toneBarFillClass(forecast.tone))} />
+              )}
               {showUsed && showRefillHatch && displayed > 0 ? (
                 <div
                   aria-hidden
@@ -690,7 +757,7 @@ function PoolBar({
             <div
               key={member.account.key}
               style={{ gridColumn: position + 1, gridRow: 1 }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
+              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-7 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
             >
               <AccountName
                 account={member.account}
@@ -745,17 +812,18 @@ function PoolWindowCard({
             now,
           )
         : null;
+  const pace = forecastPace(forecast, pool.pace);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[12.5rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
+    <div className="grid items-center gap-x-6 gap-y-2 rounded-lg border border-border/60 px-3.5 py-2.5 md:grid-cols-[12.5rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-0.5">
         {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
+          <span className="text-xs font-medium text-foreground">{label ?? pool.label}</span>
         ) : null}
         <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
+          <span className="text-2xl font-semibold text-foreground tabular-nums">
             {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
           </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <span>
               {showUsed ? (
                 <T context="consumed usage percentage">used</T>
@@ -763,7 +831,7 @@ function PoolWindowCard({
                 <T context="remaining usage percentage">left</T>
               )}
             </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
+            {pace ? <PaceIcon pace={pace} /> : null}
           </span>
         </span>
         {forecast && forecast.status !== "insufficient" ? (
@@ -874,11 +942,24 @@ function PoolSection({
   readonly links: readonly ExternalUsageLink[];
 }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const windows = displayLimitWindows(pool);
+  const label = providerDisplayLabel(pool.driver);
+  const gt = useGT();
   const m = useMessages();
+  const rawWindows = displayLimitWindows(pool);
+  const windows =
+    pool.driver === "antigravity"
+      ? rawWindows.toSorted((left, right) => {
+          const leftFamily = antigravityWindowFamily(left, m);
+          const rightFamily = antigravityWindowFamily(right, m);
+          return (
+            leftFamily.localeCompare(rightFamily, undefined, { sensitivity: "base" }) ||
+            ANTIGRAVITY_KIND_ORDER[left.kind] - ANTIGRAVITY_KIND_ORDER[right.kind] ||
+            left.id.localeCompare(right.id)
+          );
+        })
+      : rawWindows;
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-2">
       <div className="flex items-center gap-1">
         <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
           <ProviderInstanceIcon
@@ -897,13 +978,23 @@ function PoolSection({
       {windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+        const windowLabel =
+          pool.driver === "antigravity"
+            ? `${antigravityWindowFamily(window, m)} · ${
+                window.kind === "session"
+                  ? gt`Session`
+                  : window.kind === "weekly"
+                    ? gt`Weekly`
+                    : window.label
+              }`
+            : details?.label;
         return (
           <PoolWindowCard
             key={`${window.kind}:${window.id}`}
             pool={window}
             color={color}
             now={now}
-            label={details?.label}
+            label={windowLabel}
             description={details?.description}
           />
         );
@@ -924,7 +1015,16 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const pools = collectLimitPools(collectLimitAccounts(presentations), now).toSorted(
+    (left, right) =>
+      providerDisplayLabel(left.driver).localeCompare(
+        providerDisplayLabel(right.driver),
+        undefined,
+        {
+          sensitivity: "base",
+        },
+      ),
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -932,7 +1032,7 @@ export function UsageLimitsPooled({
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
