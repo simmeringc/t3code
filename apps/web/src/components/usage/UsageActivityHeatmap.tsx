@@ -29,10 +29,10 @@ type SelectProject = (key: string, label: string) => void;
 
 const shades = [
   "bg-muted-foreground/10",
-  "bg-working-foreground/25",
-  "bg-working-foreground/50",
-  "bg-working-foreground/80",
-  "bg-working-foreground",
+  "bg-heatmap-1",
+  "bg-heatmap-2",
+  "bg-heatmap-3",
+  "bg-heatmap-4",
 ];
 
 function DayDetails({
@@ -153,7 +153,7 @@ function ActivityChart({
         <svg
           viewBox="0 0 1000 100"
           preserveAspectRatio="none"
-          className="h-32 w-full overflow-visible border-b text-working-foreground"
+          className="h-32 w-full overflow-visible border-b text-heatmap-4"
           role="img"
           aria-label={gt`Cumulative usage, ${{ total: format(total) }}`}
         >
@@ -192,7 +192,7 @@ function ActivityChart({
                   }
                 >
                   <span
-                    className="min-h-px w-full rounded-t bg-working-foreground"
+                    className="min-h-px w-full rounded-t bg-heatmap-3"
                     style={{ height: `${(100 * week.value) / max}%` }}
                   />
                 </SharedTooltipTrigger>

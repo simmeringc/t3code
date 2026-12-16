@@ -13,7 +13,7 @@ type UsageProviderPresentation = {
 export const PROVIDER_PRESENTATION = {
   codex: {
     label: "Codex",
-    color: "#14b8a6",
+    color: "#22d3ee",
     driverKind: ProviderDriverKind.make("codex"),
   },
   claude: {
