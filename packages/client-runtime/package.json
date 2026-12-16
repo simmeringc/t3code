@@ -532,6 +532,10 @@
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"
     },
+    "./state/boring-folder-order": {
+      "types": "./src/state/boringFolderOrder.ts",
+      "default": "./src/state/boringFolderOrder.ts"
+    },
     "./state/thread-inbox": {
       "types": "./src/state/threadInbox.ts",
       "default": "./src/state/threadInbox.ts"
