@@ -100,6 +100,17 @@ export function createPreviewEnvironmentAtoms<R, E>(
       tag: WS_METHODS.previewReportProfiles,
       concurrency: { mode: "latest", key: ({ environmentId }) => environmentId },
     }),
+    localTcpPorts: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:preview:local-tcp-ports",
+      tag: WS_METHODS.previewListLocalTcpPorts,
+      idleTtlMs: 0,
+      staleTimeMs: 5_000,
+      refreshIntervalMs: 5_000,
+    }),
+    stopLocalTcpProcess: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:stop-local-tcp-process",
+      tag: WS_METHODS.previewStopLocalTcpProcess,
+    }),
     stopLocalServer: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:stop-local-server",
       tag: WS_METHODS.previewStopLocalServer,

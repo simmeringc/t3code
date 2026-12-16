@@ -379,6 +379,13 @@ import {
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
+  LocalTcpPortsError,
+  LocalTcpPortsSnapshot,
+  LocalTcpStopError,
+  LocalTcpStopInput,
+  LocalTcpStopResult,
+} from "./localPorts.ts";
+import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
@@ -631,6 +638,8 @@ export const WS_METHODS = {
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
+  previewListLocalTcpPorts: "preview.listLocalTcpPorts",
+  previewStopLocalTcpProcess: "preview.stopLocalTcpProcess",
   previewStopLocalServer: "preview.stopLocalServer",
 
   deviceConfigure: "device.configure",
@@ -2285,6 +2294,18 @@ const WsSubscribeHtmlPreviewThemeRpc = Rpc.make(WS_METHODS.subscribeHtmlPreviewT
   stream: true,
 });
 
+const WsPreviewListLocalTcpPortsRpc = Rpc.make(WS_METHODS.previewListLocalTcpPorts, {
+  payload: Schema.Struct({}),
+  success: LocalTcpPortsSnapshot,
+  error: Schema.Union([LocalTcpPortsError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewStopLocalTcpProcessRpc = Rpc.make(WS_METHODS.previewStopLocalTcpProcess, {
+  payload: LocalTcpStopInput,
+  success: LocalTcpStopResult,
+  error: Schema.Union([LocalTcpStopError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewStopLocalServerRpc = Rpc.make(WS_METHODS.previewStopLocalServer, {
   payload: PreviewStopLocalServerInput,
   error: Schema.Union([PreviewStopLocalServerError, EnvironmentAuthorizationError]),
@@ -3021,6 +3042,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewReportStatusRpc,
   WsSubscribePreviewEventsRpc,
   WsSubscribeHtmlPreviewThemeRpc,
+  WsPreviewListLocalTcpPortsRpc,
+  WsPreviewStopLocalTcpProcessRpc,
   WsPreviewStopLocalServerRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,

@@ -279,6 +279,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribePreviewEvents]: "preview",
   [WS_METHODS.subscribeHtmlPreviewTheme]: "preview",
   [WS_METHODS.subscribeDiscoveredLocalServers]: "preview",
+  [WS_METHODS.previewListLocalTcpPorts]: "preview",
+  [WS_METHODS.previewStopLocalTcpProcess]: "preview",
   [WS_METHODS.previewStopLocalServer]: "preview",
   [WS_METHODS.deviceConfigure]: "device",
   [WS_METHODS.deviceTestHost]: "device",
