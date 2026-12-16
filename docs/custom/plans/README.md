@@ -22,6 +22,12 @@
 | **[Plan 5 · Zen, Privacy & Repo CI/Deploys](zen-privacy-and-ci-status-plan.md)** · `Approved (Locked)`                           | Master (Neon) + `gpt-6.3-astra` (high) · independent (5A/5B/5C)  | Seams 5A (`Zen` presentation override), 5B (`Privacy` sentinel-tested chrome/metadata masking + unassigned shortcut), and 5C (`CI & deploys` right-panel block + ETag cache + lazy jobs + gated rerun) verified independently with first-class Settings (`useSettingsRestore` + `settingsSearch`), `vp run check`, `--verify-inventory`, live `dev:web` walkthrough, fresh-context review, folded onto `custom`, `--build-only`. |
 | **[Plan 6 · Boring Sidebar Groups & Manual Ordering](boring-sidebar-groups-and-ordering-plan.md)** · `Draft (Awaiting Approval)` | Master (Neon) + `gpt-6.3-astra` (high) · independent             | S1–S5 verified (authoritative project order + migration, two-stage folder ordering + state float, unified folder projection + tinted groups, dedicated folder drag adapter + optimistic reconciliation + browser tests, first-class Settings + search/reset), `vp run check`, `--verify-inventory`, live `dev:web` walkthrough, fresh-context review, folded onto `custom`, `--build-only`.                                      |
 
+## Small follow-ups & quick wins
+
+Focused polish items tracked alongside active plans (each follows `t3-custom-upgrades` §2 first-class Settings/provenance standards when picked up):
+
+- **Auto-expand right-sidebar Agent tasks (`ThreadDetailsTasks`)** · `Queued` — In right-hand **Thread Details**, `ThreadDetailsTasks.tsx:28` hardcodes `useState(false)` (starting collapsed to 1 row even when `plan.steps.length > 0`) and `threadDetailsItems.ts:31` defaults `{ id: "tasks", defaultVisible: false }`. Upgrade so `tasks` defaults visible (auto-hides with zero height when a thread has no tasks, matching `ThreadDetailsPanel.tsx:325`) and starts expanded automatically whenever tasks exist, while still letting the operator collapse it manually for the current thread (backed by `ClientSettingsSchema` `threadDetailsTasksAutoExpand`, default `true`, with Settings UI/Search/`useSettingsRestore` wiring).
+
 ## Active decisions
 
 Record active cross-cutting choices, owners, dates, risks, and open evidence here. Keep durable rationale in [architecture.md](../architecture.md#change-control).
