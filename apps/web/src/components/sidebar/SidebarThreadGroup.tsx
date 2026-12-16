@@ -1,3 +1,5 @@
+import { projectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -272,6 +274,8 @@ export function SidebarThreadGroup(props: {
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
   const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
   const { environmentId } = members[0]!;
+  const mask = usePrivacyMask();
+  const groupName = mask.group(group.name, group.id);
   const [menuOpen, setMenuOpen] = useState(false);
   // Right click opens the menu at the pointer; the ⋯ button opens it under the button.
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
@@ -379,18 +383,18 @@ export function SidebarThreadGroup(props: {
               ref={(name) => {
                 if (name === null) return;
                 return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.name : null),
+                  setCutOffName(name.scrollWidth > name.clientWidth ? groupName : null),
                 );
               }}
               className="min-w-0 flex-1 truncate"
-              dir={textDirection(group.name)}
+              dir={textDirection(groupName)}
             />
           }
-          label={group.name}
+          label={groupName}
           align="start"
-          disabled={cutOffName !== group.name || isDragging || menuOpen}
+          disabled={cutOffName !== groupName || isDragging || menuOpen}
         >
-          {group.name}
+          {groupName}
         </SharedTooltipTrigger>
         {sharedWake ? (
           <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
@@ -447,7 +451,7 @@ export function SidebarThreadGroup(props: {
                 data-sidebar-action-for={id}
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt`Group actions for ${{ name: group.name }}`}
+                aria-label={gt`Group actions for ${{ name: groupName }}`}
               />
             }
           >
@@ -478,8 +482,12 @@ export function SidebarThreadGroup(props: {
                     key={`${projectRef.environmentId}:${projectRef.projectId}`}
                     onClick={() => props.onNewThread(projectRef)}
                   >
-                    {projectLabel}
-                    {environmentLabel ? <MenuItemDetail>{environmentLabel}</MenuItemDetail> : null}
+                    {mask.project(projectLabel, projectKey(projectRef))}
+                    {environmentLabel ? (
+                      <MenuItemDetail>
+                        {mask.environment(environmentLabel, projectRef.environmentId)}
+                      </MenuItemDetail>
+                    ) : null}
                   </MenuItem>
                 ))}
               </MenuSubPopup>

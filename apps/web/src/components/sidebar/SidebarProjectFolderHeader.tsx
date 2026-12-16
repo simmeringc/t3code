@@ -1,3 +1,5 @@
+import { projectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -64,6 +66,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
+  const displayName = usePrivacyMask().project(
+    group.displayName,
+    projectKey({ environmentId: group.environmentId, projectId: group.id }),
+  );
   const [dragOver, setDragOver] = useState(false);
   const canDrop =
     props.onDragProject &&
@@ -144,9 +150,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         />
         <span
           className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-          dir={textDirection(group.displayName)}
+          dir={textDirection(displayName)}
         >
-          {group.displayName}
+          {displayName}
         </span>
         {group.pinned ? (
           <PinIcon
@@ -190,14 +196,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               data-sidebar-action-for={rowId}
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt`New thread in ${{ project: group.displayName }}`}
+              aria-label={gt`New thread in ${{ project: displayName }}`}
               onClick={() => props.onNewThread(group)}
             />
           }
           label={
             <>
               <T>
-                New thread in <Var>{group.displayName}</Var>
+                New thread in <Var>{displayName}</Var>
               </T>
             </>
           }

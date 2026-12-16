@@ -1,3 +1,5 @@
+import { projectKey, threadKey as entityThreadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   parseScopedThreadKey,
@@ -356,6 +358,7 @@ function RecentThreadRow(props: {
   readonly dispatch: Dispatch;
 }) {
   const { threadKey, index, view, dispatch } = props;
+  const mask = usePrivacyMask();
   const thread = useQuietThreadShell(parseScopedThreadKey(threadKey));
   const gt = useGT();
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
@@ -363,16 +366,22 @@ function RecentThreadRow(props: {
   const current = index === 0 && !view.open.covered;
   const selected = index === view.open.highlight;
   const project = props.projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null;
-  const environmentLabel = props.environmentLabelById.get(thread.environmentId) ?? null;
+  const label = props.environmentLabelById.get(thread.environmentId);
+  const environmentLabel = label ? mask.environment(label, thread.environmentId) : null;
   const { status, topStatus } = resolveSidebarThreadStatus(
     thread,
     resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt),
     threadWokeAt(thread, { now: view.now }),
     gt,
   );
-  const spoken = [
+  const title = mask.thread(
     thread.title,
-    project?.title,
+    entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  const projectTitle = project && mask.project(project.title, projectKey(thread));
+  const spoken = [
+    title,
+    projectTitle,
     environmentLabel,
     topStatus?.label,
     current ? gt({ context: "the thread you are on now" })`current` : null,
@@ -399,7 +408,7 @@ function RecentThreadRow(props: {
       {project ? <ProjectFavicon project={project} className="size-4 shrink-0" /> : null}
       <span aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
         <span className="flex h-5 min-w-0 items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate font-medium">{thread.title}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
           <span className="flex shrink-0 items-center text-muted-foreground text-xs tabular-nums">
             {topStatus ? (
               <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
@@ -411,7 +420,7 @@ function RecentThreadRow(props: {
           </span>
         </span>
         <span className="flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
-          {project ? <span className="max-w-[40%] shrink-0 truncate">{project.title}</span> : null}
+          {project ? <span className="max-w-[40%] shrink-0 truncate">{projectTitle}</span> : null}
           {environmentLabel !== null ? (
             <>
               {project ? <span className="shrink-0 text-muted-foreground/70">·</span> : null}

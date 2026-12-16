@@ -1,3 +1,4 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { flushSync } from "react-dom";
 import { dispatchCommandPalette } from "../commandPaletteStore";
@@ -27,7 +28,8 @@ export function startPaletteThreadDrag(
     onStart: () => {
       flushSync(() => dispatchCommandPalette({ _tag: "SetOpen", open: false }));
     },
-    onMove: (point) => moveThreadContextDrag(point, { title, count: 1 }),
+    onMove: (point) =>
+      moveThreadContextDrag(point, { title, threadKey: threadKey(thread), count: 1 }),
     onPending: () => {},
     onAbort: () => {},
     onCancel: () => {},

@@ -1,3 +1,5 @@
+import { projectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
@@ -56,6 +58,7 @@ export function CommandCenterOverlay({
 function Center({ extensions }: { extensions: readonly CommandCenterTabExtension[] }) {
   const router = useRouter();
   const gt = useGT();
+  const mask = usePrivacyMask();
   const m = useMessages();
   const title = useId();
   const modal = useRef<HTMLDialogElement>(null);
@@ -181,13 +184,16 @@ function Center({ extensions }: { extensions: readonly CommandCenterTabExtension
               aria-label={gt`Clear project filter`}
             >
               <span className="max-w-32 truncate">
-                {project?.projectTitle ??
-                  projects.find(
-                    (p) =>
-                      p.environmentId === projectFilter.environmentId &&
-                      p.id === projectFilter.projectId,
-                  )?.title ??
-                  projectFilter.projectId}
+                {mask.project(
+                  project?.projectTitle ??
+                    projects.find(
+                      (p) =>
+                        p.environmentId === projectFilter.environmentId &&
+                        p.id === projectFilter.projectId,
+                    )?.title ??
+                    projectFilter.projectId,
+                  projectKey(projectFilter),
+                )}
               </span>
               <XIcon />
             </Button>

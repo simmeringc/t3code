@@ -1,3 +1,5 @@
+import type { PrivacyMasker } from "@t3tools/shared/privacyMask";
+import { getPrivacyMasker } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
@@ -55,6 +57,24 @@ export interface ActiveReferenceCopyTarget {
   readonly paletteSearchTerms: ReadonlyArray<string>;
   readonly successTitle: string;
   readonly failureTitle: string;
+}
+
+export function privacyCopyDescription(
+  target: ActiveReferenceCopyTarget | ThreadReferenceCopyTarget,
+  mask: PrivacyMasker,
+) {
+  switch (target.kind) {
+    case "file":
+    case "folder":
+      return mask.path(target.description);
+    case "thread":
+      return mask.thread(target.description);
+    case "pull-request":
+    case "issue":
+      return mask.url(target.description);
+    default:
+      return target.description;
+  }
 }
 
 export interface ResolveActiveReferenceCopyTargetInput {
@@ -370,7 +390,7 @@ export async function copyActiveReference(
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );
     if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, target.description);
+      showCopySuccessToast(target.successTitle, privacyCopyDescription(target, getPrivacyMasker()));
     }
   } catch (error) {
     console.error(error);
@@ -409,7 +429,7 @@ export async function copyThreadReference(
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );
     if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, target.description);
+      showCopySuccessToast(target.successTitle, privacyCopyDescription(target, getPrivacyMasker()));
     }
   } catch (error) {
     console.error(error);

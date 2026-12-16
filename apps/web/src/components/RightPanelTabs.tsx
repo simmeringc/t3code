@@ -1,3 +1,6 @@
+import type { PrivacyMasker } from "@t3tools/shared/privacyMask";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -653,6 +656,7 @@ function RightPanelEmptyState(props: {
 }
 
 function surfaceTitle(
+  mask: PrivacyMasker,
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
@@ -664,9 +668,14 @@ function surfaceTitle(
     case "files":
       return resolve(msg("Files"));
     case "file":
-      return surface.relativePath.slice(
-        Math.max(surface.relativePath.lastIndexOf("/"), surface.relativePath.lastIndexOf("\\")) + 1,
-      );
+      return mask.enabled && mask.maskPaths
+        ? mask.path(surface.relativePath)
+        : surface.relativePath.slice(
+            Math.max(
+              surface.relativePath.lastIndexOf("/"),
+              surface.relativePath.lastIndexOf("\\"),
+            ) + 1,
+          );
     case "terminal":
       return (
         terminalLabelsById.get(surface.activeTerminalId) ??
@@ -689,7 +698,10 @@ function surfaceTitle(
     case "workflow-run":
       return surface.title;
     case "linked-thread":
-      return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
+      return mask.thread(
+        linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`)),
+        threadKey(surface),
+      );
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
@@ -1101,12 +1113,18 @@ function RightPanelTab(
       ? scopeThreadRef(props.environmentId, surface.threadId)
       : null,
   );
+  const mask = usePrivacyMask();
   const title =
     sideChatShell === null
       ? props.title
-      : sideChatShell.lineage.sideChat === true
-        ? sideChatShell.title
-        : formatSubagentDisplayTitle(sideChatShell.title);
+      : mask.enabled
+        ? mask.thread(
+            sideChatShell.title,
+            threadKey({ environmentId: sideChatShell.environmentId, threadId: sideChatShell.id }),
+          )
+        : sideChatShell.lineage.sideChat === true
+          ? sideChatShell.title
+          : formatSubagentDisplayTitle(sideChatShell.title);
   const sideChatState = sideChatTabState(sideChatShell);
   const subagentsTabState =
     surface.kind !== "subagents" ||
@@ -1269,6 +1287,7 @@ function RightPanelTab(
 }
 
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+  const mask = usePrivacyMask();
   const gt = useGT();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
@@ -1697,6 +1716,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         focusedSurface
           ? gt`Workspace panel: ${{
               title: surfaceTitle(
+                mask,
                 focusedSurface,
                 props.previewSessions,
                 props.terminalLabelsById,
@@ -1776,6 +1796,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       tabListRef={tabListRef}
                       pending={props.pendingSurfaceIds.has(surface.id)}
                       title={surfaceTitle(
+                        mask,
                         surface,
                         props.previewSessions,
                         props.terminalLabelsById,

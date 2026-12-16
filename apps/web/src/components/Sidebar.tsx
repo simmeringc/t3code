@@ -1,3 +1,8 @@
+import {
+  projectKey as entityProjectKey,
+  threadKey as entityThreadKey,
+} from "@t3tools/client-runtime/state/entities";
+import { getPrivacyMasker, usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1004,6 +1009,12 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 }
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+  const mask = usePrivacyMask();
+  const displayThreadTitle = (thread: EnvironmentThreadShell) =>
+    getPrivacyMasker().thread(
+      thread.title,
+      entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    );
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1053,7 +1064,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             const count = targets.length;
             const prompt =
               count === 1
-                ? gt`Archive thread "${{ title: targets[0]!.title }}"?`
+                ? gt`Archive thread "${{ title: displayThreadTitle(targets[0]!) }}"?`
                 : gt`${plural(
                     { count },
                     {
@@ -1205,9 +1216,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   // Losing operate access cancels the rename without committing the title, so
   // the editor does not return and take focus when access comes back.
-  if (renamingThreadRef !== null && !canOperateRenamingThread) setRenamingThreadRef(null);
+  if (renamingThreadRef !== null && (mask.enabled || !canOperateRenamingThread))
+    setRenamingThreadRef(null);
   const renamingThreadKey =
-    renamingThreadRef !== null && canOperateRenamingThread
+    renamingThreadRef !== null && !mask.enabled && canOperateRenamingThread
       ? scopedThreadKey(renamingThreadRef)
       : null;
   const [renamingTitle, setRenamingTitle] = useState("");
@@ -1357,6 +1369,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
+  const singleScope = scopedProjectGroups.length === 1 ? scopedProjectGroups[0] : undefined;
+  const scopeName = singleScope
+    ? mask.project(
+        singleScope.displayName,
+        entityProjectKey({ environmentId: singleScope.environmentId, projectId: singleScope.id }),
+      )
+    : "";
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
@@ -1789,6 +1808,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // The ref write stops the compiler memoizing this, and every row receives it.
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
+    if (getPrivacyMasker().enabled) {
+      toastManager.add({ type: "info", title: gt`Disabled while privacy mode is on` });
+      return;
+    }
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
     setRenamingThreadRef(threadRef);
     setRenamingTitle(title);
@@ -1796,6 +1819,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const cancelThreadRename = () => setRenamingThreadRef(null);
   const commitThreadRename = (threadRef: ScopedThreadRef, title: string) => {
+    if (getPrivacyMasker().enabled) return;
     const originalTitle = renamingOriginalTitleRef.current;
     void (async () => {
       if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
@@ -2182,6 +2206,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       moveThreadContextDragGhost(point, {
         title: folderMove.thread.title.trim() || gt`Thread`,
+        threadKey: entityThreadKey({
+          environmentId: folderMove.thread.environmentId,
+          threadId: folderMove.thread.id,
+        }),
         count: 1,
       });
       return true;
@@ -2189,11 +2217,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (outsideList) restoreDragScroll();
     const threads = contextDragThreads();
     const threadRef = parseScopedThreadKey(dragKey);
+    const group = groupDragThreads(dragKey)[0]?.group;
     const title =
-      groupDragThreads(dragKey)[0]?.group?.name ||
-      (threadRef && readThreadShell(threadRef)?.title.trim()) ||
-      gt`Thread`;
-    moveThreadContextDragGhost(point, { title, count: threads.length });
+      group?.name || (threadRef && readThreadShell(threadRef)?.title.trim()) || gt`Thread`;
+    moveThreadContextDragGhost(point, {
+      title,
+      count: threads.length,
+      groupId: group?.id,
+      threadKey: threadRef ? entityThreadKey(threadRef) : undefined,
+    });
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
@@ -2347,7 +2379,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!checkThreadOperations(targets, undefined, messages)) return;
     const refs = targets.map((member) => scopeThreadRef(member.environmentId, member.id));
     if (outline.section === "pinned") {
-      const confirmation = requestThreadGroupUnpinConfirmation(outline.group.name);
+      const confirmation = requestThreadGroupUnpinConfirmation(
+        mask.group(outline.group.name, outline.group.id),
+      );
       for (const ref of refs) attemptUnpin(ref, confirmation);
     } else {
       // Each pin goes to the top of Pinned, so pin the last thread first.
@@ -3122,7 +3156,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ? buildGroupMenuItems(
                     {
                       grouped: selectedThreads.some((thread) => thread.group),
-                      groups,
+                      groups: groups.map((group) => ({
+                        ...group,
+                        name: mask.group(group.name, group.id),
+                      })),
                       disabled: !canOperateThreads(selectedThreads),
                     },
                     messages,
@@ -3399,7 +3436,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
-                branch: thread.branch ?? null,
+                branch: thread.branch ? mask.branch(thread.branch) : null,
                 isPinned,
                 isSettled,
                 isSnoozed,
@@ -3489,7 +3526,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               toastManager.add({
                 type: "success",
                 title: gt`Project created`,
-                description: thread.title,
+                description: displayThreadTitle(thread),
               });
             } else if (!isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
@@ -3561,7 +3598,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "archive": {
             if (confirmThreadArchive) {
               const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive thread "${{ title: thread.title }}"?`),
+                api.dialogs.confirm(gt`Archive thread "${{ title: displayThreadTitle(thread) }}"?`),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }
@@ -3591,7 +3628,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
+                    gt`Delete thread "${{ title: displayThreadTitle(thread) }}"?`,
                     gt`This permanently clears conversation history for this thread.`,
                   ].join("\n"),
                   { variant: "destructive" },
@@ -4158,10 +4195,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {settledCount > 0
                       ? scopedProjectGroups.length > 1
                         ? gt`No active threads in these projects`
-                        : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
+                        : gt`No active threads in ${{ project: scopeName }}`
                       : scopedProjectGroups.length > 1
                         ? gt`No threads in these projects yet`
-                        : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
+                        : gt`No threads in ${{ project: scopeName }} yet`}
                   </span>
                   <button
                     type="button"

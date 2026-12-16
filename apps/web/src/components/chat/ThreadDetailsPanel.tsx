@@ -1,3 +1,5 @@
+import { projectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type {
   EditorId,
   EnvironmentId,
@@ -103,6 +105,7 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const mask = usePrivacyMask();
   const planBoardEnabled = useClientSettings((s) => s.planBoardEnabled);
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
@@ -284,7 +287,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 showActions={visible.gitActions}
                 showChanges={visible.changes}
                 gitCwd={props.gitCwd}
-                name={props.activeProjectName ?? ""}
+                name={mask.project(props.activeProjectName ?? "", projectKey(props))}
                 workspaceMutationId={props.workspaceMutationId}
                 activeThreadRef={activeThreadRef}
                 {...(props.draftId ? { draftId: props.draftId } : {})}

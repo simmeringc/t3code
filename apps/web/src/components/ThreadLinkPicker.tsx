@@ -1,3 +1,5 @@
+import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -112,7 +114,9 @@ export function ThreadLinkPicker({
   const threads = useAtomValue(threadLinkPickerThreadsAtomFamily(environmentId));
   const projects = useProjects();
   const otherEnvironmentIds = useConnectedEnvironmentIds().filter((id) => id !== environmentId);
-  const environmentLabel = useEnvironment(environmentId)?.label ?? gt`this environment`;
+  const mask = usePrivacyMask();
+  const label = useEnvironment(environmentId)?.label;
+  const environmentLabel = label ? mask.environment(label, environmentId) : gt`this environment`;
   const [query, setQuery] = useState("");
   // Mounts older settled threads matching the query, which shells may leave out.
   const localSearch = useThreadSearch([environmentId], query, { titlesOnly: true });
@@ -163,7 +167,12 @@ export function ThreadLinkPicker({
         ) : (
           candidates.map((thread) => {
             const linked = isLinked(thread);
-            const projectName = projectNameFor(thread);
+            const name = projectNameFor(thread);
+            const projectName = name && mask.project(name, projectKey(thread));
+            const title = mask.thread(
+              thread.title,
+              threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+            );
             return (
               <CommandItem
                 key={thread.id}
@@ -174,8 +183,8 @@ export function ThreadLinkPicker({
                 <PickerRowContent
                   icon={<MessageSquareIcon aria-hidden className="size-4 shrink-0" />}
                   title={
-                    <span className="truncate" dir={textDirection(thread.title)}>
-                      {thread.title || gt`Untitled thread`}
+                    <span className="truncate" dir={textDirection(title)}>
+                      {title || gt`Untitled thread`}
                     </span>
                   }
                   description={

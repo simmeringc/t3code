@@ -1,3 +1,5 @@
+import { projectKey as entityProjectKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -356,6 +358,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
     source: ContextMenuSource,
   ) => void;
 }) {
+  const mask = usePrivacyMask();
   const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
   const draftsByThreadKey = useComposerDraftStore(
     useShallow((store) =>
@@ -384,6 +387,9 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   return (
     <>
       {drafts.map(({ composer, draftId, session }) => {
+        const name = props.projectDisplayNameByKey.get(
+          `${session.environmentId}:${session.projectId}`,
+        );
         const projectKey = `${session.environmentId}:${session.projectId}`;
         return (
           <SidebarDraftRow
@@ -395,7 +401,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             projectIconFallbacks={
               props.projectIconFallbacksByKey?.get(projectKey) ?? EMPTY_PROJECTS
             }
-            projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+            projectDisplayName={name ? mask.project(name, entityProjectKey(session)) : null}
             isActive={draftId === props.routeDraftId}
             jumpLabel={props.jumpLabelByDraftId?.get(draftId) ?? null}
             cardHeight={cardHeight}

@@ -1,3 +1,5 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { startPaletteThreadDrag } from "./CommandPalette.drag";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -223,7 +225,15 @@ function CommandPaletteResultContent({
   item: CommandPaletteActionItem | CommandPaletteSubmenuItem;
   descriptionBelow?: boolean;
 }) {
-  const { title } = item;
+  const mask = usePrivacyMask();
+  const title =
+    item.threadRef && typeof item.title === "string"
+      ? mask.thread(item.title, threadKey(item.threadRef))
+      : item.value.startsWith("browse:") &&
+          item.value !== "browse:up" &&
+          typeof item.title === "string"
+        ? mask.path(item.title)
+        : item.title;
   const inlineDescription =
     item.description &&
     !item.threadContentMatch &&
@@ -234,7 +244,7 @@ function CommandPaletteResultContent({
   const description = inlineDescription ? null : item.threadContentMatch ? (
     <ThreadSearchMatchExcerpt match={item.threadContentMatch} />
   ) : item.description ? (
-    item.matchHint ? (
+    item.matchHint && !mask.enabled ? (
       <SearchMatchHintLine hint={item.matchHint} />
     ) : (
       <span className="min-w-0 text-muted-foreground/70 text-xs">{item.description}</span>
@@ -259,7 +269,7 @@ function CommandPaletteResultContent({
               {inlineDescription}
             </span>
           ) : null}
-          {description ? <ThreadRowContext item={item} /> : null}
+          {description && !mask.enabled ? <ThreadRowContext item={item} /> : null}
         </>
       }
       description={description}

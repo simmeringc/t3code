@@ -1,3 +1,5 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { getPrivacyMasker } from "~/hooks/usePrivacyMask";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -152,6 +154,7 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId, m);
+    const mask = getPrivacyMasker();
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
@@ -164,8 +167,13 @@ export function useThreadActionMenu(input: {
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
-        ...(groups ? { grouped: !!thread.group, groups } : {}),
-        branch: thread.branch ?? null,
+        ...(groups
+          ? {
+              grouped: !!thread.group,
+              groups: groups.map((group) => ({ ...group, name: mask.group(group.name, group.id) })),
+            }
+          : {}),
+        branch: thread.branch ? mask.branch(thread.branch) : null,
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -351,7 +359,7 @@ export function useThreadActionMenu(input: {
             toastManager.add({
               type: "success",
               title: m(msg("Project created")),
-              description: thread.title,
+              description: getPrivacyMasker().thread(thread.title, threadKey(threadRef)),
             });
           } else if (!isAtomCommandInterrupted(result)) {
             failureToast(
@@ -393,7 +401,11 @@ export function useThreadActionMenu(input: {
         case "archive": {
           if (confirmThreadArchive) {
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
+              api.dialogs.confirm(
+                m(
+                  msg`Archive thread "${{ title: getPrivacyMasker().thread(thread.title, threadKey(threadRef)) }}"?`,
+                ),
+              ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
@@ -419,7 +431,9 @@ export function useThreadActionMenu(input: {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  m(msg`Delete thread "${{ title: thread.title }}"?`),
+                  m(
+                    msg`Delete thread "${{ title: getPrivacyMasker().thread(thread.title, threadKey(threadRef)) }}"?`,
+                  ),
                   m(msg("This permanently clears conversation history for this thread.")),
                 ].join("\n"),
                 { variant: "destructive" },
