@@ -551,7 +551,12 @@ function SegmentTriggers({
       >
         <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
           <div className="absolute inset-0" style={paceMark?.gap}>
-            <UsageForecastFill forecast={forecast} showUsed={showUsed} />
+            <UsageForecastFill
+              forecast={forecast}
+              showUsed={showUsed}
+              calmColor={color}
+              surface="bar"
+            />
           </div>
         </div>
         {paceMark ? (
