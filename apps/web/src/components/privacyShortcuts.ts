@@ -1,20 +1,24 @@
 import {
-  ensureClientSettingsHydrated,
   getClientSettings,
   isClientSettingsHydrated,
+  persistClientSettingsUpdate,
   updateClientSettings,
 } from "../hooks/useSettings";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 
 export async function togglePrivacyMode() {
-  if (!isClientSettingsHydrated()) {
-    try {
-      await ensureClientSettingsHydrated();
-    } catch {
-      return;
-    }
+  if (isClientSettingsHydrated()) {
+    await updateClientSettings({ privacyModeEnabled: !getClientSettings().privacyModeEnabled });
+    return;
   }
-  await updateClientSettings({ privacyModeEnabled: !getClientSettings().privacyModeEnabled });
+  try {
+    await persistClientSettingsUpdate((current) => ({
+      ...current,
+      privacyModeEnabled: !current.privacyModeEnabled,
+    }));
+  } catch {
+    return;
+  }
 }
 
 // Rendered HTML can synthesize a keydown for an allowed command sharing this chord.

@@ -3,7 +3,11 @@ import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { SettingsIcon, ShieldIcon } from "lucide-react";
 import { shortcutLabelForCommand } from "../keybindings";
-import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  updateClientSettings,
+  useClientSettings,
+  useClientSettingsHydrationStatus,
+} from "../hooks/useSettings";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
 
@@ -11,7 +15,8 @@ export function PrivacyModeBannerPill({ keybindings }: { keybindings: ResolvedKe
   const gt = useGT();
   const router = useRouter();
   const active = useClientSettings((settings) => settings.privacyModeEnabled);
-  if (!active) return null;
+  const hydrationStatus = useClientSettingsHydrationStatus();
+  if (!active && hydrationStatus !== "failed") return null;
   const shortcut = shortcutLabelForCommand(keybindings, "privacy.toggle");
   return (
     <div className="mr-2 flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">

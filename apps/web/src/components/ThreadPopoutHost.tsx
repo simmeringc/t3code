@@ -100,9 +100,7 @@ function startPopoutWindow(view: Window): () => void {
     moveWorkspaceFocus(direction, undefined, view.document);
   };
   const revealAndDispatch =
-    (command: "recap.toggle" | "workspace.toggleZen" | "privacy.toggle") =>
-    (event: KeyboardEvent) => {
-      if (command === "privacy.toggle" && !canTogglePrivacyFromKey(event)) return false;
+    (command: "recap.toggle" | "workspace.toggleZen") => (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat || event.isComposing) return;
@@ -119,7 +117,12 @@ function startPopoutWindow(view: Window): () => void {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
         "recap.toggle": revealAndDispatch("recap.toggle"),
-        "privacy.toggle": revealAndDispatch("privacy.toggle"),
+        "privacy.toggle": (event) => {
+          if (!canTogglePrivacyFromKey(event)) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat && !event.isComposing) dispatchMenuAction("privacy.toggle");
+        },
         "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
         "project.addLocal": (event) => {
           const bridge = window.desktopBridge;

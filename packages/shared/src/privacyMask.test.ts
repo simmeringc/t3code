@@ -51,7 +51,16 @@ it("rebuilds workspace, worktree and remote locations solely from aliases", () =
   const slug = "internal/app";
   const project = mask.project("private", "p").toLowerCase().replaceAll(" ", "-");
   expect(mask.path(root, "p", root)).toBe(`~/workspace/${project}`);
+  expect(mask.path(`${root}/`, "p", root)).toBe(`~/workspace/${project}`);
+  expect(mask.path("C:\\Client Work\\confidential\\", "p", "C:/Client Work/confidential")).toBe(
+    `~/workspace/${project}`,
+  );
   expect(mask.path(tree, "p", root)).toMatch(/^~\/workspace\/project-[a-z]+\/worktree-\d{2}$/);
+  expect(mask.path("")).toBe("");
+  expect(mask.path("   ")).toBe("   ");
+  expect(mask.url("")).toBe("");
+  expect(mask.branch("")).toBe("");
+  expect(mask.branch("   ")).toBe("   ");
   expect(mask.url(remote, slug)).toBe(`https://example.invalid/${mask.repo(slug)}`);
   for (const options of [
     { ...config, enabled: false },
