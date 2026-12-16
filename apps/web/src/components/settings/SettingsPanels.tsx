@@ -520,6 +520,14 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
+    ...(settings.threadDetailsUsageShowAllProviders !==
+    DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders
+      ? [gt`Show all providers in thread details`]
+      : []),
+    ...(settings.threadDetailsUsageShowSubPools !==
+    DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools
+      ? [gt`Show model pools in thread details`]
+      : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
@@ -723,6 +731,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       language: DEFAULT_UNIFIED_SETTINGS.language,
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
+      threadDetailsUsageShowAllProviders:
+        DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
+      threadDetailsUsageShowSubPools: DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
@@ -1175,6 +1186,10 @@ export function GeneralSettingsPanel() {
                 onClick={() =>
                   updateSettings({
                     usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
+                    threadDetailsUsageShowAllProviders:
+                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
+                    threadDetailsUsageShowSubPools:
+                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
                   })
                 }
               />
@@ -1187,6 +1202,71 @@ export function GeneralSettingsPanel() {
                 updateSettings({ usageLimitsShowUsed: Boolean(checked) })
               }
               aria-label={gt`Show usage consumed`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("thread-details-usage-all-providers")}
+          description={
+            <T>
+              Show usage limits for every enabled provider in the thread details panel instead of
+              only the current thread's provider.
+            </T>
+          }
+          resetAction={
+            settings.threadDetailsUsageShowAllProviders !==
+            DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset all-provider thread details limits to default`}
+                onClick={() =>
+                  updateSettings({
+                    threadDetailsUsageShowAllProviders:
+                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.threadDetailsUsageShowAllProviders}
+              onCheckedChange={(checked) =>
+                updateSettings({ threadDetailsUsageShowAllProviders: Boolean(checked) })
+              }
+              aria-label={gt`Show all providers in thread details`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("thread-details-usage-sub-pools")}
+          description={
+            <T>
+              Split provider model pools (such as Antigravity Gemini and Claude &amp; GPT) into
+              separate rows in the thread details panel. Full breakdowns always appear in Usage.
+            </T>
+          }
+          resetAction={
+            settings.threadDetailsUsageShowSubPools !==
+            DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset thread details model pools to default`}
+                onClick={() =>
+                  updateSettings({
+                    threadDetailsUsageShowSubPools:
+                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.threadDetailsUsageShowSubPools}
+              disabled={!settings.threadDetailsUsageShowAllProviders}
+              onCheckedChange={(checked) =>
+                updateSettings({ threadDetailsUsageShowSubPools: Boolean(checked) })
+              }
+              aria-label={gt`Show model pools in thread details`}
             />
           }
         />

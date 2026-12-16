@@ -1569,7 +1569,13 @@ function UsageProviderFilter({
           <T>All providers</T>
         </MenuCheckboxItem>
         <MenuSeparator />
-        {PROVIDER_ORDER.map((provider) => (
+        {PROVIDER_ORDER.toSorted((left, right) =>
+          PROVIDER_PRESENTATION[left].label.localeCompare(
+            PROVIDER_PRESENTATION[right].label,
+            undefined,
+            { sensitivity: "base" },
+          ),
+        ).map((provider) => (
           <MenuCheckboxItem
             key={provider}
             checked={!hiddenProviders.has(provider)}

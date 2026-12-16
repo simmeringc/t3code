@@ -58,10 +58,66 @@ const input = {
 };
 
 describe("all-provider pools", () => {
-  it("keeps both Antigravity families visible even with a dormant third-party session", () => {
-    const pools = collectAllProviderLimitPools(input, now);
+  it("hides submodel pools by default, shortens AGY/Grok labels, and sorts alphabetically", () => {
+    const codex: ServerProvider = {
+      ...provider,
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      usageLimits: { checkedAt, windows: [weekly] },
+    };
+    const grok: ServerProvider = {
+      ...provider,
+      instanceId: ProviderInstanceId.make("cursor"),
+      driver: ProviderDriverKind.make("cursor"),
+      displayName: "Grok Build",
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "totalPercentUsed",
+            kind: "monthly",
+            label: "Overall",
+            usedPercent: 9,
+            resetsAt: weekly.resetsAt,
+          },
+          {
+            id: "autoPercentUsed",
+            kind: "monthly",
+            label: "Cursor Models",
+            usedPercent: 9,
+            resetsAt: weekly.resetsAt,
+          },
+        ],
+      },
+    };
+    const claude: ServerProvider = {
+      ...provider,
+      instanceId: ProviderInstanceId.make("claude"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      usageLimits: {
+        checkedAt,
+        windows: [
+          { id: "five_hour", kind: "session", label: "Session", usedPercent: 10 },
+          { id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 20 },
+          { id: "seven_day_sonnet", kind: "weekly", label: "Sonnet", usedPercent: 55 },
+        ],
+      },
+    };
+    const pools = collectAllProviderLimitPools(
+      { ...input, providers: [grok, codex, provider, claude] },
+      now,
+    );
+    expect(pools.map((pool) => pool.label)).toEqual(["AGY", "Claude", "Codex", "Grok"]);
+    expect(pools[0]?.windows.map((window) => window.id)).toEqual(["gemini-5h", "gemini-weekly"]);
+    expect(pools[1]?.windows.map((window) => window.id)).toEqual(["five_hour", "seven_day"]);
+    expect(pools[3]?.windows.map((window) => window.id)).toEqual(["autoPercentUsed"]);
+  });
+
+  it("splits Antigravity families alphabetically when showSubPools is enabled", () => {
+    const pools = collectAllProviderLimitPools({ ...input, showSubPools: true }, now);
+    expect(pools.map((pool) => pool.label)).toEqual(["AGY · Claude & GPT", "AGY · Gemini"]);
+    const claude = pools.find((pool) => pool.label === "AGY · Claude & GPT")!;
     const gemini = pools.find((pool) => pool.label === "AGY · Gemini")!;
-    const claude = pools.find((pool) => pool.label === "AGY · Claude")!;
     expect(gemini.active).toBe(false);
     expect(claude.active).toBe(true);
     expect(claude.windows.map((window) => window.id).sort()).toEqual(["3p-5h", "3p-weekly"]);
@@ -81,7 +137,10 @@ describe("all-provider pools", () => {
     const [burning] = forecastLimitPools([gemini], now, recent, "UTC");
     expect(burning?.tightest.window.id).toBe(session.id);
     expect(burning?.tightest.runsOutAt).toBe(now + 60 * 60_000);
-    const changed = collectAllProviderLimitPools({ ...input, model: "gemini-pro" }, now);
+    const changed = collectAllProviderLimitPools(
+      { ...input, model: "gemini-pro", showSubPools: true },
+      now,
+    );
     expect(changed.filter((pool) => pool.active).map((pool) => pool.label)).toEqual([
       "AGY · Gemini",
     ]);
@@ -176,10 +235,10 @@ describe("all-provider pools", () => {
       },
     };
     const pools = collectAllProviderLimitPools(
-      { ...input, providers: [aliasedProvider], model: "antigravity-default" },
+      { ...input, providers: [aliasedProvider], model: "antigravity-default", showSubPools: true },
       now,
     );
-    expect(pools.find((pool) => pool.label === "AGY · Claude")?.active).toBe(true);
+    expect(pools.find((pool) => pool.label === "AGY · Claude & GPT")?.active).toBe(true);
     expect(pools.find((pool) => pool.label === "AGY · Gemini")?.active).toBe(false);
     const [gemini] = forecastLimitPools(
       pools.filter((pool) => pool.label === "AGY · Gemini"),

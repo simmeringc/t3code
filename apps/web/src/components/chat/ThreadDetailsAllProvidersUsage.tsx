@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -20,6 +21,7 @@ import {
   useAmbientUsageLimitsPolling,
   useUsageBurstSamples,
 } from "../usage/useAmbientUsageLimitsPolling";
+import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   collectAllProviderLimitPools,
@@ -30,6 +32,10 @@ import type { ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 
 type Pool = ReturnType<typeof forecastLimitPools>[number];
 type Reading = Pool["tightest"];
+
+function openUsageLimits() {
+  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+}
 
 export function UsageScopeToggle({ showAll }: { showAll: boolean }) {
   const gt = useGT();
@@ -57,49 +63,41 @@ function WindowGauge({
   now: number;
 }) {
   const { window, forecast } = reading;
-  const { tone, usedPercent, remainingPercent, projectedPercent, elapsedPercent } = forecast;
+  const { tone, remainingPercent, elapsedPercent } = forecast;
   const m = useMessages();
   const fill = usageLimitDisplayPercent(remainingPercent, showUsed);
   const tick = elapsedPercent === null ? null : showUsed ? elapsedPercent : 100 - elapsedPercent;
-  const projected = Math.min(100, projectedPercent);
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : 0;
-  const hatch = showUsed ? "currentColor" : "var(--background)";
   return (
     <>
       <span
         aria-hidden
-        className={cn(
-          "relative h-[3px] min-w-6 rounded-full bg-muted-foreground/20 forced-colors:outline",
-          tone === "red" ? "text-error" : tone === "amber" ? "text-warning" : "text-foreground/60",
-        )}
+        className="relative h-[3px] min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
       >
-        <span
-          className="absolute inset-y-0 start-0 rounded-full bg-current"
-          style={{ width: `${fill}%` }}
-        />
-        {projected > usedPercent && (
+        {fill > 0 && (
           <span
-            className="absolute inset-y-0 opacity-60"
-            style={{
-              backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${hatch} 1px 2px, transparent 2px 50%)`,
-              backgroundSize: "7px 7px",
-              insetInlineStart: `${showUsed ? usedPercent : 100 - projected}%`,
-              width: `${projected - usedPercent}%`,
-            }}
+            className={cn(
+              "absolute inset-y-0 start-0 rounded-full forced-colors:bg-[Highlight]",
+              tone === "red" ? "bg-error" : tone === "amber" ? "bg-warning" : "bg-foreground/75",
+            )}
+            style={{ width: `max(${fill}%, 4px)` }}
           />
         )}
         {tick !== null && (
           <span
-            className="absolute -inset-y-0.5 w-px bg-foreground"
-            style={{ insetInlineStart: `${tick}%` }}
+            className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/80"
+            style={{ insetInlineStart: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
           />
         )}
       </span>
       <span
         className={cn(
-          "text-end tabular-nums",
-          tone === "red" && "text-error-foreground",
-          tone === "amber" && "text-warning-foreground",
+          "text-end font-medium tabular-nums",
+          tone === "red"
+            ? "text-error-foreground"
+            : tone === "amber"
+              ? "text-warning-foreground"
+              : "text-foreground/80",
         )}
       >
         {Math.round(fill)}%
@@ -117,6 +115,7 @@ function PoolReading({
   now,
   showUsed,
   formatTime,
+  isPrimaryRow,
   expanded,
   onToggle,
 }: {
@@ -125,6 +124,7 @@ function PoolReading({
   now: number;
   showUsed: boolean;
   formatTime: (at: number) => string;
+  isPrimaryRow: boolean;
   expanded?: boolean;
   onToggle?: () => void;
 }) {
@@ -144,6 +144,9 @@ function PoolReading({
     : gt`${{ left: Math.round(forecast.remainingPercent) }}% left`;
   const active = pool.active ? gt`Current thread` : null;
   const description = [pool.label, label, value, active].filter(Boolean).join(", ");
+  const rowClassName = isPrimaryRow
+    ? "col-span-5 grid h-6 cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 text-start text-xs font-medium text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] pointer-coarse:h-8 dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
+    : "col-span-5 grid h-[22px] cursor-pointer grid-cols-subgrid items-center rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -151,22 +154,23 @@ function PoolReading({
           onToggle ? (
             <button
               type="button"
-              className="col-span-5 grid h-6 cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 text-start text-xs font-medium text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] pointer-coarse:h-8 dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
+              className={rowClassName}
               aria-expanded={expanded}
               aria-label={description}
               onClick={onToggle}
             />
           ) : (
-            <div
-              tabIndex={0}
+            <Link
+              to="/usage"
+              onClick={openUsageLimits}
               aria-label={description}
-              className="col-span-5 grid h-[22px] grid-cols-subgrid items-center rounded-md px-2 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className={rowClassName}
             />
           )
         }
       >
-        <span className={cn("flex min-w-0 max-w-28 items-center gap-1.5", !onToggle && "ps-5")}>
-          {onToggle && (
+        <span className={cn("flex min-w-0 max-w-32 items-center gap-1.5", !isPrimaryRow && "ps-5")}>
+          {isPrimaryRow && (
             <span className="relative inline-flex shrink-0">
               <ProviderInstanceIcon
                 driverKind={pool.driver}
@@ -181,7 +185,7 @@ function PoolReading({
               )}
             </span>
           )}
-          <span className="truncate">{onToggle ? pool.label : label}</span>
+          <span className="truncate">{isPrimaryRow ? pool.label : label}</span>
         </span>
         <WindowGauge reading={reading} showUsed={showUsed} now={now} />
         {onToggle ? (
@@ -211,6 +215,7 @@ function PoolReading({
           {burst.active && burst.runsOutAtMs !== null && (
             <span>{gt`90m burst · runs out ${{ time: formatTime(burst.runsOutAtMs) }} at this rate`}</span>
           )}
+          {!onToggle && <span className="text-muted-foreground">{gt`Open usage`}</span>}
         </div>
       </TooltipPopup>
     </Tooltip>
@@ -224,17 +229,24 @@ function PoolRow(props: {
   formatTime: (at: number) => string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const expandable = props.pool.windows.length > 1;
   return (
     <>
       <PoolReading
         {...props}
         reading={props.pool.tightest}
-        expanded={expanded}
-        onToggle={() => setExpanded(!expanded)}
+        isPrimaryRow
+        {...(expandable ? { expanded, onToggle: () => setExpanded(!expanded) } : {})}
       />
-      {expanded &&
+      {expandable &&
+        expanded &&
         props.pool.windows.map((reading) => (
-          <PoolReading {...props} key={reading.window.windowKey} reading={reading} />
+          <PoolReading
+            {...props}
+            key={reading.window.windowKey}
+            reading={reading}
+            isPrimaryRow={false}
+          />
         ))}
     </>
   );
@@ -257,9 +269,10 @@ export function ThreadDetailsAllProvidersUsage(
   });
   const formatTime = (at: number) => formatter.format(at);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showSubPools = useClientSettings((settings) => settings.threadDetailsUsageShowSubPools);
   const minute = Date.parse(`${useNowMinute()}:00Z`);
   const m = useMessages();
-  const pools = collectAllProviderLimitPools(props, minute, m);
+  const pools = collectAllProviderLimitPools({ ...props, showSubPools }, minute, m);
   const readings = pools.flatMap((pool) => pool.windows);
   // The shared minute clock can trail a fresh reading by up to a minute.
   const now = readings.reduce((latest, reading) => {
@@ -278,7 +291,7 @@ export function ThreadDetailsAllProvidersUsage(
       data-thread-details-compact-rows
     >
       {props.access && <div className="grid grid-cols-[auto_1fr_auto] text-xs">{props.access}</div>}
-      <div className="grid grid-cols-[minmax(0,auto)_minmax(2.25rem,1fr)_auto_auto_auto] items-center gap-x-1.5 text-xs">
+      <div className="grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto_auto_auto] items-center gap-x-1.5 text-xs">
         {rows.map((pool) => (
           <PoolRow
             key={pool.poolKey}

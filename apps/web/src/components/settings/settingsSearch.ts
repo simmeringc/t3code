@@ -900,6 +900,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage limits bars direction used remaining quota percent")],
   },
   {
+    id: "thread-details-usage-all-providers",
+    title: msg("Show all providers in thread details"),
+    to: "/settings/general",
+    searchTerms: [msg("usage limits sidebar right panel all providers quota")],
+  },
+  {
+    id: "thread-details-usage-sub-pools",
+    title: msg("Show model pools in thread details"),
+    to: "/settings/general",
+    searchTerms: [msg("usage limits sidebar submodels sub-pools antigravity gemini claude gpt")],
+  },
+  {
     id: "time-format",
     title: msg("Time format"),
     to: "/settings/general",
