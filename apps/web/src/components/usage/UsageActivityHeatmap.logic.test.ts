@@ -6,6 +6,7 @@ import {
   calendarInsights,
   intensity,
   peakDay,
+  usageRunRate,
   type ActivityDay,
 } from "./UsageActivityHeatmap.logic";
 
@@ -27,6 +28,17 @@ function day(label: string, costUsd = 0, totalTokens = 0): ActivityDay {
 }
 
 describe("usage activity calendar", () => {
+  it("averages the whole inclusive window, counting a rolling 24h across midnight once", () => {
+    expect(usageRunRate(90, "2026-03-08", "2026-03-09", true)).toEqual({
+      daily: 90,
+      monthly: 2700,
+    });
+    expect(usageRunRate(7, "2026-03-06", "2026-03-12", false)).toEqual({ daily: 1, monthly: 30 });
+    expect(usageRunRate(90, "2026-01-01", "2026-01-30", false)).toEqual({ daily: 3, monthly: 90 });
+    expect(usageRunRate(90, "2026-01-01", "2026-03-31", false)).toEqual({ daily: 1, monthly: 30 });
+    expect(usageRunRate(5, "2026-01-02", "2026-01-01", false).daily).toBe(5);
+  });
+
   it("keeps the first and last partial columns and local dates across DST", () => {
     const days = enumerateDays("2026-03-07", "2026-06-05").map((date, i) =>
       day(date, i === 0 ? 4 : 0, i === 90 ? 8 : 0),

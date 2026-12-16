@@ -16,9 +16,11 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   activityCalendar,
   metricValue,
+  usageRunRate,
   type ActivityMetric,
   type HeatmapRange,
 } from "./UsageActivityHeatmap.logic";
+import { UsageTokenComposition } from "./UsageAnalyticsSection";
 import type { DashboardAnalytics } from "./UsageAnalyticsSection.logic";
 
 type View = "daily" | "weekly" | "cumulative";
@@ -274,6 +276,7 @@ function ActivityChart({
 
 export function UsageActivityHeatmap({
   analytics,
+  hourly,
   pending,
   refreshing,
   metric,
@@ -282,6 +285,7 @@ export function UsageActivityHeatmap({
   onProject,
 }: {
   analytics: DashboardAnalytics | null;
+  hourly: boolean;
   pending: boolean;
   refreshing: boolean;
   metric: ActivityMetric;
@@ -300,11 +304,21 @@ export function UsageActivityHeatmap({
   const peak = metric === "cost" ? insights.peakDay : tokenPeakDay;
   const tokens = formatTokens(insights.totalTokens, locale);
   const cost = formatUsd(insights.totalCostUsd, locale);
+  const rate = usageRunRate(
+    metric === "cost" ? insights.totalCostUsd : insights.totalTokens,
+    analytics.sinceDay,
+    analytics.untilDay,
+    hourly,
+  );
   const metrics = [
     {
       label: metric === "cost" ? gt`Total cost` : gt`Total tokens`,
       value: metric === "cost" ? cost : tokens,
       sub: metric === "cost" ? gt`${{ tokens }} tokens` : cost,
+      pace:
+        metric === "cost"
+          ? gt`${{ daily: formatUsd(rate.daily, locale) }}/day · ~${{ monthly: formatUsd(rate.monthly, locale) }}/mo`
+          : gt`${{ daily: formatTokens(rate.daily, locale) }}/day avg`,
     },
     {
       label: gt`Peak day`,
@@ -328,27 +342,49 @@ export function UsageActivityHeatmap({
     },
     {
       label: gt`Cache hit`,
+      composition: true,
       value: formatPercent(insights.cacheHitPercent / 100, 1, locale),
       sub: gt`${{ savings: formatUsd(insights.cacheSavingsUsd, locale) }} saved`,
     },
   ];
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="@container/insights flex min-w-0 flex-col gap-4"
       aria-busy={refreshing}
       aria-label={gt`Usage insights`}
     >
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-5">
-        {metrics.map(({ label, value, sub, day }) => {
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border @4xl/insights:grid-cols-[max-content_repeat(4,minmax(0,1fr))]">
+        {metrics.map(({ label, value, sub, day, pace, composition }) => {
           const content = (
             <>
               <span className="text-xs text-muted-foreground">{label}</span>
               <span className="block text-xl font-medium tabular-nums">{value}</span>
               <span className="block text-xs text-muted-foreground tabular-nums">{sub}</span>
+              {pace && <span className="block text-xs whitespace-nowrap tabular-nums">{pace}</span>}
             </>
           );
           const base =
-            "min-w-0 bg-background px-3 py-2.5 text-start wrap-anywhere last:max-md:col-span-2";
+            "flex min-w-0 flex-col justify-center bg-background px-3 py-2.5 text-start wrap-anywhere first:col-span-2 @4xl/insights:first:col-span-1";
+          if (composition)
+            return (
+              <SharedTooltipTrigger
+                key={label}
+                label={<UsageTokenComposition scope="window" tokens={insights} />}
+                render={
+                  <div
+                    tabIndex={0}
+                    role="group"
+                    aria-label={label}
+                    className={cn(
+                      base,
+                      "cursor-help focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    )}
+                  />
+                }
+              >
+                {content}
+              </SharedTooltipTrigger>
+            );
           return day ? (
             <button
               key={label}

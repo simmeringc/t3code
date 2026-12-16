@@ -5,6 +5,7 @@ import type {
   UsageProviderKind,
   UsageSummaryInput,
 } from "@t3tools/contracts";
+import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
 import {
   calendarInsights,
   metricValue,
@@ -47,12 +48,50 @@ export function toggleProject(current: string | null, next: string) {
   return current === next ? null : next;
 }
 
+function compareUsage(a: Amount, b: Amount, metric: ActivityMetric) {
+  return (
+    metricValue(b, metric) - metricValue(a, metric) ||
+    b.costUsd - a.costUsd ||
+    b.totalTokens - a.totalTokens
+  );
+}
+
 export function rankUsage<T extends Amount>(rows: readonly T[], metric: ActivityMetric) {
+  return rows.toSorted((a, b) => compareUsage(a, b, metric));
+}
+
+export type BreakdownModel = Model | ModelTotals;
+
+export function isUnpriced(row: BreakdownModel) {
+  return "unpriced" in row ? row.unpriced : isModelCostUnknown(row);
+}
+
+export function rankModels(rows: readonly BreakdownModel[], metric: ActivityMetric) {
   return rows.toSorted(
-    (a, b) =>
-      metricValue(b, metric) - metricValue(a, metric) ||
-      b.costUsd - a.costUsd ||
-      b.totalTokens - a.totalTokens,
+    (a, b) => Number(isUnpriced(a)) - Number(isUnpriced(b)) || compareUsage(a, b, metric),
+  );
+}
+
+export function providerBreakdown(
+  rows: readonly BreakdownModel[],
+  sessions: Summary["providerSessions"],
+  metric: ActivityMetric,
+) {
+  const total = metricValue(totals(rows), metric);
+  const providers = groups(rows, (row) => row.provider).map((group) => {
+    const { provider } = group[0]!;
+    const amount = totals(group);
+    return {
+      provider,
+      ...amount,
+      unpriced: group.every(isUnpriced),
+      sessions: sessions.find((row) => row.provider === provider)?.sessions ?? 0,
+      share: ratio(metricValue(amount, metric), total),
+    };
+  });
+  return rankUsage(
+    providers.filter((row) => row.totalTokens > 0 || row.costUsd > 0),
+    metric,
   );
 }
 
@@ -79,9 +118,9 @@ export function ratio(part: number, whole: number) {
   return whole ? part / whole : 0;
 }
 
-function breakdown(rows: readonly (Project | Model)[], all: Amount) {
+function breakdown(rows: readonly Project[], all: Amount) {
   const amount = totals(rows);
-  // Project and model rows omit input counts. Only the daily and overall rates can be exact.
+  // Projects omit input counts, so combined project rates are estimates.
   const cacheHitPercent =
     rows.length === 1
       ? rows[0]!.cacheHitPercent
@@ -102,14 +141,38 @@ export function deltaPercent(current: number, previous: number) {
   return previous ? (100 * (current - previous)) / previous : null;
 }
 
+export type TokenComposition = Pick<
+  Model,
+  "cachedInputTokens" | "uncachedInputTokens" | "cacheCreationTokens" | "outputTokens"
+>;
+
+function mergeTokenComposition(rows: readonly TokenComposition[]) {
+  const cachedInputTokens = sum(rows, (r) => r.cachedInputTokens);
+  const uncachedInputTokens = sum(rows, (r) => r.uncachedInputTokens);
+  const cacheCreationTokens = sum(rows, (r) => r.cacheCreationTokens);
+  return {
+    cachedInputTokens,
+    uncachedInputTokens,
+    cacheCreationTokens,
+    outputTokens: sum(rows, (r) => r.outputTokens),
+    cacheHitPercent:
+      100 * ratio(cachedInputTokens, cachedInputTokens + uncachedInputTokens + cacheCreationTokens),
+  };
+}
+
 function mergeModels(rows: readonly Model[], all: Amount) {
   return groups(rows, (r) => `${r.provider}:${r.model}`).map((group) => {
-    const amount = breakdown(group, all);
+    const amount = totals(group);
     const previousCostUsd = sum(group, (r) => r.previousCostUsd);
     const previousTotalTokens = sum(group, (r) => r.previousTotalTokens);
     return {
       ...group[0]!,
       ...amount,
+      unpriced: group.every((r) => r.unpriced),
+      sessions: sum(group, (r) => r.sessions),
+      ...mergeTokenComposition(group),
+      costShare: ratio(amount.costUsd, all.costUsd),
+      tokenShare: ratio(amount.totalTokens, all.totalTokens),
       previousCostUsd,
       previousTotalTokens,
       costDeltaPercent: deltaPercent(amount.costUsd, previousCostUsd),
@@ -215,9 +278,6 @@ export function mergeUsageAnalytics(
   const sessions = sources.flatMap(({ environmentId, summary }) =>
     summary.sessions.map((row) => ({ ...row, environmentId })),
   );
-  const cachedInputTokens = sum(insights, (r) => r.cachedInputTokens);
-  const uncachedInputTokens = sum(insights, (r) => r.uncachedInputTokens);
-  const cacheCreationTokens = sum(insights, (r) => r.cacheCreationTokens);
   const totalTokens = sum(insights, (r) => r.totalTokens);
   const totalCostUsd = sum(insights, (r) => r.totalCostUsd);
   return {
@@ -230,22 +290,17 @@ export function mergeUsageAnalytics(
         : {
             totalTokens,
             totalCostUsd,
-            cachedInputTokens,
-            uncachedInputTokens,
-            cacheCreationTokens,
+            ...mergeTokenComposition(insights),
             sessions: sum(insights, (r) => r.sessions),
-            outputTokens: sum(insights, (r) => r.outputTokens),
             cacheSavingsUsd: sum(insights, (r) => r.cacheSavingsUsd),
-            cacheHitPercent:
-              100 *
-              ratio(
-                cachedInputTokens,
-                cachedInputTokens + uncachedInputTokens + cacheCreationTokens,
-              ),
             ...calendarInsights(heatmapDays, first.sinceDay, first.untilDay),
             ...(partial && { peakDay: partial.peakDay, activeDays: partial.activeDays }),
           },
     projects: mergeProjects(summaries.flatMap((r) => r.projects)),
+    providerSessions: groups(
+      summaries.flatMap((r) => r.providerSessions),
+      (r) => r.provider,
+    ).map((group) => ({ provider: group[0]!.provider, sessions: sum(group, (r) => r.sessions) })),
     models: mergeModels(
       summaries.flatMap((r) => r.models),
       { costUsd: totalCostUsd, totalTokens },

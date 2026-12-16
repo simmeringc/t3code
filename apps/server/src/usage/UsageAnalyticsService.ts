@@ -111,6 +111,8 @@ function stats() {
   return {
     ...totals(),
     cachedInputTokens: 0,
+    uncachedInputTokens: 0,
+    cacheCreationTokens: 0,
     inputTokens: 0,
     cacheSavingsUsd: 0,
     ids: new Set<string>(),
@@ -125,9 +127,19 @@ function count(
 ) {
   add(sum, amount);
   sum.cachedInputTokens += record.totals.cachedInputTokens;
+  sum.uncachedInputTokens += record.totals.uncachedInputTokens;
+  sum.cacheCreationTokens += record.totals.cacheCreationTokens;
   sum.inputTokens += amount.totalTokens - record.totals.outputTokens;
   sum.cacheSavingsUsd += amount.cacheSavingsUsd;
   if (record.sessionId) sum.ids.add(id);
+}
+function tokenComposition(sum: Stats) {
+  return {
+    cachedInputTokens: sum.cachedInputTokens,
+    uncachedInputTokens: sum.uncachedInputTokens,
+    cacheCreationTokens: sum.cacheCreationTokens,
+    outputTokens: sum.totalTokens - sum.inputTokens,
+  };
 }
 function breakdown(sum: Stats) {
   return {
@@ -201,13 +213,15 @@ export function summarize(
   const calendar = new Map(window.days.map((day) => [day, calendarDay()] as const));
   const projects = new Map<string, ReturnType<typeof projectStats>>();
   const labels = new Map<string, string>();
-  const models = new Map<string, Stats & { provider: UsageProviderKind; model: string }>();
+  const models = new Map<
+    string,
+    Stats & { provider: UsageProviderKind; model: string; unpriced: boolean }
+  >();
   const previous = new Map<string, Totals>();
   const sessions = new Map<string, ReturnType<typeof sessionStats>>();
   const active = new Map<UsageDay, Totals>();
   const split = { gemini: pool(), claudeGpt: pool() };
-  let cacheCreationTokens = 0;
-  let uncachedInputTokens = 0;
+  const providerSessions = new Map<UsageProviderKind, number>();
   const recent = (ms: number) => ms <= now && ms >= now - 600_000;
 
   const hidden = new Set(input.hiddenProviders);
@@ -230,7 +244,7 @@ export function summarize(
     const { projectKey } = project;
     const id = provider + "\0" + sessionId;
     const modelKey = provider + "\0" + model;
-    const { costUsd, cacheSavingsUsd } = priceUsageWithCacheSavings(
+    const { costUsd, cacheSavingsUsd, costSource } = priceUsageWithCacheSavings(
       scan.rates,
       record,
       scan.priceOverrides,
@@ -260,14 +274,14 @@ export function summarize(
     if (!current) continue;
     count(selected, amount, record, id);
     add(group(active, day, totals), amount);
-    uncachedInputTokens += record.totals.uncachedInputTokens;
-    cacheCreationTokens += record.totals.cacheCreationTokens;
-    count(
-      group(models, modelKey, () => ({ ...stats(), provider, model })),
-      amount,
-      record,
-      id,
-    );
+    const modelStats = group(models, modelKey, () => ({
+      ...stats(),
+      provider,
+      model,
+      unpriced: true,
+    }));
+    modelStats.unpriced &&= costSource === "unpriced";
+    count(modelStats, amount, record, id);
     if (provider === "antigravity") {
       const part = split[family];
       add(part, amount);
@@ -275,7 +289,10 @@ export function summarize(
       if (sessionId) part.ids.add(id);
     }
     if (sessionId) {
-      const session = group(sessions, id, () => sessionStats(entry));
+      const session = group(sessions, id, () => {
+        providerSessions.set(provider, (providerSessions.get(provider) ?? 0) + 1);
+        return sessionStats(entry);
+      });
       count(session, amount, record, id);
       add(group(session.models, model, totals), amount);
       if (timestampMs > session.entry.record.timestampMs) session.entry = entry;
@@ -311,10 +328,7 @@ export function summarize(
     insights: {
       totalCostUsd: selected.costUsd,
       totalTokens: selected.totalTokens,
-      cachedInputTokens: selected.cachedInputTokens,
-      uncachedInputTokens,
-      cacheCreationTokens,
-      outputTokens: selected.totalTokens - selected.inputTokens,
+      ...tokenComposition(selected),
       cacheSavingsUsd: selected.cacheSavingsUsd,
       cacheHitPercent: breakdown(selected).cacheHitPercent,
       peakDay: peak ? { day: peak, ...active.get(peak)! } : null,
@@ -340,11 +354,17 @@ export function summarize(
         claudeGptTokens: row.claudeGpt.totalTokens,
       },
     })),
+    providerSessions: Array.from(providerSessions, ([provider, sessions]) => ({
+      provider,
+      sessions,
+    })),
     models: Array.from(models, ([key, row]) => {
       const prev = previous.get(key) ?? totals();
       return {
         provider: row.provider,
         model: row.model,
+        unpriced: row.unpriced,
+        ...tokenComposition(row),
         ...breakdown(row),
         ...shares(row, selected),
         previousCostUsd: prev.costUsd,

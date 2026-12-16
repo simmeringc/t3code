@@ -9,6 +9,15 @@ export function metricValue(row: Amount, metric: ActivityMetric) {
   return metric === "cost" ? row.costUsd : row.totalTokens;
 }
 
+export function usageRunRate(total: number, sinceDay: string, untilDay: string, hourly: boolean) {
+  // The rolling 24-hour window can cross midnight.
+  const days = hourly
+    ? 1
+    : Math.max(1, (Date.parse(untilDay) - Date.parse(sinceDay)) / 86_400_000 + 1);
+  const daily = total / days;
+  return { daily, monthly: daily * 30 };
+}
+
 function active(day: ActivityDay) {
   return day.topProjectKey !== null || day.totalTokens > 0 || day.costUsd > 0 || day.sessions > 0;
 }

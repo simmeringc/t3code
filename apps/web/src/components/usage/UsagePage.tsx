@@ -31,7 +31,6 @@ import {
 
 import {
   isCompatibleUsageContractVersion,
-  isModelCostUnknown,
   type DailyTotals,
   type HourlyTotals,
   type MergedUsage,
@@ -56,12 +55,18 @@ import { useUsageAnalytics } from "../../state/usageAnalytics";
 import { UsageActivityHeatmap } from "./UsageActivityHeatmap";
 import type { HeatmapRange } from "./UsageActivityHeatmap.logic";
 import {
-  UsageAntigravitySplitCard,
+  UsageProviderBreakdownCard,
+  UsageTokenComposition,
   UsageModelDeltaBadge,
   UsageProjectBreakdownTable,
   UsageSessionBreakdownTable,
 } from "./UsageAnalyticsSection";
-import { rankUsage, toggleProject, type DashboardAnalytics } from "./UsageAnalyticsSection.logic";
+import {
+  isUnpriced,
+  rankModels,
+  toggleProject,
+  type DashboardAnalytics,
+} from "./UsageAnalyticsSection.logic";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -90,6 +95,7 @@ import {
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -109,8 +115,6 @@ import { UsageShareBar } from "./UsageShareBar";
 import {
   breakdownHourLabel,
   costTypeSegments,
-  modelShare,
-  sortModelsByTokens,
   speedCostSegments,
   tokenTypeSegments,
 } from "./usageBreakdown";
@@ -644,6 +648,7 @@ export function UsagePage() {
                 )}
                 <UsageActivityHeatmap
                   analytics={analyticsView.analytics}
+                  hourly={isPast24Hours}
                   metric={metric === "tokens" ? "tokens" : "cost"}
                   range={heatmapRange}
                   onRange={setHeatmapRange}
@@ -779,11 +784,9 @@ function UsageOverview({
     analytics?.models.map((row) => [`${row.provider}:${row.model}`, row]),
   );
   const breakdownModels =
-    selectedProjectKey !== null
-      ? rankUsage(analytics?.models ?? [], metric)
-      : breakdown === "model" && metric === "tokens"
-        ? sortModelsByTokens(merged.models)
-        : merged.models;
+    breakdown === "model"
+      ? rankModels(selectedProjectKey !== null ? (analytics?.models ?? []) : merged.models, metric)
+      : [];
   const breakdownPeak = breakdownModels.reduce(
     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
     0,
@@ -1066,7 +1069,13 @@ function UsageOverview({
           />
         ) : breakdown === "model" ? (
           <>
-            {analytics && <UsageAntigravitySplitCard analytics={analytics} metric={metric} />}
+            {analytics && (
+              <UsageProviderBreakdownCard
+                analytics={analytics}
+                models={breakdownModels}
+                metric={metric}
+              />
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -1100,15 +1109,10 @@ function UsageOverview({
                       const hasBar = value > 0 && breakdownPeak > 0;
                       const trend = modelTrends.get(key);
                       const original = overallModels.get(key);
-                      const unpriced = original && isModelCostUnknown(original);
+                      const unpriced = isUnpriced(model);
+                      const composition = "tokens" in model ? model.tokens : model;
                       const share =
-                        "records" in model
-                          ? modelShare(model, metric)
-                          : metric === "tokens"
-                            ? model.tokenShare
-                            : unpriced
-                              ? null
-                              : model.costShare;
+                        metric === "tokens" ? model.tokenShare : unpriced ? null : model.costShare;
                       const rowFigures = figureClass(loadingProviders.has(model.provider));
                       return (
                         <tr
@@ -1155,7 +1159,19 @@ function UsageOverview({
                             {share === null ? "" : formatPercent(share, undefined, locale)}
                           </td>
                           <td className={cn("py-2.5 pr-2 pl-6", rowFigures)}>
-                            {formatTokens(model.totalTokens, locale)}
+                            <SharedTooltipTrigger
+                              label={<UsageTokenComposition scope="model" tokens={composition} />}
+                              render={
+                                <button
+                                  type="button"
+                                  className="relative z-10 cursor-help rounded-sm underline decoration-dotted underline-offset-4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                  aria-label={gt`Token breakdown for ${{ model: model.model }}, ${{ count: formatCount(model.totalTokens, locale) }} tokens`}
+                                  onClick={() => original && onSelectModel(key)}
+                                />
+                              }
+                            >
+                              {formatTokens(model.totalTokens, locale)}
+                            </SharedTooltipTrigger>
                           </td>
                         </tr>
                       );

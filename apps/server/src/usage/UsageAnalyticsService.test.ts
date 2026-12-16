@@ -49,7 +49,7 @@ function entry(
   model: string,
   id: string,
   time: string,
-  cost: number,
+  cost: number | null,
   cwd = "/workspace/main",
 ) {
   return {
@@ -150,11 +150,16 @@ it("filters every breakdown except project switching, with local streaks and equ
   });
   expect(summary.models[0]).toMatchObject({
     model: "gemini",
+    cachedInputTokens: 12,
+    uncachedInputTokens: 6,
+    cacheCreationTokens: 2,
+    outputTokens: 4,
     previousCostUsd: 2,
     previousTotalTokens: 12,
     costDeltaPercent: 200,
     tokensDeltaPercent: 100,
   });
+  expect(summary.providerSessions).toEqual([{ provider: "antigravity", sessions: 2 }]);
   expect(summary.models[1]?.costDeltaPercent).toBeNull();
   expect(summary.heatmapDays).toHaveLength(91);
   expect(summary.heatmapDays.at(-1)).toMatchObject({
@@ -189,6 +194,7 @@ it("uses half-open hourly bounds and ranks only the most expensive 25 distinct p
       ...Array.from({ length: 30 }, (_, n) =>
         entry("codex", "gpt", String(n), "2026-03-10T07:00:00Z", n),
       ),
+      entry("codex", "second-model", "1", "2026-03-10T07:10:00Z", null),
       entry("claude", "opus", "1", "2026-03-10T07:15:00Z", 30),
       entry("codex", "gpt", "past", "2026-03-10T06:59:59Z", 7),
       entry("codex", "gpt", "future", "2026-03-10T08:00:00Z", 999),
@@ -197,10 +203,18 @@ it("uses half-open hourly bounds and ranks only the most expensive 25 distinct p
 
   expect(summary.heatmapDays).toHaveLength(371);
   expect(summary.insights.sessions).toBe(31);
+  expect(summary.providerSessions).toEqual([
+    { provider: "codex", sessions: 30 },
+    { provider: "claude", sessions: 1 },
+  ]);
   expect(summary.sessions).toHaveLength(25);
   expect(summary.sessions[0]?.costUsd).toBe(30);
   expect(summary.sessions.at(-1)?.costUsd).toBe(6);
   expect(summary.models[0]?.previousCostUsd).toBe(7);
+  expect(summary.models.find((row) => row.model === "second-model")).toMatchObject({
+    unpriced: true,
+    totalTokens: 12,
+  });
 });
 
 function scanLayer(home: string) {

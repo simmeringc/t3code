@@ -21,6 +21,7 @@ import {
   useAmbientUsageLimitsPolling,
   useUsageBurstSamples,
 } from "../usage/useAmbientUsageLimitsPolling";
+import { UsageForecastFill } from "../usage/UsageForecastFill";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
@@ -74,15 +75,7 @@ function WindowGauge({
         aria-hidden
         className="relative h-[3px] min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
       >
-        {fill > 0 && (
-          <span
-            className={cn(
-              "absolute inset-y-0 start-0 rounded-full forced-colors:bg-[Highlight]",
-              tone === "red" ? "bg-error" : tone === "amber" ? "bg-warning" : "bg-foreground/75",
-            )}
-            style={{ width: `max(${fill}%, 4px)` }}
-          />
-        )}
+        <UsageForecastFill forecast={forecast} showUsed={showUsed} />
         {tick !== null && (
           <span
             className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/80"
