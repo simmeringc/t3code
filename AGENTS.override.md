@@ -1,0 +1,150 @@
+# T3 — Operations & Customization Playbook
+
+This repository (`~/data/dev-local/git-upstream/t3code`) builds Conner's single local macOS engineering cockpit: **`/Applications/T3.app`**.
+
+Keep all local rules and notes in this file (`AGENTS.override.md`) rather than editing upstream `AGENTS.md`, so rebases stay conflict-free.
+
+---
+
+## 1. Git Streams, Remotes & Release Policy
+
+- **Remotes:** `upstream` → `https://github.com/pingdotgg/t3code.git` (fetch-only; push URL is locked to `DISABLED` so no command can push to `upstream`); `fork` → `https://github.com/simmeringc/t3code.git` (push target for upstream PR branches only).
+- **Main checkout stays on `custom`:** Keep `~/data/dev-local/git-upstream/t3code` permanently on **`custom`** (no local `main` branch — reference `upstream/main` and `v0.1.x` tags directly). Never switch this checkout to another branch for upstream PRs.
+- **Base stream (stable tags only):** Base branch `custom` on official **stable release tags** (`v0.1.16`, `v0.1.17`, … — currently shipping every ~4–5 days). Do **not** track nightly builds as the base.
+- **Explicit 14-day rule exception for T3:** Conner explicitly authorizes upgrading **`T3`** on **every stable release** (`v0.1.x`) once reviewed and approved (protected by automatic pre-upgrade DB snapshots + Git tags), rather than waiting 14 days.
+- **Cherry-picks from unstable (`upstream/main`):** If the daily monitor surfaces a specific high-value fix on `upstream/main` before the next stable tag, cherry-pick only that focused commit onto `custom` on Conner's approval — and drop it cleanly on the next stable rebase.
+- **Linear patch stack (rebase, never merge):** Keep each customization as a small, focused Conventional Commit on `custom`. Never merge `upstream/main` into `custom`.
+- **Feature branches & folding back into `custom`:** For non-trivial custom features or experiments, branch or create a worktree off **`custom`** (e.g., `custom/<feature>` — never off `upstream/main`), preview live with `vp run dev:web`, and fold it back onto **`custom`** via squash/fast-forward rebase (keeping 1 clean commit per customization so future upstream rebases stay simple). Also add any permanent customization to Section 2 below.
+- **Upstream PRs to `pingdotgg/t3code`:** Use the shared **`t3-upstream-pr`** skill — check `upstream/main:CONTRIBUTING.md` and `.github/VOUCHED.td` first (bug/perf fixes only while unvouched; Ideas discussions for features), audit duplicates and upstream design patterns, work only in a sibling worktree off `upstream/main` (`../t3code-pr-<slug>`), push only to `fork`, run `vp run check:changed` + real before/after proof, and remove the sibling worktree cleanly when done.
+
+---
+
+## 2. Active Customizations Inventory (Review on Every Rebase)
+
+Keep the diff against upstream as small as possible. On every stable rebase, check whether upstream has replaced any item below — if so, drop our commit:
+
+1. **Auto-updater locked off** (`apps/desktop/src/updates/DesktopUpdatePolicy.ts`) — Defaults live builds to `mode: "off"` (`Updates are managed by local custom builds.`) while keeping `unmanagedUpdatePolicy` intact for unit tests. Prevents upstream from overwriting our custom `.app`.
+2. **Antigravity rules symlinked** (`apps/server/src/provider/antigravityAuthSupport.ts`) — Symlinks `~/.gemini/config/rules` into T3's isolated Antigravity profile so `harness-sync` rules load automatically. _(Merged upstream in `pingdotgg/t3code#55557` / `ab044becfb` — drop on the next stable tag that includes it.)_
+3. **Custom app branding** (`apps/desktop/package.json`, `apps/desktop/src/app/DesktopEnvironment.ts`, `apps/desktop/src/app/DesktopAppIdentity.ts`, `apps/web/src/branding.ts`, `apps/web/vite.config.ts`) — Sets `productName`, packaged macOS window/menu/runtime `displayName`, and web title to `T3` so Finder, Spotlight, the Dock, DockDoor, menu bar, and browser tabs all show `T3` while keeping `~/.t3/userdata` and `~/Library/Application Support/t3code-v2` intact.
+4. **Pushover local mobile alerts** (`apps/server/src/relay/PushoverAwarenessNotifier.ts`, `PushoverAwarenessNotifier.test.ts`, + 6-line layer wire in `apps/server/src/server.ts`) — Watches T3's `projectThreadAwarenessV2` state machine locally and sends direct outbound Pushover HTTPS notifications (`waiting_for_approval`, `waiting_for_input`, `failed`, `completed` / `Plan ready`) with `t3code://threads/<envId>/<threadId>` deep links, 5-second completion debounce, subagent wait bubbling, deduplication, macOS idle gating (`onlyWhenMacIdleSeconds`), configurable metadata redaction (`redactMode: "strict" | "project_only" | "off"` — `"strict"` strips project names, thread titles, and model names before hitting Pushover/Cloudflare), Pushover Emergency priority (`priority: 2` with `retry`/`expire`), and local quiet hours (`quietHours`). Reads hot-reloaded config from `~/.t3/userdata/pushover.json` (`0600`, outside Git). No T3 cloud relay and no `cloudflared` tunnel.
+5. **Hyper+O local project picker (`project.addLocal`)** (`packages/contracts/src/keybindings.ts`, `packages/shared/src/keybindings.ts`, `apps/web/src/components/settings/KeybindingsSettings.logic.ts`, `apps/web/src/components/desktop/DesktopAppActivationCoordinator.tsx`, `apps/web/src/components/ReopenClosedViewShortcut.tsx`, `apps/web/src/components/CommandPalette.tsx`, `apps/web/src/components/ThreadPopoutHost.tsx`, `apps/desktop/src/window/DesktopApplicationMenu.ts`) — Registers canonical `project.addLocal` keybinding defaulting to `cmd+ctrl+alt+shift+o` (`⌃⌥⇧⌘O`, Karabiner Hyper+O) on macOS desktop, visible and rebindable in **Settings → Keybindings**, exposed in **Command Palette**, **File → Add Local Project…**, and pop-out windows, forwarded from the embedded Preview browser, and handled in capture phase so it works inside focused terminals. Opens Finder's native folder picker (starting in `addProjectBaseDirectory` when set) and adds/opens the selected folder via `useOpenLocalWorkspace`.
+6. **Hyper+R thread rename (`thread.rename`)** (`packages/contracts/src/keybindings.ts`, `packages/shared/src/keybindings.ts`, `apps/web/src/components/settings/KeybindingsSettings.logic.ts`, `apps/web/src/components/threadActionMenu.logic.ts`, `apps/web/src/components/ReopenClosedViewShortcut.tsx`, `apps/desktop/src/preview/Manager.ts`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/chat/ChatHeader.tsx`, `apps/web/src/components/chat/useThreadLifecycle.tsx`) — Registers canonical `thread.rename` keybinding defaulting to `cmd+ctrl+alt+shift+r` (`⌃⌥⇧⌘R`, Karabiner Hyper+R) on macOS, visible and rebindable in **Settings → Keybindings** and shown in thread context menus and Command Palette actions. Renames a single selected/focused sidebar thread inline or opens `ChatHeader`'s inline rename input for the active thread (including from focused terminals, pop-out windows, and embedded Preview with host focus restore).
+7. **Hyper+U mark thread unread (`thread.markUnread`)** (`packages/contracts/src/keybindings.ts`, `packages/shared/src/keybindings.ts`, `apps/web/src/components/settings/KeybindingsSettings.logic.ts`, `apps/web/src/components/threadActionMenu.logic.ts`, `apps/web/src/components/ReopenClosedViewShortcut.tsx`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/chat/useThreadLifecycle.tsx`) — Registers canonical `thread.markUnread` keybinding defaulting to `cmd+ctrl+alt+shift+u` (`⌃⌥⇧⌘U`, Karabiner Hyper+U) on macOS, visible and rebindable in **Settings → Keybindings** and shown in thread context menus and Command Palette actions. Marks eligible selected/focused sidebar thread(s) or the active thread unread (including from focused terminals, pop-out windows, and embedded Preview).
+8. **Hyper+V archive thread (`thread.archive`)** (`packages/contracts/src/keybindings.ts`, `packages/shared/src/keybindings.ts`, `apps/web/src/components/settings/KeybindingsSettings.logic.ts`, `apps/web/src/components/threadActionMenu.logic.ts`, `apps/web/src/components/ReopenClosedViewShortcut.tsx`, `apps/desktop/src/preview/Manager.ts`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/chat/useThreadLifecycle.tsx`) — Registers canonical `thread.archive` keybinding defaulting to `cmd+ctrl+alt+shift+v` (`⌃⌥⇧⌘V`, Karabiner Hyper+V) on macOS, visible and rebindable in **Settings → Keybindings** and shown in thread context menus and Command Palette actions. Archives eligible selected/focused sidebar thread(s) or the active thread (honoring `confirmThreadArchive`, including from focused terminals, pop-out windows, and embedded Preview).
+9. **Boring sidebar header toggle & Hyper+B (`sidebar.toggleBoring`)** (`packages/contracts/src/keybindings.ts`, `packages/shared/src/keybindings.ts`, `apps/web/src/keybindings.ts`, `apps/web/src/components/settings/KeybindingsSettings.logic.ts`, `apps/web/src/components/sidebar/SidebarThreadHeader.tsx`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/AppSidebarLayout.tsx`, `apps/web/src/components/ThreadTerminalDrawer.tsx`, `apps/web/src/components/ReopenClosedViewShortcut.tsx`, `apps/web/src/components/files/BrowserDocumentFrame.tsx`, `apps/web/src/components/CommandPalette.tsx`) — Adds a quick **Boring sidebar (group by project)** icon toggle button to the left of the project folder icon in the sidebar header (hidden when there are zero projects and Boring sidebar is off, with state-aware tooltips and stable `aria-label` + `aria-pressed`) and registers canonical `sidebar.toggleBoring` defaulting to `cmd+ctrl+alt+shift+b` (`⌃⌥⇧⌘B`, Karabiner Hyper+B) on macOS, exposed in Settings → Keybindings, Command Palette (state-aware `Turn on/off boring sidebar`), focused terminals, HTML previews, and embedded Preview forwarding. _(On next stable rebase, merge into upstream's `action:toggle-boring-sidebar` in `CommandPalette.tsx` instead of keeping a duplicate entry.)_
+10. **Done thread cycling (`thread.previousDone`, `thread.nextDone`)** — On macOS, `Hyper+[` and `Hyper+]` cycle backward and forward through open conversations with an unread green **Done** badge in the current project scope, including collapsed folders. From outside the list, `Hyper+]` starts at the newest completion and `Hyper+[` at the oldest. Both wrap and work from focused terminals, HTML previews, embedded Preview, and the Command Palette. A brief info toast says “No [Done] conversations” when the list is empty or “No other [Done] conversations” when the only match is already open, rendering `Done` inline with the sidebar's `CircleCheckIcon` glyph and `text-success-foreground` style (`SidebarDoneStatusInline`).
+11. **Immediate drag preview in Boring sidebar & Working shelf** (`apps/web/src/components/Sidebar.tsx`) — Shows the floating thread context drag pill immediately when dragging a thread in Boring sidebar mode (`projectFolders !== null`) or from the Working shelf (where list reordering is disabled), instead of hiding visual feedback until the pointer exits the sidebar border, while preserving drag-onto-project-folder moves.
+12. **Custom sidebar `Working` (light cyan) & `Waiting` (orange) status colors** (`apps/web/src/index.css`, `apps/web/src/components/sidebar/SidebarThreadRow.tsx`, `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`, `apps/web/src/components/sidebar/SidebarThreadGroup.tsx`, `apps/web/src/components/Sidebar.logic.ts`, `apps/web/src/components/Sidebar.logic.test.ts`) — Declares `--working` / `--working-foreground` theme tokens (`cyan-500`/`cyan-600` light, `cyan-300` dark) for sidebar `Working`/`Goal`/`Setting up` rows, collapsed folder/group working dots, and Command Palette working/connecting pills, and renders `Waiting` in orange (`text-orange-600 dark:text-orange-400`, `bg-orange-500 dark:bg-orange-400` dot) instead of muted gray.
+13. **Ported upstream perf patches (5 commits):**
+    - **Retire inactive workspace search indexes on passive refresh** (`apps/server/src/workspace/WorkspaceEntries.ts`, `WorkspaceEntries.test.ts`) — _(Merged upstream in `pingdotgg/t3code#56361` / `2a1b5e565f` — drop on next stable tag that includes it.)_
+    - **Bounded live telemetry history ring cache** (`apps/server/src/resourceTelemetry/NativeTelemetryClient.ts`, `ResourceTelemetry.test.ts`) — _(Merged upstream in `pingdotgg/t3code#56362` / `b9289ff0af` — drop on next stable tag that includes it.)_
+    - **Pause hidden Diagnostics telemetry polling** (`apps/web/src/hooks/useDocumentVisible.ts`, `apps/web/src/lib/resourceTelemetryState.ts`, `apps/web/src/components/settings/DiagnosticsSettings.tsx`, `apps/web/src/lib/resourceTelemetryState.browser.test.tsx`) — _(Upstream PR `pingdotgg/t3code#56363` — drop once merged and included in a stable tag.)_
+    - **Batch `oxlint` rule fixtures by test file** (`oxlint-plugin-t3code/test/utils.ts`) — _(Merged upstream in `pingdotgg/t3code#56436` / `ba20e03593` — drop on next stable tag that includes it.)_
+    - **Use existing 32px PNG browser favicon** (`apps/web/index.html`) — _(Upstream PR `pingdotgg/t3code#56459` — drop once merged and included in a stable tag.)_
+14. **Local build/sign/install script** (`scripts/local-rebuild.sh`) — Supports full rebuild, `--build-only` (while app runs), instant APFS `--install-built` swap (after `⌘Q`, <1s), and optional `--backup-db` (DB snapshots also run automatically when crossing an upstream version bump; no `.zip` app backups since Git tracks every commit).
+15. **Local playbook** (`AGENTS.override.md`) — This file.
+
+---
+
+## 3. DevOps, Toolchain & Harness Boundaries
+
+- **Homebrew (`/opt/homebrew`) owns build/DevOps runtimes:** `vp` (`vite-plus`), `node`, `pnpm`, `rust`/`cargo`, `herdr`. Always prepend `PATH="/opt/homebrew/bin:$PATH"` when invoking `vp` / `node` / `pnpm` in non-login shells.
+- **Official vendor installers own AI harnesses/CLIs:** `codex` (ChatGPT.app), `agy` (`~/.local/bin/agy`), `grok` (`~/.grok/bin/grok`), and `claude` (official installer if reinstalled). Never duplicate them in Homebrew.
+- **Rules & skills stay external in `~/data/ai/` (`harness-sync`):** T3 inherits directly from each native harness (`~/.codex`, `~/.gemini`, `~/.grok`, `~/.claude`). Do not create a separate rule/skill store inside T3.
+
+---
+
+## 4. Day-to-Day Workflows & Caveats
+
+### A. Live UI Hot-Reload (Instant, Zero Restart)
+
+1. Start Vite only (never start a second backend against `~/.t3/userdata`, never set `VITE_HTTP_URL` or `VITE_WS_URL`):
+   ```sh
+   PATH="/opt/homebrew/bin:$PATH" vp run dev:web
+   ```
+2. In **`T3`** (desktop menu bar, not Chrome): **View → Use Custom Frontend…** → paste **`http://127.0.0.1:5733/`** → **Trust and Use**.
+3. When done: stop `vp run dev:web` and click **View → Restore Bundled Frontend**.
+
+### B. Self-Hosting Rebuild (When Editing `t3code` _From Inside_ `T3`)
+
+Never replace `/Applications/T3.app` or touch `~/.t3/userdata/statev2.sqlite` while the app is running. Use the fast two-stage handoff:
+
+1. **While `T3` is open:** Run tests (`vp test run <files>`), commit on `custom`, then pre-build and sign:
+   ```sh
+   ./scripts/local-rebuild.sh --build-only
+   ```
+2. **When ready to swap (<1 second):** Quit `T3` (`⌘Q`), then run from a terminal:
+   ```sh
+   ./scripts/local-rebuild.sh --install-built
+   ```
+3. Click your existing **`T3`** Dock icon. Your Dock pin, Mac permissions, settings, logins, and conversations stay intact.
+
+_(If `T3` is already quit, plain `./scripts/local-rebuild.sh` runs both stages in one step.)_
+
+### C. Key macOS Caveats
+
+- **Signing:** [local-rebuild.sh](scripts/local-rebuild.sh) auto-selects a valid Apple-issued Keychain identity (`Developer ID Application`, then `Apple Development` from Xcode's free Personal Team — override via `T3_LOCAL_SIGN_IDENTITY`) and signs with `identityValidation: false` and `optionsForFile: () => ({ hardenedRuntime: false })`. Using an Apple-issued cert embeds a real `TeamIdentifier` so macOS Keychain binds `"t3code Safe Storage"` to a stable `teamid:` partition across rebuilds instead of a per-build `cdhash:`. Keep Apple's WWDR G3 intermediate (`AppleWWDRCA-2030.cer`, bundled in Xcode) in `login.keychain-db` so `security find-identity -v -p codesigning` validates the chain. Leave `hardenedRuntime: false` so local builds require no provisioning profile or extra entitlements. (Self-signed `T3 Custom Local` remains only as a fallback and prompts Keychain on every rebuild.)
+- **Spotlight cleanliness:** `local-rebuild.sh` moves `release/mac-arm64/T3.app` straight into `/Applications/T3.app` via APFS `mv` and deletes `release/` immediately so Spotlight only ever indexes `/Applications/T3.app`. Pre-upgrade SQLite snapshots (only created on version bumps or `--backup-db`, capped at 2) live in `~/.t3/local-backups/`.
+- **Single-instance DB rule:** Never run two T3 desktop apps or servers against `~/.t3/userdata`.
+- **Tailscale HTTPS remote access:** Mobile (`crsc-orb`) pairs directly over **Tailscale Serve port `8443`** (`tailnet only` → `127.0.0.1:3773`, persists across reboots) with no T3 cloud account required (local builds omit T3 Connect's cloud deployment keys). Never turn on default `Tailscale HTTPS` on port `443` (reserved for the existing local service on `127.0.0.1:8765`). Pair new devices with `t3 pair --tailscale --tailscale-serve-port 8443`; keep **Network access** off when only using Tailscale Serve so port `3773` stays loopback-only. Use **Termius** (SSH over Tailscale, port `22`) as the mobile DevOps/recovery fallback for remote restarts, `--install-built` swaps, rollbacks, or OS checks.
+
+---
+
+## 5. Pulling Official Stable Releases (Rebase & Rollback Runbook)
+
+Only run after Conner reviews the daily patch notes and approves upgrading:
+
+```sh
+# 1. Bookmark current custom branch for instant Git rollback
+git tag -f backup/custom-before-<NEW_TAG> custom
+
+# 2. Fetch and rebase onto the new stable tag (drop patches upstream replaced)
+git fetch upstream --tags
+git rebase <NEW_TAG>
+
+# 3. Refresh deps and run targeted checks
+PATH="/opt/homebrew/bin:$PATH" vp i
+PATH="/opt/homebrew/bin:$PATH" vp test run \
+  apps/desktop/src/updates/DesktopUpdates.test.ts \
+  apps/desktop/src/app/DesktopAppIdentity.test.ts \
+  apps/desktop/src/window/DesktopApplicationMenu.test.ts \
+  apps/web/src/keybindings.test.ts \
+  apps/web/src/reactCompilerCoverage.test.ts \
+  apps/server/src/provider/antigravityAuthSupport.test.ts \
+  apps/server/src/relay/PushoverAwarenessNotifier.test.ts
+
+# 4. Pre-build & sign while app is still open
+./scripts/local-rebuild.sh --build-only
+```
+
+Then quit `T3` (`⌘Q`), run `./scripts/local-rebuild.sh --install-built`, and reopen from the Dock.
+
+### Emergency Rollback (if a new release breaks)
+
+1. Quit `T3` (`⌘Q`).
+2. Reset Git and restore the pre-upgrade SQLite database from `~/.t3/local-backups/` (if migrations ran):
+   ```sh
+   git reset --hard backup/custom-before-<NEW_TAG>
+   cp ~/.t3/local-backups/statev2-<OLD>-to-<NEW>-<STAMP>.sqlite ~/.t3/userdata/statev2.sqlite
+   ```
+3. Rebuild and install the previous commit: `./scripts/local-rebuild.sh`.
+
+---
+
+## 6. Daily Upstream Monitor Rules (Strictly Read-Only)
+
+Active T3 schedule configuration:
+
+- **Schedule ID:** `scheduled-task:6622292b-e6fe-48bc-b44c-cc0e2e3beb2e` (`T3 Daily Upstream Monitor`)
+- **Destination & workspace:** Continuing thread `Daily Upstream Monitor` (`mcp:b0d4c93e-d9bd-412f-bb60-74f6d18a8b23`) using **`Use the project checkout`** (do not spawn daily worktrees for read-only checks).
+- **Cadence & model:** Daily at **09:00 AM America/Denver** on **Grok 4.7 High** (`cursor` / `grok-4.7`, `reasoning_effort: high`). _(Note: T3's `schedule_task` MCP tool inherits the creating thread's model/options at creation time, so configure the thread model first if ever recreating a schedule.)_
+
+When running as a daily scheduled monitor inside `T3`:
+
+- **Read-only only:** Run `git fetch upstream --tags` and inspect commits/tags. Never rebase, edit files, rebuild, or restart the app automatically.
+- **Compare against current base tag** (`git describe --tags --abbrev=0 custom` / merge-base with latest stable tag).
+- **Report in plain, clear English:**
+  1. **New stable releases (`v0.1.x`):** Plain-English patch notes grouped by what matters to Conner (Antigravity, Codex, Grok, Claude, Desktop/macOS, Worktrees, SQLite/DB migrations, Remote/Mobile).
+  2. **Patch impact:** Note whether any of our custom files changed upstream (conflict risk) or if upstream replaced one of our patches so we can drop it.
+  3. **Notable unstable (`upstream/main`) highlights:** Only flag high-impact fixes worth considering for a cherry-pick (ignore routine churn).
+- **Stay quiet when nothing notable changed** (a brief one-line "No new stable release; no urgent upstream fixes" is enough).
