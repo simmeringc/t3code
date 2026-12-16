@@ -7,24 +7,31 @@ import {
   type DiscoveredLocalServer,
   type EnvironmentId,
   type ThreadId,
+  type LocalTcpPortsSnapshot,
 } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { isLoopbackHost } from "@t3tools/shared/preview";
-import { useMessages, T, useGT, Var } from "gt-react";
-
-import { CableIcon, GlobeIcon, SquareIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { type MouseEvent, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { useMessages, T, useGT } from "gt-react";
+import { type MouseEvent, use, useState } from "react";
 
 import {
   resolveExternalServerUrl,
   tunnelsEnvironmentLoopback,
 } from "../../browser/browserTargetResolver";
+import { useDocumentVisible } from "../../hooks/useDocumentVisible";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { readLocalApi } from "../../localApi";
-import { cn, isMacPlatform } from "../../lib/utils";
-import { useThreadDiscoveredPorts } from "../../portDiscoveryState";
+import { useDiscoveredPortsState } from "../../portDiscoveryState";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { readThreadShell, useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import {
   canForwardPorts,
@@ -38,25 +45,31 @@ import {
 import { previewEnvironment } from "../../state/preview";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { openDiscoveredPort } from "../preview/openDiscoveredPort";
-import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { TooltipProvider } from "../ui/tooltip";
+import { HiddenThreadContext } from "./backgroundThread";
+import { LivePortRow, LivePortsExternalSection } from "./LivePortsExternalSection";
+import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
+import {
+  formatFreedPortsMessage,
+  partitionLocalPorts,
+  toggleFavoritePort,
+  type LocalPortRow,
+  type StopTarget,
+} from "./ThreadServersPanel.logic";
 
 const SERVER_PAGE_COUNT = 4;
-
-const serverKey = (server: DiscoveredLocalServer) => `${server.pid}:${server.port}`;
+const FavoritePorts = Schema.Array(Schema.Int);
+const IDLE_LOCAL_TCP_PORTS_ATOM = Atom.make(AsyncResult.initial<LocalTcpPortsSnapshot, never>());
 
 interface ThreadServersPanelProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }
 
-/** Local servers the thread's terminals and agent started. Hidden while none run. */
 export function ThreadServersPanel(props: ThreadServersPanelProps) {
   return (
     // Adjacent rows share the hover delay, so the next row's tooltip opens at once.
@@ -69,32 +82,88 @@ export function ThreadServersPanel(props: ThreadServersPanelProps) {
 function ThreadServersList(props: ThreadServersPanelProps) {
   const m = useMessages();
   const gt = useGT();
-  const servers = useThreadDiscoveredPorts(props);
-  const canOpen = useEnvironmentScope(props.environmentId, AuthPreviewOperateScope);
-  const canStop = useAtomValue(
-    previewEnvironment.stopLocalServer.permissionAtom(props.environmentId),
+  const { environmentId, threadId } = props;
+  const navigate = useNavigate();
+  const view = useOwnerWindow();
+  const { servers } = useDiscoveredPortsState(environmentId);
+  const threads = useQuietThreadShells();
+  const projects = useProjects();
+  const [favoritePorts, setFavoritePorts] = useLocalStorage(
+    "t3code:live-ports:favorites:v1",
+    [],
+    FavoritePorts,
   );
-  const environment = useEnvironment(props.environmentId);
+  const [otherOpen, setOtherOpen] = useLocalStorage(
+    "t3code:live-ports:other-open:v1",
+    false,
+    Schema.Boolean,
+  );
+  const [tcpEnabled, setTcpEnabled] = useLocalStorage(
+    "t3code:live-ports:tcp-enabled:v1",
+    false,
+    Schema.Boolean,
+  );
+  const documentVisible = useDocumentVisible();
+  const hiddenThread = use(HiddenThreadContext);
+  const environment = useEnvironment(environmentId);
+  const connected = environment?.connection.phase === "connected";
+  const tcpPollingActive = tcpEnabled && otherOpen && documentVisible && !hiddenThread && connected;
+  const tcpResult = useAtomValue(
+    tcpPollingActive
+      ? previewEnvironment.localTcpPorts({ environmentId, input: {} })
+      : IDLE_LOCAL_TCP_PORTS_ATOM,
+  );
+  const tcpListeners =
+    tcpEnabled && connected && tcpResult._tag === "Success" && tcpResult.value.supported
+      ? tcpResult.value.listeners
+      : [];
+  const groups = partitionLocalPorts({
+    currentThreadId: threadId,
+    discoveredServers: servers,
+    tcpListeners,
+    favoritePorts,
+    threadsById: new Map(
+      threads.filter((t) => t.environmentId === environmentId).map((t) => [t.id, t]),
+    ),
+    projectsById: new Map(
+      projects.filter((p) => p.environmentId === environmentId).map((p) => [p.id, p]),
+    ),
+  });
+  const tcpStatus = !tcpPollingActive
+    ? null
+    : tcpResult._tag === "Initial"
+      ? gt`Scanning ports…`
+      : tcpResult._tag === "Failure"
+        ? gt`Could not scan TCP ports.`
+        : !tcpResult.value.supported
+          ? gt`TCP discovery unavailable on this host.`
+          : null;
+  const canOpen = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  const canStop = useAtomValue(previewEnvironment.stopLocalServer.permissionAtom(environmentId));
+  const canStopTcp = useAtomValue(
+    previewEnvironment.stopLocalTcpProcess.permissionAtom(environmentId),
+  );
   const supportsStop = environment?.serverConfig?.environment.capabilities.localServerStop === true;
   const forwards = usePortForwards();
   const forwardable =
-    useEnvironmentScope(props.environmentId, AuthTerminalOperateScope) &&
-    environment?.connection.phase === "connected" &&
+    useEnvironmentScope(environmentId, AuthTerminalOperateScope) &&
+    connected &&
     canForwardPorts(environment);
-  const locality = useForwardLocality(forwardable ? props.environmentId : null);
+  const locality = useForwardLocality(forwardable ? environmentId : null);
   const canForward = locality === "remote";
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const stopServer = useAtomCommand(previewEnvironment.stopLocalServer, {
-    label: "thread server stop",
+  const stopDiscoveredServer = useAtomCommand(previewEnvironment.stopLocalServer, {
+    reportFailure: false,
   });
-  const [stoppingKey, setStoppingKey] = useState<string | null>(null);
+  const stopTcpProcess = useAtomCommand(previewEnvironment.stopLocalTcpProcess, {
+    reportFailure: false,
+  });
+  const [stopping, setStopping] = useState(false);
   const [forwardingPort, setForwardingPort] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(SERVER_PAGE_COUNT);
 
-  if (servers.length === 0) return null;
-  const externalClickLabel = isMacPlatform(navigator.platform) ? "⌘-click" : "Ctrl-click";
-  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
-  const hiddenCount = Math.max(0, servers.length - visibleCount);
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  const hiddenCount = Math.max(0, groups.thisThread.length - visibleCount);
 
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(
@@ -115,14 +184,14 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       // Starting a forward runs the probe; only a confirmed local environment opens directly.
       const forwarding = forwardable && locality !== "local";
       const url = forwarding
-        ? await forwardPort(props.environmentId, server.port, m).then(
+        ? await forwardPort(environmentId, server.port, m).then(
             (forward) => forwardedUrl(forward, server.url),
             (error: unknown) => {
               reportFailure(gt`Could not forward port ${{ port: server.port }}`, error);
               return null;
             },
           )
-        : resolveExternalServerUrl(props.environmentId, server.url);
+        : resolveExternalServerUrl(environmentId, server.url);
       if (url === null) return;
       // Without a forward, a remote environment's localhost would open this machine's instead.
       if (
@@ -150,17 +219,46 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     }
   };
 
-  const stop = async (server: DiscoveredLocalServer) => {
-    if (server.pid === null || stoppingKey !== null) return;
-    setStoppingKey(serverKey(server));
-    const result = await stopServer({
-      environmentId: props.environmentId,
-      input: { pid: server.pid, port: server.port },
-    });
-    setStoppingKey(null);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt`Could not stop server`, squashAtomCommandFailure(result));
+  const success = (title: string) =>
+    toastManager.add(stackedThreadToast({ type: "success", title, timeout: 2000 }));
+
+  const copy = (address: string) => {
+    const clipboard = view.navigator.clipboard;
+    if (!clipboard) {
+      toastManager.add(stackedThreadToast({ type: "error", title: gt`Clipboard unavailable` }));
+      return;
     }
+    void clipboard.writeText(address).then(
+      () => success(gt`Copied ${{ address }}`),
+      (error: unknown) => reportFailure(gt`Could not copy address`, error),
+    );
+  };
+
+  const stop = async (target: StopTarget, force: boolean) => {
+    const { pid, port } = target;
+    setStopping(true);
+    if (target.kind === "discovered") {
+      const result = await stopDiscoveredServer({ environmentId, input: { pid, port } });
+      setStopping(false);
+      if (result._tag === "Success") success(formatFreedPortsMessage([port], m));
+      else if (!isAtomCommandInterrupted(result))
+        reportFailure(gt`Could not stop server`, squashAtomCommandFailure(result));
+      return false;
+    }
+    const result = await stopTcpProcess({
+      environmentId,
+      input: { pid, port, startedAt: target.startedAt, processName: target.rawProcessName, force },
+    });
+    setStopping(false);
+    if (isAtomCommandInterrupted(result)) return false;
+    if (result._tag === "Success" && result.value.status === "still-alive" && !force) return true;
+    appAtomRegistry.refresh(previewEnvironment.localTcpPorts({ environmentId, input: {} }));
+    if (result._tag === "Failure")
+      reportFailure(gt`Could not stop process`, squashAtomCommandFailure(result));
+    else if (result.value.status === "still-alive") {
+      toastManager.add(stackedThreadToast({ type: "error", title: gt`Could not stop process` }));
+    } else success(formatFreedPortsMessage(result.value.freedPorts, m));
+    return false;
   };
 
   const toggleForward = async (server: DiscoveredLocalServer, forwarded: boolean) => {
@@ -168,12 +266,71 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     setForwardingPort(server.port);
     await (
       forwarded
-        ? stopPortForward(props.environmentId, server.port)
-        : forwardPort(props.environmentId, server.port, m)
+        ? stopPortForward(environmentId, server.port)
+        : forwardPort(environmentId, server.port, m)
     ).catch((error: unknown) =>
       reportFailure(gt`Could not forward port ${{ port: server.port }}`, error),
     );
     setForwardingPort(null);
+  };
+
+  const renderRow = (row: LocalPortRow, index = 0) => {
+    const current = row.threadId === threadId;
+    const server = row.discoveredServer;
+    const forward = findPortForward(forwards, environmentId, row.port);
+    // While opted in, a missing TCP sample must not downgrade a protected row to PID-only Stop.
+    const permitted = row.stopTarget?.kind === "tcp" ? canStopTcp : canStop && !tcpEnabled;
+    const stopTarget = connected && supportsStop && permitted ? row.stopTarget : null;
+    const destination = row.threadId;
+    return (
+      <LivePortRow
+        key={`${row.key}:${Boolean(stopTarget)}`}
+        row={row}
+        current={current}
+        overflow={current && index >= SERVER_PAGE_COUNT}
+        canOpen={canOpen}
+        onOpen={(event) => {
+          if (!row.url) return;
+          void open(
+            server ?? {
+              host: row.host,
+              port: row.port,
+              pid: row.pid,
+              url: row.url,
+              processName: row.processName,
+              terminal: null,
+            },
+            event,
+          );
+        }}
+        onCopy={() => copy(row.url ?? `localhost:${row.port}`)}
+        onStar={() => setFavoritePorts((ports) => toggleFavoritePort(ports, row.port))}
+        onJump={
+          destination && !current
+            ? () => {
+                const ref = scopeThreadRef(environmentId, destination);
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(
+                    resolveThreadOpenRoute(ref, readThreadShell(ref), false),
+                  ),
+                  replace: true,
+                });
+              }
+            : null
+        }
+        forwardedPort={forward?.localPort}
+        forwarding={forwardingPort}
+        onForward={
+          current && server && canForward
+            ? () => void toggleForward(server, forward !== undefined)
+            : null
+        }
+        stopTarget={stopTarget}
+        stopping={stopping}
+        onStop={stop}
+      />
+    );
   };
 
   return (
@@ -181,175 +338,36 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       headingId="thread-details-servers-heading"
       title={gt({ context: "thread details section: running dev servers" })`Servers`}
     >
-      <ul className="m-0 list-none p-0">
-        {servers.slice(0, visibleCount).map((server, index) => {
-          const key = serverKey(server);
-          const stoppable = canStop && supportsStop && server.pid !== null;
-          const forward = findPortForward(forwards, props.environmentId, server.port);
-          const actionCount = Number(stoppable) + Number(canForward);
-          return (
-            <li
-              key={key}
-              data-thread-details-server-overflow={index >= SERVER_PAGE_COUNT || undefined}
-              className="group relative flex items-center rounded-lg"
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  delay={200}
-                  render={
-                    <ThreadDetailsControl
-                      size="sm"
-                      variant="ghost"
-                      part="row"
-                      multiline
-                      disabled={!canOpen}
-                      onClick={(event) => void open(server, event)}
-                      onAuxClick={(event) => void open(server, event)}
-                    />
-                  }
-                >
-                  <GlobeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                  {/* The end padding keeps text clear of the stop button. */}
-                  <span
-                    className={cn(
-                      "flex min-w-0 flex-1 flex-col gap-0.5",
-                      actionCount === 1 && "pe-6",
-                      actionCount === 2 && "pe-12",
-                    )}
-                  >
-                    <span className="truncate text-sm font-medium leading-4 text-foreground/85">
-                      localhost:{server.port}
-                    </span>
-                    <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
-                      {[
-                        // First, so the narrow panel truncates the less useful parts.
-                        forward
-                          ? gt({
-                              context: "a remote dev server reachable on this machine's port",
-                            })`Forwarded to :${{ port: forward.localPort }}`
-                          : null,
-                        server.terminal === null
-                          ? gt({ context: "who started a dev server" })`Agent`
-                          : gt({ context: "who started a dev server" })`Terminal`,
-                        server.processName,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </span>
-                </TooltipTrigger>
-                <TooltipPopup side="left">
-                  <T>
-                    Open in the browser panel. <Var>{externalClickLabel}</Var> for your browser.
-                  </T>
-                </TooltipPopup>
-              </Tooltip>
-              {actionCount > 0 ? (
-                <div
-                  className={cn(
-                    "absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5",
-                    // A forward stays visible: it holds a port on this machine.
-                    !forward &&
-                      "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-                  )}
-                >
-                  {canForward ? (
-                    <SharedTooltipTrigger
-                      render={
-                        <ThreadDetailsControl
-                          size="icon-xs"
-                          variant="ghost"
-                          part="icon"
-                          aria-pressed={forward !== undefined}
-                          aria-label={
-                            forward
-                              ? gt`Stop forwarding localhost:${{ port: server.port }}`
-                              : gt`Forward localhost:${{ port: server.port }} to this machine`
-                          }
-                          disabled={forwardingPort !== null}
-                          onClick={() => void toggleForward(server, forward !== undefined)}
-                        />
-                      }
-                      label={
-                        forward ? (
-                          <T>
-                            Forwarded to localhost:<Var>{forward.localPort}</Var> on this machine.
-                            Click to stop.
-                          </T>
-                        ) : (
-                          <T>Forward to this machine, for any app here</T>
-                        )
-                      }
-                      side="left"
-                    >
-                      {forwardingPort === server.port ? (
-                        <Spinner aria-hidden size="xs" />
-                      ) : (
-                        <CableIcon
-                          aria-hidden
-                          className={cn("size-3.5", forward && "text-primary")}
-                        />
-                      )}
-                    </SharedTooltipTrigger>
-                  ) : null}
-                  {stoppable ? (
-                    <SharedTooltipTrigger
-                      render={
-                        <ThreadDetailsControl
-                          size="icon-xs"
-                          variant="ghost"
-                          part="icon"
-                          tone="destructive"
-                          aria-label={gt`Stop localhost:${{ port: server.port }}`}
-                          disabled={stoppingKey !== null}
-                          onClick={() => void stop(server)}
-                        />
-                      }
-                      label={
-                        <>
-                          <T>Stop server</T>
-                        </>
-                      }
-                      side="left"
-                    >
-                      {stoppingKey === key ? (
-                        <Spinner aria-hidden size="xs" />
-                      ) : (
-                        <SquareIcon aria-hidden className="size-3 fill-current" />
-                      )}
-                    </SharedTooltipTrigger>
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      {servers.length > SERVER_PAGE_COUNT ? (
-        <ThreadDetailsControl
-          variant="ghost"
-          size="sm"
-          onClick={() =>
-            setVisibleCount(hiddenCount > 0 ? visibleCount + SERVER_PAGE_COUNT : SERVER_PAGE_COUNT)
-          }
-          part="row"
-          tone="muted"
-          className="w-full active:scale-100"
-        >
-          {hiddenCount > 0 ? (
-            <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-          ) : (
-            <ChevronUpIcon aria-hidden className="size-4 shrink-0" />
+      {groups.thisThread.length > 0 && (
+        <>
+          <h4 className="px-2.5 text-2xs font-medium text-muted-foreground">
+            <T>This thread</T>
+          </h4>
+          <ul className="m-0 list-none p-0">
+            {groups.thisThread.slice(0, visibleCount).map(renderRow)}
+          </ul>
+          {groups.thisThread.length > SERVER_PAGE_COUNT && (
+            <ThreadDetailsMoreButton
+              expanded={hiddenCount === 0}
+              remaining={Math.min(hiddenCount, SERVER_PAGE_COUNT)}
+              onToggle={() =>
+                setVisibleCount(
+                  hiddenCount > 0 ? visibleCount + SERVER_PAGE_COUNT : SERVER_PAGE_COUNT,
+                )
+              }
+            />
           )}
-          {hiddenCount > 0 ? (
-            <T>
-              Show <Var>{Math.min(hiddenCount, SERVER_PAGE_COUNT)}</Var> more
-            </T>
-          ) : (
-            <T>Show less</T>
-          )}
-        </ThreadDetailsControl>
-      ) : null}
+        </>
+      )}
+      <LivePortsExternalSection
+        groups={groups}
+        renderRow={renderRow}
+        open={otherOpen}
+        onOpenChange={setOtherOpen}
+        tcpEnabled={tcpEnabled}
+        onToggleTcp={() => setTcpEnabled(!tcpEnabled)}
+        status={tcpStatus}
+      />
     </ThreadDetailsSection>
   );
 }
