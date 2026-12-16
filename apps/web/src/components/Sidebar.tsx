@@ -831,7 +831,11 @@ function useSidebarThreads(input: {
       settledThreads,
       loadedThreads: threads,
     }),
-    threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
+    threadByKey: new Map(
+      [...orderedThreads, ...(projectFolders === null ? EMPTY_THREADS : activeThreads)].map(
+        (thread) => [threadShellKey(thread), thread] as const,
+      ),
+    ),
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
     sectionByThreadKey,

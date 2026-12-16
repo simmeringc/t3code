@@ -125,22 +125,26 @@ function collapseKey(section: SidebarSection, groupId: string) {
   return startsCollapsed(section) ? `${section}:${groupId}` : groupId;
 }
 
-// One outline for each group in each section. `toggled` holds collapse keys.
-function sidebarOutlines(
-  sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>,
-  toggled: ReadonlySet<string>,
-  activeKey: string | null,
-  settledThreads: readonly Thread[],
-  loadedThreads: readonly Thread[],
-) {
-  const result = new Map<string, SidebarOutline>();
-  const settledGroups = threadGroups(settledThreads);
+function collectGroupIcons(loadedThreads: readonly Thread[]) {
   // A group's icon lives on its members; the first that has one shows in every section.
   const groupIcons = new Map<string, NonNullable<ThreadGroup["icon"]>>();
   for (const thread of loadedThreads) {
     if (thread.group?.icon && !groupIcons.has(thread.group.id))
       groupIcons.set(thread.group.id, thread.group.icon);
   }
+  return groupIcons;
+}
+
+// One outline for each group in each section. `toggled` holds collapse keys.
+function sidebarOutlines(
+  sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>,
+  toggled: ReadonlySet<string>,
+  activeKey: string | null,
+  settledThreads: readonly Thread[],
+  groupIcons: ReadonlyMap<string, NonNullable<ThreadGroup["icon"]>>,
+) {
+  const result = new Map<string, SidebarOutline>();
+  const settledGroups = threadGroups(settledThreads);
   for (const [section, threads] of sections) {
     for (const [groupId, members] of threadGroups(threads)) {
       const keys = members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
@@ -203,14 +207,17 @@ export function buildSidebarOutlines(input: {
   readonly loadedThreads: readonly Thread[];
 }) {
   const { routeKey, threadKeys } = input;
+  const groupIcons = collectGroupIcons(input.loadedThreads);
   const outlines = sidebarOutlines(
     input.sections,
     input.collapsedGroups,
     routeKey,
     input.settledThreads,
-    input.loadedThreads,
+    groupIcons,
   );
-  for (const outline of input.folderOutlines) {
+  for (const rawOutline of input.folderOutlines) {
+    const icon = rawOutline.group.icon ? undefined : groupIcons.get(rawOutline.group.id);
+    const outline = icon ? { ...rawOutline, group: { ...rawOutline.group, icon } } : rawOutline;
     for (const member of outline.members) {
       outlines.set(scopedThreadKey(scopeThreadRef(member.environmentId, member.id)), outline);
     }
