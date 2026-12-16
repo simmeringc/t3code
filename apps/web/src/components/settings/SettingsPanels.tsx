@@ -528,6 +528,18 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools
       ? [gt`Show model pools in thread details`]
       : []),
+    ...(settings.usageActiveHoursStart !== DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart ||
+    settings.usageActiveHoursEnd !== DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd
+      ? [gt`Active pace hours`]
+      : []),
+    ...(settings.usageHeatmapRange !== DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange
+      ? [gt`Activity heatmap range`]
+      : []),
+    ...(settings.livePortsTcpDiscoveryEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled
+      ? [gt`API & DB TCP port discovery`]
+      : []),
+    ...(settings.livePortsFavoritePorts.length > 0 ? [gt`Pinned local ports`] : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
@@ -731,6 +743,11 @@ export function useSettingsRestore(onRestored?: () => void) {
       threadDetailsUsageShowAllProviders:
         DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
       threadDetailsUsageShowSubPools: DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
+      usageActiveHoursStart: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart,
+      usageActiveHoursEnd: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd,
+      usageHeatmapRange: DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange,
+      livePortsTcpDiscoveryEnabled: DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
+      livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
@@ -1163,105 +1180,6 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="display" title={gt`Display`}>
-        <SettingsRow
-          {...setting("usage-limits-show-used")}
-          description={
-            <T>
-              Fill usage limit bars from 0% to 100% used instead of draining the remaining
-              allowance.
-            </T>
-          }
-          resetAction={
-            settings.usageLimitsShowUsed !== DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset usage limit bar direction to default`}
-                onClick={() =>
-                  updateSettings({
-                    usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
-                    threadDetailsUsageShowAllProviders:
-                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
-                    threadDetailsUsageShowSubPools:
-                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.usageLimitsShowUsed}
-              onCheckedChange={(checked) =>
-                updateSettings({ usageLimitsShowUsed: Boolean(checked) })
-              }
-              aria-label={gt`Show usage consumed`}
-            />
-          }
-        />
-        <SettingsRow
-          {...setting("thread-details-usage-all-providers")}
-          description={
-            <T>
-              Show usage limits for every enabled provider in the thread details panel instead of
-              only the current thread's provider.
-            </T>
-          }
-          resetAction={
-            settings.threadDetailsUsageShowAllProviders !==
-            DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset all-provider thread details limits to default`}
-                onClick={() =>
-                  updateSettings({
-                    threadDetailsUsageShowAllProviders:
-                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.threadDetailsUsageShowAllProviders}
-              onCheckedChange={(checked) =>
-                updateSettings({ threadDetailsUsageShowAllProviders: Boolean(checked) })
-              }
-              aria-label={gt`Show all providers in thread details`}
-            />
-          }
-        />
-        <SettingsRow
-          {...setting("thread-details-usage-sub-pools")}
-          description={
-            <T>
-              Split provider model pools (such as Antigravity Gemini and Claude &amp; GPT) into
-              separate rows in the thread details panel. Full breakdowns always appear in Usage.
-            </T>
-          }
-          resetAction={
-            settings.threadDetailsUsageShowSubPools !==
-            DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset thread details model pools to default`}
-                onClick={() =>
-                  updateSettings({
-                    threadDetailsUsageShowSubPools:
-                      DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.threadDetailsUsageShowSubPools}
-              disabled={!settings.threadDetailsUsageShowAllProviders}
-              onCheckedChange={(checked) =>
-                updateSettings({ threadDetailsUsageShowSubPools: Boolean(checked) })
-              }
-              aria-label={gt`Show model pools in thread details`}
-            />
-          }
-        />
         <SettingsRow
           {...setting("language")}
           description={<T>System default follows your browser or OS language.</T>}

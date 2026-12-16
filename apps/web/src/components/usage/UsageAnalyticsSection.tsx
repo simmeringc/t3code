@@ -27,6 +27,7 @@ import {
   type Model,
   type TokenComposition,
 } from "./UsageAnalyticsSection.logic";
+import { TOKEN_TYPE_COLORS } from "./usageBreakdown";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 
 type BreakdownProps = {
@@ -102,15 +103,27 @@ export function UsageProjectBreakdownTable({ analytics, metric, onProject }: Bre
           {rankUsage(analytics.projects, metric).map((row) => {
             const label = row.unattributed ? gt`Unattributed` : row.label;
             const selected = row.projectKey === analytics.activeProjectKey;
+            const sortedProviders = row.providers
+              .filter((p) => metricValue(p, metric) > 0)
+              .toSorted((left, right) =>
+                PROVIDER_PRESENTATION[left.provider].label.localeCompare(
+                  PROVIDER_PRESENTATION[right.provider].label,
+                  undefined,
+                  { sensitivity: "base" },
+                ),
+              );
             const split = row.antigravitySplit;
-            const gemini = format(cost ? split.geminiCostUsd : split.geminiTokens);
-            const claude = format(cost ? split.claudeGptCostUsd : split.claudeGptTokens);
-            const providers = row.providers
+            const claudeGptValue = cost ? split.claudeGptCostUsd : split.claudeGptTokens;
+            const providers = sortedProviders
               .map(
                 (p) =>
                   `${PROVIDER_PRESENTATION[p.provider].label} ${format(metricValue(p, metric))}`,
               )
               .join(", ");
+            const tooltip =
+              claudeGptValue > 0
+                ? `${label} · ${providers} (${gt`incl. ${{ amount: format(claudeGptValue) }} AGY 3rd-party`})`
+                : `${label} · ${providers}`;
             return (
               <tr
                 key={row.projectKey}
@@ -121,7 +134,7 @@ export function UsageProjectBreakdownTable({ analytics, metric, onProject }: Bre
               >
                 <td className="text-start">
                   <SharedTooltipTrigger
-                    label={`${label} · ${providers}`}
+                    label={tooltip}
                     render={
                       <button
                         type="button"
@@ -141,7 +154,7 @@ export function UsageProjectBreakdownTable({ analytics, metric, onProject }: Bre
                     role="img"
                     aria-label={providers}
                   >
-                    {row.providers.map((p) => (
+                    {sortedProviders.map((p) => (
                       <span
                         key={p.provider}
                         style={{
@@ -151,8 +164,22 @@ export function UsageProjectBreakdownTable({ analytics, metric, onProject }: Bre
                       />
                     ))}
                   </div>
-                  {row.providers.some((p) => p.provider === "antigravity") && (
-                    <div className="mt-1 text-2xs text-muted-foreground">{gt`AGY: Gemini ${{ gemini }} / Claude/GPT ${{ claude }}`}</div>
+                  {sortedProviders.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-2xs text-muted-foreground">
+                      {sortedProviders.map((p) => (
+                        <span key={p.provider} className="inline-flex items-center gap-1">
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: PROVIDER_PRESENTATION[p.provider].color }}
+                          />
+                          <span>
+                            {PROVIDER_PRESENTATION[p.provider].label}{" "}
+                            {format(metricValue(p, metric))}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </td>
                 <td>{formatCount(row.sessions, locale)}</td>
@@ -196,7 +223,8 @@ export function UsageProviderBreakdownCard({
   };
   const showPools =
     providers.some((row) => row.provider === "antigravity") &&
-    (poolTotal > 0 || gemini.totalTokens + claudeGpt.totalTokens > 0);
+    poolTotal > 0 &&
+    (metricValue(claudeGpt, metric) > 0 || claudeGpt.totalTokens > 0);
   return (
     <section className="flex flex-col gap-2 rounded-lg border p-3 text-xs tabular-nums">
       <h3 className="text-sm font-medium">
@@ -238,7 +266,7 @@ export function UsageProviderBreakdownCard({
       </div>
       {showPools && (
         <p className="text-muted-foreground">
-          {gt`Antigravity pools: Gemini ${{ gemini: formatPool(gemini) }} · Claude & GPT ${{ claude: formatPool(claudeGpt) }}`}
+          {gt`Inside Antigravity: Gemini ${{ gemini: formatPool(gemini) }} · 3rd-party (Claude & GPT) ${{ claude: formatPool(claudeGpt) }}`}
         </p>
       )}
     </section>
@@ -260,18 +288,36 @@ export function UsageTokenComposition({
     {
       label: scope === "model" ? gt({ context: "input tokens" })`Input` : gt`Uncached input`,
       count: uncachedInputTokens,
+      color: TOKEN_TYPE_COLORS.input,
     },
-    { label: gt`Cache read`, count: cachedInputTokens },
+    { label: gt`Cache read`, count: cachedInputTokens, color: TOKEN_TYPE_COLORS.cacheRead },
     ...(scope === "window" || cacheCreationTokens > 0
-      ? [{ label: gt`Cache write`, count: cacheCreationTokens }]
+      ? [
+          {
+            label: gt`Cache write`,
+            count: cacheCreationTokens,
+            color: TOKEN_TYPE_COLORS.cacheWrite,
+          },
+        ]
       : []),
-    { label: gt({ context: "output tokens" })`Output`, count: outputTokens },
+    {
+      label: gt({ context: "output tokens" })`Output`,
+      count: outputTokens,
+      color: TOKEN_TYPE_COLORS.output,
+    },
   ];
   return (
     <dl className="grid grid-cols-[auto_auto_auto] gap-x-3 gap-y-1 text-xs tabular-nums">
-      {rows.map(({ label, count }) => (
-        <div key={label} className="col-span-3 grid grid-cols-subgrid">
-          <dt>{label}</dt>
+      {rows.map(({ label, count, color }) => (
+        <div key={label} className="col-span-3 grid grid-cols-subgrid items-center">
+          <dt className="flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="size-1.5 shrink-0 rounded-xs"
+              style={{ backgroundColor: color }}
+            />
+            <span>{label}</span>
+          </dt>
           <dd className="text-end">{formatCount(count, locale)}</dd>
           <dd className="text-end">{formatPercent(ratio(count, total), 1, locale)}</dd>
         </div>

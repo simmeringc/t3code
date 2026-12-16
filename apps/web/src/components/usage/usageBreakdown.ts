@@ -47,28 +47,29 @@ export function costPerMillionTokens(model: ModelTotals): number | null {
 const ink = (percent: number) =>
   `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
 
-const TYPE_COLORS = {
-  input: ink(60),
-  cacheRead: ink(30),
-  cacheWrite: ink(72),
-  output: ink(100),
+export const TOKEN_TYPE_COLORS = {
+  input: "color-mix(in oklab, var(--info) 75%, var(--muted-foreground))",
+  cacheRead: "color-mix(in oklab, var(--success) 75%, var(--muted-foreground))",
+  cacheWrite: "color-mix(in oklab, var(--working) 65%, var(--muted-foreground))",
+  thinking: "color-mix(in oklab, var(--warning) 65%, var(--muted-foreground))",
+  output: "color-mix(in oklab, var(--working) 85%, var(--foreground))",
   other: ink(44),
-};
+} as const;
 
 export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {
   return [
     {
       label: msg({ context: "input tokens" })`Input`,
       value: cost.input,
-      color: TYPE_COLORS.input,
+      color: TOKEN_TYPE_COLORS.input,
     },
-    { label: msg("Cache read"), value: cost.cacheRead, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: cost.cacheWrite, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Output"), value: cost.output, color: TYPE_COLORS.output },
+    { label: msg("Cache read"), value: cost.cacheRead, color: TOKEN_TYPE_COLORS.cacheRead },
+    { label: msg("Cache write"), value: cost.cacheWrite, color: TOKEN_TYPE_COLORS.cacheWrite },
+    { label: msg("Output"), value: cost.output, color: TOKEN_TYPE_COLORS.output },
     {
       label: msg("Other"),
       value: cost.unsplit >= 0.005 ? cost.unsplit : 0,
-      color: TYPE_COLORS.other,
+      color: TOKEN_TYPE_COLORS.other,
     },
   ];
 }
@@ -79,15 +80,23 @@ export function tokenTypeSegments(tokens: UsageTokenTotals): readonly ShareSegme
     {
       label: msg({ context: "input tokens" })`Input`,
       value: tokens.uncachedInputTokens,
-      color: TYPE_COLORS.input,
+      color: TOKEN_TYPE_COLORS.input,
     },
-    { label: msg("Cache read"), value: tokens.cachedInputTokens, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: tokens.cacheCreationTokens, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Thinking"), value: thinking, color: TYPE_COLORS.other },
+    {
+      label: msg("Cache read"),
+      value: tokens.cachedInputTokens,
+      color: TOKEN_TYPE_COLORS.cacheRead,
+    },
+    {
+      label: msg("Cache write"),
+      value: tokens.cacheCreationTokens,
+      color: TOKEN_TYPE_COLORS.cacheWrite,
+    },
+    { label: msg("Thinking"), value: thinking, color: TOKEN_TYPE_COLORS.thinking },
     {
       label: thinking > 0 ? msg("Other output") : msg("Output"),
       value: otherOutput,
-      color: TYPE_COLORS.output,
+      color: TOKEN_TYPE_COLORS.output,
     },
   ];
 }

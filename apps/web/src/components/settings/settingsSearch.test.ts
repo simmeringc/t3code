@@ -5,6 +5,7 @@ import {
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
+  movedSettingsPath,
   searchSettings,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
@@ -204,5 +205,29 @@ describe("searchSettings", () => {
       expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
       expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
     }
+  });
+
+  it("exposes dedicated Usage settings and Live Ports appearance settings in nav, search, and redirects", () => {
+    const navPaths = settingsNavGroups(false, false).flatMap((group) => group.paths);
+    expect(navPaths).toContain("/settings/usage");
+    expect(movedSettingsPath("/settings/general", "usage-limits-show-used")).toBe(
+      "/settings/usage",
+    );
+    expect(movedSettingsPath("/settings/general", "thread-details-usage-all-providers")).toBe(
+      "/settings/usage",
+    );
+    expect(searchSettings("active pace hours")[0]).toMatchObject({
+      id: "usage-active-hours",
+      to: "/settings/usage",
+    });
+    expect(searchSettings("usage history retention")[0]).toMatchObject({
+      id: "usage-history-retention",
+      to: "/settings/usage",
+      scope: "environment-defaults",
+    });
+    expect(searchSettings("tcp port discovery")[0]).toMatchObject({
+      id: "live-ports-tcp-discovery",
+      to: "/settings/appearance",
+    });
   });
 });

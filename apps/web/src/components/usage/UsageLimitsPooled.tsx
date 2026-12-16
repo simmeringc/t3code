@@ -215,6 +215,8 @@ function SegmentPopover({
   readonly onRedeem: (choice: ResetCreditChoice) => void;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
+  const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const locale = useFormattingLocale();
   const samples = useUsageBurstSamples();
@@ -228,6 +230,7 @@ function SegmentPopover({
     now,
     undefined,
     samplesForLimitWindow(samples, window.id, window.resetsAt),
+    { startHour: activeHoursStart, endHour: activeHoursEnd },
   );
   const activeTarget =
     forecast.elapsedPercent !== null
@@ -483,6 +486,8 @@ function SegmentTriggers({
   readonly showAccountName: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
+  const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
   const samples = useUsageBurstSamples();
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
@@ -494,6 +499,7 @@ function SegmentTriggers({
     now,
     undefined,
     samplesForLimitWindow(samples, window.id, window.resetsAt),
+    { startHour: activeHoursStart, endHour: activeHoursEnd },
   );
   const paceTarget =
     forecast.elapsedPercent !== null
@@ -554,7 +560,7 @@ function SegmentTriggers({
             <UsageForecastFill
               forecast={forecast}
               showUsed={showUsed}
-              calmColor={color}
+              providerColor={color}
               surface="bar"
             />
           </div>
@@ -734,11 +740,14 @@ function PoolWindowCard({
   readonly description?: string | undefined;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
+  const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const locale = useFormattingLocale();
   const samples = useUsageBurstSamples();
   const gt = useGT();
   const m = useMessages();
+  const activeHours = { startHour: activeHoursStart, endHour: activeHoursEnd };
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   const primaryWindow = pool.members[0]?.window;
   const forecast =
@@ -748,6 +757,7 @@ function PoolWindowCard({
           now,
           undefined,
           samplesForLimitWindow(samples, primaryWindow.id, primaryWindow.resetsAt),
+          activeHours,
         )
       : primaryWindow
         ? forecastUsage(
@@ -758,6 +768,9 @@ function PoolWindowCard({
               resetsAt: nextRefill ? new Date(nextRefill.at).toISOString() : primaryWindow.resetsAt,
             },
             now,
+            undefined,
+            [],
+            activeHours,
           )
         : null;
   const pace = forecastPace(forecast, pool.pace);
