@@ -80,7 +80,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "thread.nextDone",
   "thread.copyReference",
   "thread.rename",
-  "thread.markUnread",
+  "thread.toggleRead",
   "thread.archive",
   "preview.focusUrl",
   "preview.zoomIn",

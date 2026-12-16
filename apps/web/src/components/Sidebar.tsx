@@ -9,6 +9,7 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
+import { isSideChatShortcutTarget } from "./chat/useChatShortcuts";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -32,6 +33,7 @@ import {
   effectiveSnoozed,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import {
   asLaunchingThread,
   createInboxReturnTracker,
@@ -219,6 +221,7 @@ import {
   resolveAdjacentThreadId,
   resolveCyclicThreadId,
   resolveDoneThreadKeys,
+  resolveThreadLastVisitedAt,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
@@ -1165,6 +1168,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
   const acknowledgeWoke = useMarkThreadVisited();
+  const markThreadVisitedStable = useStableCallback(acknowledgeWoke);
   // A Settings or Usage modal keeps the thread behind it current.
   const routeTarget = useShownThreadRouteTarget().shownTarget;
   // Read matches, not location, so this agrees with the params routeTarget reads.
@@ -3723,41 +3727,74 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         return true;
       }
-      if (command === "thread.markUnread") {
+      if (command === "thread.toggleRead") {
+        const localLastVisitedAtById = useUiStateStore.getState().threadLastVisitedAtById;
+        const isEligibleForToggleRead = (targetThread: EnvironmentThreadShell) =>
+          (targetThread.lastVisitedAt === undefined ||
+            readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)) &&
+          canMarkLatestRunUnread(targetThread.latestRun) &&
+          threadRuntimeCanArchive(targetThread.runtime) &&
+          targetThread.source.latestRunQuiet !== true;
+        const isThreadUnreadNow = (targetThread: EnvironmentThreadShell, key: string) =>
+          hasUnseenCompletion({
+            ...targetThread,
+            lastVisitedAt: resolveThreadLastVisitedAt(
+              targetThread.lastVisitedAt,
+              localLastVisitedAtById[key],
+            ),
+          });
+        const markVisitedNow = (targetThread: EnvironmentThreadShell) => {
+          const completedAt = targetThread.latestRun?.completedAt ?? targetThread.updatedAt;
+          const visitedAt =
+            Date.parse(targetThread.updatedAt) > Date.parse(completedAt)
+              ? targetThread.updatedAt
+              : completedAt;
+          markThreadVisitedStable(
+            scopeThreadRef(targetThread.environmentId, targetThread.id),
+            visitedAt,
+          );
+        };
         if (selectedKeys.length > 0) {
           if (event !== null && blockConfirmationShortcut(event)) return true;
-          const markedKeys: string[] = [];
+          const eligible: Array<{
+            readonly key: string;
+            readonly thread: EnvironmentThreadShell;
+            readonly unread: boolean;
+          }> = [];
           for (const key of selectedKeys) {
             const targetThread = threadByKey.get(key);
-            if (
-              targetThread &&
-              (targetThread.lastVisitedAt === undefined ||
-                readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)) &&
-              canMarkLatestRunUnread(targetThread.latestRun) &&
-              threadRuntimeCanArchive(targetThread.runtime) &&
-              targetThread.source.latestRunQuiet !== true
-            ) {
-              markThreadUnreadStable(scopeThreadRef(targetThread.environmentId, targetThread.id));
-              markedKeys.push(key);
+            if (targetThread && isEligibleForToggleRead(targetThread)) {
+              eligible.push({
+                key,
+                thread: targetThread,
+                unread: isThreadUnreadNow(targetThread, key),
+              });
             }
           }
-          if (markedKeys.length > 0) {
-            useThreadSelectionStore.getState().removeFromSelection(markedKeys);
+          if (eligible.length > 0) {
+            const markAllRead = eligible.every((entry) => entry.unread);
+            for (const entry of eligible) {
+              if (markAllRead) {
+                markVisitedNow(entry.thread);
+              } else if (!entry.unread) {
+                markThreadUnreadStable(scopeThreadRef(entry.thread.environmentId, entry.thread.id));
+              }
+            }
+            useThreadSelectionStore
+              .getState()
+              .removeFromSelection(eligible.map((entry) => entry.key));
           }
           return true;
         }
         if (focusedKey === null || !hasVisibleRow(focusedKey)) return false;
         if (event !== null && blockConfirmationShortcut(event)) return true;
         const targetThread = threadByKey.get(focusedKey);
-        if (
-          targetThread &&
-          (targetThread.lastVisitedAt === undefined ||
-            readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)) &&
-          canMarkLatestRunUnread(targetThread.latestRun) &&
-          threadRuntimeCanArchive(targetThread.runtime) &&
-          targetThread.source.latestRunQuiet !== true
-        ) {
-          markThreadUnreadStable(scopeThreadRef(targetThread.environmentId, targetThread.id));
+        if (targetThread && isEligibleForToggleRead(targetThread)) {
+          if (isThreadUnreadNow(targetThread, focusedKey)) {
+            markVisitedNow(targetThread);
+          } else {
+            markThreadUnreadStable(scopeThreadRef(targetThread.environmentId, targetThread.id));
+          }
         }
         return true;
       }
@@ -3805,7 +3842,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? threadTraversalDirectionFromCommand(candidate) !== null ||
               doneThreadDirectionFromCommand(candidate) !== null ||
               candidate === "thread.rename" ||
-              candidate === "thread.markUnread" ||
+              candidate === "thread.toggleRead" ||
               candidate === "thread.archive"
             : threadJumpIndexFromCommand(candidate) !== null,
         readContext: () => threadShortcutContext(routeThreadRef),
@@ -3813,7 +3850,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (
         capture &&
         (command === "thread.archive" ||
-          command === "thread.markUnread" ||
+          (command === "thread.toggleRead" && !isSideChatShortcutTarget(event.target)) ||
           command === "thread.rename")
       ) {
         runSidebarThreadAction(command, event);

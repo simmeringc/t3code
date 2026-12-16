@@ -2926,7 +2926,7 @@ export default function ChatView(props: ChatViewProps) {
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
     archiveActiveThreadStable,
-    markActiveThreadUnreadStable,
+    toggleActiveThreadReadStable,
     onOpenRelatedThreadStable,
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
@@ -3391,11 +3391,11 @@ export default function ChatView(props: ChatViewProps) {
       ) {
         if (!runSidebarThreadAction("thread.rename", null)) startHeaderRenameStable();
       } else if (
-        action === "thread.markUnread" &&
+        action === "thread.toggleRead" &&
         !isCommandPaletteOpen() &&
         document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
       ) {
-        if (!runSidebarThreadAction("thread.markUnread", null)) markActiveThreadUnreadStable();
+        if (!runSidebarThreadAction("thread.toggleRead", null)) toggleActiveThreadReadStable();
       } else if (
         action === "thread.archive" &&
         !isCommandPaletteOpen() &&
@@ -3413,7 +3413,7 @@ export default function ChatView(props: ChatViewProps) {
     closeActiveRightPanelSurfaceStable,
     copyActiveThreadReferenceStable,
     startHeaderRenameStable,
-    markActiveThreadUnreadStable,
+    toggleActiveThreadReadStable,
     archiveActiveThreadStable,
   ]);
 

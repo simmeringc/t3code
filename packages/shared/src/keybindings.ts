@@ -173,7 +173,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   { key: "cmd+ctrl+alt+shift+r", command: "thread.rename", when: "isMac" },
-  { key: "cmd+ctrl+alt+shift+u", command: "thread.markUnread", when: "isMac" },
+  { key: "cmd+ctrl+alt+shift+u", command: "thread.toggleRead", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+v", command: "thread.archive", when: "isMac" },
   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
   ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
