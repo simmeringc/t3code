@@ -48,11 +48,11 @@ const ink = (percent: number) =>
   `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
 
 export const TOKEN_TYPE_COLORS = {
-  input: "color-mix(in oklab, var(--info) 75%, var(--muted-foreground))",
-  cacheRead: "color-mix(in oklab, var(--success) 75%, var(--muted-foreground))",
-  cacheWrite: "color-mix(in oklab, var(--working) 65%, var(--muted-foreground))",
-  thinking: "color-mix(in oklab, var(--warning) 65%, var(--muted-foreground))",
-  output: "color-mix(in oklab, var(--working) 85%, var(--foreground))",
+  input: "#5b8def",
+  cacheRead: "#76b947",
+  cacheWrite: "#c06cc9",
+  thinking: "#e3a03b",
+  output: "#e06c9f",
   other: ink(44),
 } as const;
 
