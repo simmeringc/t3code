@@ -1,0 +1,193 @@
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  collectAllProviderLimitPools,
+  forecastLimitPools,
+} from "./ThreadDetailsAllProvidersUsage.logic";
+
+const checkedAt = "2026-05-01T12:00:00Z";
+const now = Date.parse(checkedAt);
+const session = {
+  id: "gemini-5h",
+  kind: "session",
+  label: "5h",
+  usedPercent: 40,
+  resetsAt: "2026-05-01T15:00:00Z",
+} as const;
+const weekly = {
+  id: "gemini-weekly",
+  kind: "weekly",
+  label: "Weekly",
+  usedPercent: 35,
+  resetsAt: "2026-05-07T12:00:00Z",
+} as const;
+const provider: ServerProvider = {
+  instanceId: ProviderInstanceId.make("primary"),
+  driver: ProviderDriverKind.make("antigravity"),
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt,
+  models: [],
+  slashCommands: [],
+  skills: [],
+  usageLimits: {
+    checkedAt,
+    windows: [
+      session,
+      weekly,
+      { id: "3p-5h", kind: "session", label: "5h", usedPercent: 0 },
+      { ...weekly, id: "3p-weekly", usedPercent: 5 },
+    ],
+  },
+};
+const input = {
+  environmentId: EnvironmentId.make("local"),
+  providers: [provider],
+  sources: [],
+  providerInstanceId: provider.instanceId,
+  model: "gpt-5",
+};
+
+describe("all-provider pools", () => {
+  it("keeps both Antigravity families visible even with a dormant third-party session", () => {
+    const pools = collectAllProviderLimitPools(input, now);
+    const gemini = pools.find((pool) => pool.label === "AGY · Gemini")!;
+    const claude = pools.find((pool) => pool.label === "AGY · Claude")!;
+    expect(gemini.active).toBe(false);
+    expect(claude.active).toBe(true);
+    expect(claude.windows.map((window) => window.id).sort()).toEqual(["3p-5h", "3p-weekly"]);
+    const [row] = forecastLimitPools([gemini], now, new Map(), "UTC");
+    expect(row?.tightest.window.id).toBe("gemini-weekly");
+    expect(row?.tightest.runsOutAt).toBeLessThan(Date.parse(weekly.resetsAt));
+    const sessionKey = gemini.windows.find((window) => window.id === session.id)!.sampleKey;
+    const recent = new Map([
+      [
+        sessionKey,
+        [
+          { atMs: now - 20 * 60_000, usedPercent: 20 },
+          { atMs: now, usedPercent: 40 },
+        ],
+      ],
+    ]);
+    const [burning] = forecastLimitPools([gemini], now, recent, "UTC");
+    expect(burning?.tightest.window.id).toBe(session.id);
+    expect(burning?.tightest.runsOutAt).toBe(now + 60 * 60_000);
+    const changed = collectAllProviderLimitPools({ ...input, model: "gemini-pro" }, now);
+    expect(changed.filter((pool) => pool.active).map((pool) => pool.label)).toEqual([
+      "AGY · Gemini",
+    ]);
+  });
+
+  it("isolates eligible instances, environments and successive resets", () => {
+    const codex = {
+      ...provider,
+      driver: ProviderDriverKind.make("codex"),
+      usageLimits: { checkedAt, windows: [session] },
+    };
+    const providers: ServerProvider[] = [
+      codex,
+      { ...codex, instanceId: ProviderInstanceId.make("second") },
+      { ...codex, enabled: false },
+      { ...codex, installed: false },
+      { ...codex, availability: "unavailable" },
+      { ...codex, auth: { status: "unauthenticated" } },
+    ];
+    const pools = collectAllProviderLimitPools({ ...input, providers }, now);
+    expect(pools.map((pool) => pool.active)).toEqual([true, false]);
+    const remote = collectAllProviderLimitPools(
+      { ...input, providers: [codex], environmentId: EnvironmentId.make("remote") },
+      now,
+    );
+    const reset = collectAllProviderLimitPools(
+      {
+        ...input,
+        providers: [
+          {
+            ...codex,
+            usageLimits: { checkedAt, windows: [{ ...session, resetsAt: "2026-05-01T20:00:00Z" }] },
+          },
+        ],
+      },
+      now,
+    );
+    expect(
+      new Set([...pools, ...remote, ...reset].map((pool) => pool.windows[0]?.sampleKey)).size,
+    ).toBe(4);
+    const jittered = collectAllProviderLimitPools(
+      {
+        ...input,
+        providers: [
+          {
+            ...codex,
+            usageLimits: {
+              checkedAt,
+              windows: [{ ...session, resetsAt: "2026-05-01T15:00:01.420Z" }],
+            },
+          },
+        ],
+      },
+      now,
+    );
+    expect(jittered[0]?.windows[0]?.sampleKey).toBe(pools[0]?.windows[0]?.sampleKey);
+    expect(jittered[0]?.windows[0]?.windowKey).toBe(pools[0]?.windows[0]?.windowKey);
+    expect(reset[0]?.windows[0]?.windowKey).toBe(pools[0]?.windows[0]?.windowKey);
+  });
+
+  it("prioritizes red ceilings over amber projections and resolves Antigravity model aliases", () => {
+    const aliasedProvider: ServerProvider = {
+      ...provider,
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          aliases: ["antigravity-default"],
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "5h",
+            usedPercent: 92,
+            resetsAt: "2026-05-01T12:10:00Z",
+          },
+          {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent: 15,
+            resetsAt: "2026-05-08T11:00:00Z",
+          },
+          { id: "3p-weekly", kind: "weekly", label: "Weekly", usedPercent: 5 },
+        ],
+      },
+    };
+    const pools = collectAllProviderLimitPools(
+      { ...input, providers: [aliasedProvider], model: "antigravity-default" },
+      now,
+    );
+    expect(pools.find((pool) => pool.label === "AGY · Claude")?.active).toBe(true);
+    expect(pools.find((pool) => pool.label === "AGY · Gemini")?.active).toBe(false);
+    const [gemini] = forecastLimitPools(
+      pools.filter((pool) => pool.label === "AGY · Gemini"),
+      now,
+      new Map(),
+      "UTC",
+    );
+    expect(gemini?.tightest.window.id).toBe("gemini-5h");
+    expect(gemini?.tightest.forecast.tone).toBe("red");
+  });
+});
