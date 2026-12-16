@@ -227,7 +227,15 @@ const make = Effect.gen(function* () {
   const listAllReposStatus: RepoCiService["Service"]["listAllReposStatus"] = Effect.fn(
     "RepoCiService.listAllReposStatus",
   )(function* (input) {
-    return yield* Cache.get(pending, new RollupKey(input));
+    return yield* Cache.get(
+      pending,
+      new RollupKey({
+        ...(input.excludeProjectId === undefined
+          ? {}
+          : { excludeProjectId: input.excludeProjectId }),
+        forceRefresh: input.forceRefresh === true,
+      }),
+    );
   });
   const rerunFailedJobs: RepoCiService["Service"]["rerunFailedJobs"] = Effect.fn(
     "RepoCiService.rerunFailedJobs",

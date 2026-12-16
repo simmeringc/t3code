@@ -20,9 +20,16 @@ export function createRepoCiEnvironmentAtoms<R, E>(
     label: "environment-data:repo-ci:rerun-failed-jobs",
     tag: WS_METHODS.ciRerunFailedJobs,
     concurrency: {
-      mode: "serial",
+      mode: "singleFlight",
       key: ({ environmentId, input }) =>
-        JSON.stringify([environmentId, input.projectId, input.runId]),
+        JSON.stringify([
+          environmentId,
+          input.projectId,
+          input.worktreePath ?? null,
+          input.runId,
+          input.runAttempt,
+          input.headSha,
+        ]),
     },
   });
   return {

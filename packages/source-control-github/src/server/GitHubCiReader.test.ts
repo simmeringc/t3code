@@ -9,6 +9,7 @@ import { vi } from "vite-plus/test";
 import { make } from "./GitHubCiReader.ts";
 import { GitHubRest, type GitHubRestInput } from "./GitHubRest.ts";
 import {
+  GitHubApiNotFoundError,
   GitHubApiRateLimitError,
   GitHubApiResponseError,
   PinnedGitHubCredential,
@@ -108,6 +109,7 @@ it.effect("resolves checkout remotes independent of GH_REPO and enforces host an
         "https://github.bad.test/org/app",
         "github.com/org/repo",
         "https://github.com/other/../org/app",
+        "https://github.com/other\\..\\org/app",
         "https://off.ghe.com/org/app",
         "https://github.com/org/%2F",
         "git@github.com:../repo",
@@ -271,6 +273,7 @@ it.effect("checks fresh run identity, attempt, head and conclusion before a sing
           ? response(null, code)
           : Effect.fail(new GitHubApiResponseError({ host, operation, status: code }));
       },
+      { "off.ghe.com": { enabled: false } },
     );
     const rerun = () => reader.rerunFailedJobs(repository, target);
     for (const changed of [
@@ -290,7 +293,109 @@ it.effect("checks fresh run identity, attempt, head and conclusion before a sing
     for (code of [401, 403, 404, 500])
       expect((yield* rerun()).outcome).toBe(code === 500 ? "failed" : "denied");
     expect(requests.filter(({ method }) => method === "POST")).toHaveLength(7);
+    expect(requests.every(({ allowReserve }) => allowReserve === true)).toBe(true);
+    const disabledHost = "off.ghe.com";
+    expect(
+      (yield* reader.rerunFailedJobs(
+        { ...repository, host: disabledHost, repositoryUrl: `https://${disabledHost}/org/repo` },
+        target,
+      )).outcome,
+    ).toBe("denied");
   }),
+);
+
+it.effect("keeps workflow runs intact when deployments or deployment statuses return 403/404", () =>
+  Effect.gen(function* () {
+    let statusCode: 403 | 404 | 200 = 403;
+    const { reader } = yield* harness(({ host, operation, path }) => {
+      if (path.endsWith("/deployments?per_page=5")) {
+        if (statusCode === 403)
+          return Effect.fail(new GitHubApiResponseError({ host, operation, status: 403 }));
+        if (statusCode === 404) return Effect.fail(new GitHubApiNotFoundError({ host, operation }));
+        return response([
+          {
+            id: 7,
+            environment: "production",
+            ref: "main",
+            sha,
+            created_at: stamp,
+            updated_at: stamp,
+          },
+        ]);
+      }
+      if (path.endsWith("/deployments/7/statuses?per_page=1"))
+        return Effect.fail(new GitHubApiResponseError({ host, operation, status: 403 }));
+      if (path.includes("/actions/runs?")) return response({ workflow_runs: [run] });
+      return response({ default_branch: "main" });
+    });
+    for (const next of [403, 404] as const) {
+      statusCode = next;
+      const result = yield* reader.getRepoStatus({
+        ...status,
+        includeDeployments: true,
+        forceRefresh: true,
+      });
+      expect(result.state).toBe("ok");
+      expect(result.defaultBranchRuns).toHaveLength(1);
+      expect(result.deployments).toEqual([]);
+    }
+    statusCode = 200;
+    const withStatus403 = yield* reader.getRepoStatus({
+      ...status,
+      includeDeployments: true,
+      forceRefresh: true,
+    });
+    expect(withStatus403.state).toBe("ok");
+    expect(withStatus403.deployments).toHaveLength(1);
+    expect(withStatus403.deployments[0]).toMatchObject({
+      environment: "production",
+      state: "unknown",
+      environmentUrl: null,
+    });
+  }),
+);
+
+it.effect(
+  "falls back to personal credential when GitHub App cannot read a repository without thrashing app validators",
+  () =>
+    Effect.gen(function* () {
+      const seenFingerprints: string[] = [];
+      const reader = yield* make.pipe(
+        Effect.provideService(GitHubRest, {
+          credential: (_host, options) =>
+            Effect.succeed(
+              options?.personal === true
+                ? {
+                    fingerprint: "personal-fp",
+                    token: Redacted.make("personal-token"),
+                    source: "gh" as const,
+                  }
+                : {
+                    fingerprint: "app-fp",
+                    token: Redacted.make("app-token"),
+                    source: "app" as const,
+                  },
+            ),
+          appCredential: () => Effect.succeedNone,
+          rest: Effect.fnUntraced(function* (input) {
+            const pinned = yield* PinnedGitHubCredential;
+            seenFingerprints.push(pinned?.credentialFingerprint ?? "none");
+            if (pinned?.credentialFingerprint === "app-fp") {
+              return yield* new GitHubApiNotFoundError({
+                host: input.host,
+                operation: input.operation,
+              });
+            }
+            return yield* response({ workflow_runs: [run] });
+          }),
+        }),
+        Effect.provide(TestSourceControlHost.layer({ settings: DEFAULT_SERVER_SETTINGS })),
+      );
+      const summary = yield* reader.getRepoSummary(repository, 0);
+      expect(summary.state).toBe("ok");
+      expect(summary.latestRun?.id).toBe(12);
+      expect(seenFingerprints).toEqual(["app-fp", "personal-fp"]);
+    }),
 );
 
 it.effect(

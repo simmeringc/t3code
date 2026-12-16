@@ -162,9 +162,24 @@ function failure(error: ReadError) {
   }
 }
 
+function isOptionalDeploymentsError(error: ReadError) {
+  return (
+    error._tag === "GitHubApiNotFoundError" ||
+    (error._tag === "GitHubApiResponseError" && error.status === 403)
+  );
+}
+
+function isAppAccessFallbackError(error: ReadError) {
+  return (
+    error._tag === "GitHubApiNotFoundError" ||
+    (error._tag === "GitHubApiResponseError" && error.status === 403)
+  );
+}
+
 function writeFailure(error: ReadError): CiRerunFailedJobsResult {
   if (
     failure(error).state === "unauthenticated" ||
+    error._tag === "GitHubHostDisabledError" ||
     error._tag === "GitHubApiNotFoundError" ||
     (error._tag === "GitHubApiResponseError" && [401, 403, 404].includes(error.status))
   ) {
@@ -176,8 +191,19 @@ function writeFailure(error: ReadError): CiRerunFailedJobsResult {
   };
 }
 
-class RequestKey extends Data.Class<{ host: string; scope: string; path: string }> {}
-type Entry = { host: string; etag: string | undefined; body: string; at: number };
+class RequestKey extends Data.Class<{
+  host: string;
+  bucket: "primary" | "personal";
+  scope: string;
+  path: string;
+}> {}
+type Entry = {
+  host: string;
+  bucket: "primary" | "personal";
+  etag: string | undefined;
+  body: string;
+  at: number;
+};
 const incomplete = () => new RepoCiError({ message: "Incomplete GitHub response." });
 
 export const make = Effect.gen(function* () {
@@ -199,7 +225,8 @@ export const make = Effect.gen(function* () {
     const trusted = yield* trustedHosts;
     const remotes = parseFetchRemotes(input.remotes).filter(
       ({ url }) =>
-        parseGitRemoteRepository(url) !== null && !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu.test(url),
+        parseGitRemoteRepository(url) !== null &&
+        !/(?:^|[/\\])(?:\.|%2e){1,2}(?:[/\\]|$)/iu.test(url),
     );
     if (remotes.length === 0) return null;
     const configured = remotes
@@ -220,24 +247,34 @@ export const make = Effect.gen(function* () {
   const entries = new Map<string, Entry>();
   const scopes = new Map<string, string>();
   const paused = new Map<string, number>();
-  const withCredential = Effect.fn("GitHubCiReader.withCredential")(function* <A>(
+  type AuthContext = { readonly bucket: "primary" | "personal"; readonly scope: string };
+  const runWithHeld = Effect.fn("GitHubCiReader.runWithHeld")(function* <A>(
     host: string,
-    use: (scope: string) => Effect.Effect<A, ReadError>,
+    bucket: "primary" | "personal",
+    held: Effect.Success<ReturnType<GitHubRest["Service"]["credential"]>>,
+    use: (auth: AuthContext) => Effect.Effect<A, ReadError>,
   ) {
-    if (!(yield* trustedHosts)(host)) return yield* new GitHubHostDisabledError({ host });
-    const held = yield* api.credential(host);
     const scope = `${host}\0${held.fingerprint}\0${held.account ?? ""}`;
-    const prior = scopes.get(host);
+    const slot = `${host}\0${bucket}`;
+    const prior = scopes.get(slot);
     if (prior !== scope) {
       if (prior) paused.delete(prior);
-      for (const [key, entry] of entries) if (entry.host === host) entries.delete(key);
-      scopes.set(host, scope);
+      for (const [key, entry] of entries) {
+        if (entry.host === host && (bucket === "primary" || entry.bucket === "personal"))
+          entries.delete(key);
+      }
+      if (bucket === "primary") {
+        const priorPersonal = scopes.get(`${host}\0personal`);
+        if (priorPersonal) paused.delete(priorPersonal);
+        scopes.delete(`${host}\0personal`);
+      }
+      scopes.set(slot, scope);
     }
     const retryAt = paused.get(scope);
     if (retryAt !== undefined && retryAt > (yield* Clock.currentTimeMillis)) {
       return yield* new GitHubApiRateLimitError({ host, operation: "repoCi", retryAt });
     }
-    return yield* use(scope).pipe(
+    return yield* use({ bucket, scope }).pipe(
       Effect.provideService(PinnedGitHubCredential, {
         ...held,
         host,
@@ -253,9 +290,34 @@ export const make = Effect.gen(function* () {
       }),
     );
   });
+  const withCredential = Effect.fn("GitHubCiReader.withCredential")(function* <A>(
+    host: string,
+    use: (auth: AuthContext) => Effect.Effect<A, ReadError>,
+    options?: { readonly allowPersonalFallback?: boolean },
+  ) {
+    if (!(yield* trustedHosts)(host)) return yield* new GitHubHostDisabledError({ host });
+    const held = yield* api.credential(host);
+    return yield* runWithHeld(host, "primary", held, use).pipe(
+      Effect.catchIf(
+        (error) =>
+          options?.allowPersonalFallback === true &&
+          held.source === "app" &&
+          isAppAccessFallbackError(error),
+        (originalError) =>
+          api.credential(host, { personal: true }).pipe(
+            Effect.flatMap((personal) =>
+              personal.fingerprint === held.fingerprint
+                ? Effect.fail(originalError)
+                : runWithHeld(host, "personal", personal, use),
+            ),
+            Effect.mapError(() => originalError),
+          ),
+      ),
+    );
+  });
 
   const request = Effect.fn("GitHubCiReader.request")(function* (key: RequestKey) {
-    const { host, path, scope } = key;
+    const { host, bucket, path, scope } = key;
     const id = `${scope}\0${path}`;
     const previous = entries.get(id);
     const get = (etag?: string) =>
@@ -284,8 +346,8 @@ export const make = Effect.gen(function* () {
     const entry =
       response.status === 304 && previous
         ? { ...previous, at }
-        : { host, at, body: response.body, etag: response.headers.etag };
-    if (scopes.get(host) === scope) {
+        : { host, bucket, at, body: response.body, etag: response.headers.etag };
+    if (scopes.get(`${host}\0${bucket}`) === scope) {
       entries.delete(id);
       entries.set(id, entry);
       if (entries.size > 100) entries.delete(entries.keys().next().value!);
@@ -295,27 +357,30 @@ export const make = Effect.gen(function* () {
   const flights = yield* Cache.makeWith(request, { capacity: 100, timeToLive: () => 0 });
   const read = Effect.fn("GitHubCiReader.read")(function* (
     repository: RepoCiRepositoryIdentity,
-    scope: string,
+    auth: AuthContext,
     endpoint: string,
     maxAgeMs = 0,
   ) {
     const path = `repos/${repository.fullName}${endpoint}`;
-    const previous = entries.get(`${scope}\0${path}`);
+    const previous = entries.get(`${auth.scope}\0${path}`);
     if (previous && maxAgeMs > 0 && (yield* Clock.currentTimeMillis) - previous.at < maxAgeMs)
       return previous;
-    return yield* Cache.get(flights, new RequestKey({ host: repository.host, scope, path }));
+    return yield* Cache.get(
+      flights,
+      new RequestKey({ host: repository.host, bucket: auth.bucket, scope: auth.scope, path }),
+    );
   });
 
   const runs = Effect.fn("GitHubCiReader.runs")(function* (
     repository: RepoCiRepositoryIdentity,
-    scope: string,
+    auth: AuthContext,
     branch: string | null,
     maxAgeMs = 0,
   ) {
     const query = new URLSearchParams(
       branch === null ? { per_page: "1" } : { per_page: "5", branch },
     );
-    const entry = yield* read(repository, scope, `/actions/runs?${query}`, maxAgeMs);
+    const entry = yield* read(repository, auth, `/actions/runs?${query}`, maxAgeMs);
     const { workflow_runs } = yield* decodeRuns(entry.body);
     return {
       fetchedAt: iso(entry.at),
@@ -341,19 +406,22 @@ export const make = Effect.gen(function* () {
   });
   const deployments = Effect.fn("GitHubCiReader.deployments")(function* (
     repository: RepoCiRepositoryIdentity,
-    scope: string,
+    auth: AuthContext,
   ) {
-    const raw = yield* read(repository, scope, "/deployments?per_page=5");
+    const raw = yield* read(repository, auth, "/deployments?per_page=5").pipe(
+      Effect.catchIf(isOptionalDeploymentsError, () => Effect.succeed(null)),
+    );
+    if (raw === null) return [];
     const rows = yield* decodeDeployments(raw.body);
     return yield* Effect.forEach(
       rows.slice(0, 5),
       Effect.fnUntraced(function* (row) {
         const statuses = yield* read(
           repository,
-          scope,
+          auth,
           `/deployments/${row.id}/statuses?per_page=1`,
-        );
-        const [latest] = yield* decodeStatuses(statuses.body);
+        ).pipe(Effect.catchIf(isOptionalDeploymentsError, () => Effect.succeed(null)));
+        const [latest] = statuses === null ? [] : yield* decodeStatuses(statuses.body);
         return {
           id: row.id,
           environment: row.environment,
@@ -380,28 +448,29 @@ export const make = Effect.gen(function* () {
     const base = { repository, currentBranch };
     return yield* withCredential(
       repository.host,
-      Effect.fnUntraced(function* (scope) {
-        const raw = yield* read(repository, scope, "", forceRefresh ? 0 : 300_000);
+      Effect.fnUntraced(function* (auth) {
+        const raw = yield* read(repository, auth, "", forceRefresh ? 0 : 300_000);
         const { default_branch: defaultBranch } = yield* decodeRepo(raw.body);
-        const defaultBranchRuns = (yield* runs(repository, scope, defaultBranch)).runs;
+        const defaultBranchRuns = (yield* runs(repository, auth, defaultBranch)).runs;
         const currentBranchRuns =
           currentBranch === null
             ? []
             : currentBranch === defaultBranch
               ? defaultBranchRuns
-              : (yield* runs(repository, scope, currentBranch)).runs;
+              : (yield* runs(repository, auth, currentBranch)).runs;
         return {
           ...base,
           defaultBranch,
           currentBranchRuns,
           defaultBranchRuns,
-          deployments: includeDeployments ? yield* deployments(repository, scope) : [],
+          deployments: includeDeployments ? yield* deployments(repository, auth) : [],
           state: "ok",
           errorMessage: null,
           rateLimitResetAt: null,
           fetchedAt: yield* now,
         } satisfies CiGetRepoStatusResult;
       }),
+      { allowPersonalFallback: true },
     ).pipe(
       Effect.catch((error) =>
         now.pipe(
@@ -424,8 +493,8 @@ export const make = Effect.gen(function* () {
   )(function* (repository, maxAgeMs) {
     return yield* withCredential(
       repository.host,
-      Effect.fnUntraced(function* (scope) {
-        const result = yield* runs(repository, scope, null, maxAgeMs);
+      Effect.fnUntraced(function* (auth) {
+        const result = yield* runs(repository, auth, null, maxAgeMs);
         return {
           repository,
           defaultBranch: result.defaultBranch,
@@ -435,6 +504,7 @@ export const make = Effect.gen(function* () {
           fetchedAt: result.fetchedAt,
         };
       }),
+      { allowPersonalFallback: true },
     ).pipe(
       Effect.catch((error) =>
         now.pipe(
@@ -458,8 +528,8 @@ export const make = Effect.gen(function* () {
     function* (repository, runId) {
       return yield* withCredential(
         repository.host,
-        Effect.fnUntraced(function* (scope) {
-          const raw = yield* read(repository, scope, `/actions/runs/${runId}/jobs?per_page=30`);
+        Effect.fnUntraced(function* (auth) {
+          const raw = yield* read(repository, auth, `/actions/runs/${runId}/jobs?per_page=30`);
           const { jobs, total_count: totalCount } = yield* decodeJobs(raw.body);
           const visible = jobs.slice(0, 30).map((job): RepoCiRunJob => ({
             id: job.id,
@@ -480,6 +550,7 @@ export const make = Effect.gen(function* () {
             fetchedAt: iso(raw.at),
           };
         }),
+        { allowPersonalFallback: true },
       ).pipe(Effect.mapError((error) => new RepoCiError({ message: failure(error).errorMessage })));
     },
   );
@@ -496,7 +567,7 @@ export const make = Effect.gen(function* () {
           host,
           path,
           operation: "verifyRerun",
-          allowReserve: false,
+          allowReserve: true,
         });
         if (response.status !== 200 || response.truncated || response.invalidUtf8)
           return yield* incomplete();
@@ -517,6 +588,7 @@ export const make = Effect.gen(function* () {
           path: `${path}/rerun-failed-jobs`,
           operation: "rerunFailedJobs",
           method: "POST",
+          allowReserve: true,
         });
         return result.status === 201
           ? ({ outcome: "accepted", message: "GitHub accepted the rerun." } as const)
