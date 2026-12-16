@@ -1,3 +1,9 @@
+import {
+  latestMovementSequence,
+  onMovementNotice,
+  undoSidebarMovement,
+  type MovementNotice,
+} from "../components/sidebar/sidebarMovementUndo";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -6,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { getMessages, mSource, msg, plural, part, type Msg } from "gt-react";
 import { create } from "zustand";
+import { getPrivacyMasker } from "./usePrivacyMask";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { MessageResolver } from "../i18n/messages";
@@ -25,6 +32,7 @@ type UndoOptions = {
   failureTitle: string;
   claim: ReturnType<typeof ThreadUndo.begin>;
   commit?: () => void;
+  recordMovement?: (() => void) | null;
 };
 
 type UndoNotice = {
@@ -33,7 +41,40 @@ type UndoNotice = {
   undo: () => Promise<void>;
 };
 
-export const useThreadUndoNotice = create<{ notice: UndoNotice | null }>(() => ({ notice: null }));
+export const useThreadUndoNotice = create<{
+  notice: UndoNotice | null;
+  movement: MovementNotice | null;
+}>(() => ({ notice: null, movement: null }));
+
+const MOVEMENT = {
+  Settled: msg("Settled,"),
+  Reopened: msg("Reopened,"),
+  Snoozed: msg("Snoozed,"),
+  Woke: msg("Woke,"),
+  Pinned: msg("Pinned,"),
+  Unpinned: msg("Unpinned,"),
+  Archived: msg("Archived,"),
+  Unarchived: msg("Unarchived,"),
+  Project: msg("Moved project,"),
+  Moved: msg("Moved,"),
+  Grouped: msg("Grouped,"),
+  Ungrouped: msg("Ungrouped,"),
+  Edited: msg("Edited group,"),
+};
+
+export function movementSummary(notice: MovementNotice, m: MessageResolver) {
+  const { action, count } = notice;
+  if (!notice.confirmation) return m(MOVEMENT[action]);
+  if (action === "Project") return m(msg("Undid project move"));
+  if (action === "Edited") return m(msg("Undid group edit"));
+  if (action === "Grouped" || action === "Ungrouped")
+    return m(
+      msg`Undid grouping change for ${plural({ count }, { one: part`${{ count }} thread`, other: part`${{ count }} threads` })}`,
+    );
+  return m(
+    msg`Undid move of ${plural({ count }, { one: part`${{ count }} thread`, other: part`${{ count }} threads` })}`,
+  );
+}
 
 const SUMMARY = {
   Settled: ({ count }: { count: number }) =>
@@ -159,39 +200,30 @@ function setNotice(notice: UndoNotice | null) {
   });
 }
 
-let liveUndos: UndoOptions[] = [];
-let expiry: ReturnType<typeof setTimeout> | undefined;
+let liveUndos: (UndoOptions & { sequence: number; expiry: ReturnType<typeof setTimeout> })[] = [];
+let movementExpiry: ReturnType<typeof setTimeout> | undefined;
+
 // A new notice owns mod+z even inside a text field, until the user presses
 // another key or edits text. After that, mod+z is the field's own undo again.
 let shortcutClaimed = false;
 
-function scheduleExpiry() {
-  clearTimeout(expiry);
-  expiry = setTimeout(() => {
-    const expired = liveUndos;
-    liveUndos = [];
-    for (const { claim, commit } of expired) {
-      claim.finish();
-      commit?.();
-    }
-    refreshNotice();
-  }, 5_000);
-}
-
 function refreshNotice() {
   const stale = liveUndos.filter(({ claim }) => !claim.isCurrent());
   liveUndos = liveUndos.filter((entry) => !stale.includes(entry));
-  for (const entry of stale) entry.commit?.();
+  for (const entry of stale) {
+    clearTimeout(entry.expiry);
+    entry.commit?.();
+  }
+  if (useThreadUndoNotice.getState().movement) return;
   const latest = liveUndos.at(-1);
-  if (!latest) {
-    clearTimeout(expiry);
+  if (!latest || latest.sequence < latestMovementSequence()) {
     setNotice(null);
     return;
   }
-  const group: UndoOptions[] = [];
+  const group: typeof liveUndos = [];
   for (let index = liveUndos.length - 1; index >= 0; index--) {
     const entry = liveUndos[index]!;
-    if (entry.action !== latest.action) break;
+    if (entry.action !== latest.action || entry.sequence < latestMovementSequence()) break;
     group.push(entry);
   }
   setNotice({
@@ -251,9 +283,17 @@ function refreshNotice() {
         }
         if (stillCurrent.length > 0) {
           stillCurrent.reverse();
-          liveUndos.push(...stillCurrent);
+          for (const entry of stillCurrent) {
+            const sequence = ThreadUndo.nextSequence();
+            const expiry = setTimeout(() => {
+              liveUndos = liveUndos.filter((item) => item.sequence !== sequence);
+              entry.claim.finish();
+              entry.commit?.();
+              refreshNotice();
+            }, 5000);
+            liveUndos.push({ ...entry, sequence, expiry });
+          }
           refreshNotice();
-          scheduleExpiry();
         }
       }
       // Failures already raise a toast, so only what was actually restored is spoken.
@@ -266,7 +306,59 @@ function refreshNotice() {
 
 ThreadUndo.subscribe(refreshNotice);
 
+function clearMovementNotice() {
+  clearTimeout(movementExpiry);
+  if (!useThreadUndoNotice.getState().movement) return;
+  useThreadUndoNotice.setState({ movement: null });
+  cancelAnnouncement("thread-undo-notice");
+}
+
+onMovementNotice((movement) => {
+  if (!movement) {
+    clearMovementNotice();
+    refreshNotice();
+    return;
+  }
+  if (
+    (liveUndos.at(-1)?.sequence ?? 0) > movement.sequence ||
+    (movement.confirmation && latestMovementSequence() > movement.sequence)
+  )
+    return;
+  clearMovementNotice();
+  setNotice(null);
+
+  shortcutClaimed = !movement.confirmation;
+  useThreadUndoNotice.setState({ movement });
+  movementExpiry = setTimeout(
+    () => {
+      clearMovementNotice();
+      refreshNotice();
+    },
+    movement.confirmation ? 3000 : 5000,
+  );
+  void getMessages().then((m) => {
+    if (useThreadUndoNotice.getState().movement !== movement) return;
+    const group = movement.editedGroup;
+    const summary =
+      movement.confirmation && group
+        ? m(msg`Undid edit to ${{ name: getPrivacyMasker().group(group.name, group.id) }}`)
+        : movementSummary(movement, m);
+    const label = threadUndoLabel(appAtomRegistry.get(primaryServerKeybindingsAtom), m);
+    announce(
+      movement.confirmation ? summary : m(msg`${{ summary }} ${{ label }}`),
+      "thread-undo-notice",
+    );
+  });
+});
+
 export function undoLatestThreadAction(): boolean {
+  if (latestMovementSequence() > (liveUndos.at(-1)?.sequence ?? 0)) {
+    void undoSidebarMovement();
+    return true;
+  }
+  if (liveUndos.length === 0) return false;
+  clearMovementNotice();
+  refreshNotice();
   const notice = useThreadUndoNotice.getState().notice;
   if (!notice) return false;
   void notice.undo();
@@ -275,7 +367,8 @@ export function undoLatestThreadAction(): boolean {
 
 /** Whether mod+z should undo the notice's actions even while a text field is focused. */
 export function threadUndoClaimsShortcut(): boolean {
-  return shortcutClaimed && useThreadUndoNotice.getState().notice !== null;
+  const { notice, movement } = useThreadUndoNotice.getState();
+  return shortcutClaimed && (notice !== null || movement?.confirmation === false);
 }
 
 /** Called on any other keypress or text edit; hands mod+z back to text fields. */
@@ -286,8 +379,21 @@ export function releaseThreadUndoShortcut() {
 /** Shows one compact confirmation for the currently undoable thread actions. */
 export function showThreadUndoNotice(options: UndoOptions) {
   if (!options.claim.isCurrent()) return;
-  liveUndos.push(options);
+  if (options.recordMovement) {
+    options.claim.finish();
+    options.recordMovement();
+    return;
+  }
+  const sequence = ThreadUndo.nextSequence();
+
+  clearMovementNotice();
+  const expiry = setTimeout(() => {
+    liveUndos = liveUndos.filter((entry) => entry.sequence !== sequence);
+    options.claim.finish();
+    options.commit?.();
+    refreshNotice();
+  }, 5000);
+  liveUndos.push({ ...options, sequence, expiry });
   shortcutClaimed = true;
   refreshNotice();
-  scheduleExpiry();
 }

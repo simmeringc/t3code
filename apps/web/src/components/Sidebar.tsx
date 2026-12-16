@@ -1,4 +1,12 @@
 import {
+  createSidebarMovement,
+  runSidebarBatch,
+  recordProjectMovement,
+  type SidebarMovement,
+} from "./sidebar/sidebarMovementUndo";
+import { resolveBoringFolderEffectiveSortKey } from "@t3tools/client-runtime/state/boring-folder-order";
+import { nextSequence } from "@t3tools/client-runtime/state/thread-undo";
+import {
   commitManualProjectOrder,
   dropProjectAtEdge,
   getEffectiveManualProjectOrder,
@@ -1241,10 +1249,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
         }
+        const movement = createSidebarMovement("Archived");
         for (const target of targets) {
           let didArchive = false;
           const targetRef = scopeThreadRef(target.environmentId, target.id);
           const result = await archiveThread(targetRef, {
+            movement,
             onArchived: () => {
               didArchive = true;
               if (clearSelectedAfter) {
@@ -1267,6 +1277,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             );
           }
         }
+        movement.commit();
       })()
         .catch((error: unknown) => {
           toastManager.add(
@@ -1710,8 +1721,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const contextOnlyFolders = projectFolders !== null && !manualOrder;
   const saveProjectOrder = (order: readonly string[] | null, key: string) => {
     if (!order) return;
+    const sequence = nextSequence();
     void commitManualProjectOrder(order).then(
-      () => focusBoringRow(threadListRef.current, sidebarFolderRowId(key)),
+      (snapshot) => {
+        recordProjectMovement(snapshot, sequence);
+        focusBoringRow(threadListRef.current, sidebarFolderRowId(key));
+      },
       () => {
         toastManager.add({ type: "error", title: gt`Could not save project order. Try again.` });
       },
@@ -2202,15 +2217,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const attemptSettle = (
     threadRef: ScopedThreadRef,
-    opts: { coSettlingKeys?: ReadonlySet<string> } = {},
+    opts: { movement?: SidebarMovement; coSettlingKeys?: ReadonlySet<string> } = {},
   ) => {
-    void (async () => {
+    return (async () => {
       const threadKey = scopedThreadKey(threadRef);
       if (settlingThreadKeysRef.current.has(threadKey)) return;
       settlingThreadKeysRef.current.add(threadKey);
       const navigateAfterSettle = planForwardNavigation(threadKey, opts.coSettlingKeys);
       if (navigateAfterSettle) departRouteThread(threadKey);
-      const result = await settleThread(threadRef);
+      const result = await settleThread(threadRef, opts.movement);
       settlingThreadKeysRef.current.delete(threadKey);
       if (result._tag === "Failure") {
         stayOnRouteThread(threadKey);
@@ -2253,15 +2268,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   useEffect(() => registerAdvanceToNextThread(planNextThreadStable), [planNextThreadStable]);
   const settleThreads = (threadKeys: readonly string[]) => {
     const coSettlingKeys = new Set(threadKeys);
-    for (const threadKey of threadKeys) {
+    runSidebarBatch("Settled", threadKeys, (threadKey, movement) => {
       const thread = threadByKeyRef.current.get(threadKey);
-      if (!thread || thread.settledOverride === "settled") continue;
-      attemptSettle(scopeThreadRef(thread.environmentId, thread.id), { coSettlingKeys });
-    }
+      if (!thread || thread.settledOverride === "settled") return;
+      return attemptSettle(scopeThreadRef(thread.environmentId, thread.id), {
+        coSettlingKeys,
+        movement,
+      });
+    });
   };
-  const attemptUnsettle = (threadRef: ScopedThreadRef) => {
-    void (async () => {
-      const result = await unsettleThread(threadRef);
+  const attemptUnsettle = (threadRef: ScopedThreadRef, movement?: SidebarMovement) => {
+    return (async () => {
+      const result = await unsettleThread(threadRef, undefined, movement);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add(
@@ -2274,9 +2292,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
-  const attemptUnsnooze = (threadRef: ScopedThreadRef) => {
-    void (async () => {
-      const result = await unsnoozeThread(threadRef);
+  const attemptUnsnooze = (threadRef: ScopedThreadRef, movement?: SidebarMovement) => {
+    return (async () => {
+      const result = await unsnoozeThread(threadRef, movement);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add(
@@ -2546,12 +2564,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             settleThreads(keys);
             return;
           }
-          for (const key of keys) {
+          runSidebarBatch(action === "unsettle" ? "Reopened" : "Woke", keys, (key, movement) => {
             const ref = parseScopedThreadKey(key);
-            if (ref === null) continue;
-            if (action === "unsettle") attemptUnsettle(ref);
-            else attemptUnsnooze(ref);
-          }
+            if (ref === null) return;
+            return action === "unsettle"
+              ? attemptUnsettle(ref, movement)
+              : attemptUnsnooze(ref, movement);
+          });
         },
         onCancel: () => {},
         onAbort: () => {},
@@ -2584,9 +2603,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   ) {
     setOptimisticDrop(null);
   }
-  const attemptPin = (threadRef: ScopedThreadRef) => {
-    void (async () => {
-      const result = await pinThread(threadRef);
+  const attemptPin = (threadRef: ScopedThreadRef, movement?: SidebarMovement) => {
+    return (async () => {
+      const result = await pinThread(threadRef, {}, movement);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add(
@@ -2602,9 +2621,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const attemptUnpin = (
     threadRef: ScopedThreadRef,
     confirmation?: ReturnType<typeof requestThreadGroupUnpinConfirmation>,
+    movement?: SidebarMovement,
   ) => {
-    void (async () => {
-      const result = await confirmAndUnpinThread(threadRef, confirmation);
+    return (async () => {
+      const result = await confirmAndUnpinThread(threadRef, confirmation, movement);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add(
@@ -2627,10 +2647,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const confirmation = requestThreadGroupUnpinConfirmation(
         mask.group(outline.group.name, outline.group.id),
       );
-      for (const ref of refs) attemptUnpin(ref, confirmation);
+      runSidebarBatch("Unpinned", refs, (ref, movement) =>
+        attemptUnpin(ref, confirmation, movement),
+      );
     } else {
       // Each pin goes to the top of Pinned, so pin the last thread first.
-      for (const ref of refs.toReversed()) attemptPin(ref);
+      runSidebarBatch("Pinned", refs.toReversed(), attemptPin);
     }
   });
 
@@ -3146,6 +3168,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ...(group ? { group } : {}),
     };
     setOptimisticDrop(drop);
+    const movement = createSidebarMovement(plan.kind === "settle" ? "Settled" : "Moved");
     void (async () => {
       const clear = () => setOptimisticDrop((current) => (current === drop ? null : current));
       const recover = (title: string) =>
@@ -3188,9 +3211,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           settlingThreadKeysRef.current.add(activeKey);
           const navigateAfterSettle = planForwardNavigation(activeKey);
           if (navigateAfterSettle) departRouteThread(activeKey);
-          const settled = await run(settleThread(threadRef), gt`Failed to settle thread`).finally(
-            () => settlingThreadKeysRef.current.delete(activeKey),
-          );
+          const settled = await run(
+            settleThread(threadRef, movement),
+            gt`Failed to settle thread`,
+          ).finally(() => settlingThreadKeysRef.current.delete(activeKey));
           if (
             settled &&
             shouldNavigateAfterThreadPark({
@@ -3206,20 +3230,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         case "move-active":
-          if (plan.unpin && !(await run(unpinThread(threadRef), gt`Failed to unpin thread`)))
+          if (
+            plan.unpin &&
+            !(await run(unpinThread(threadRef, movement), gt`Failed to unpin thread`))
+          )
             return;
           if (
             plan.unsettle &&
-            !(await run(unsettleThread(threadRef), gt`Failed to un-settle thread`))
+            !(await run(
+              unsettleThread(threadRef, undefined, movement),
+              gt`Failed to un-settle thread`,
+            ))
           )
             return;
-          if (plan.unsnooze && !(await run(unsnoozeThread(threadRef), gt`Failed to wake thread`)))
+          if (
+            plan.unsnooze &&
+            !(await run(unsnoozeThread(threadRef, movement), gt`Failed to wake thread`))
+          )
             return;
           break;
         case "pin":
           if (
             !(await run(
-              pinThread(threadRef, plan.orderKey === undefined ? {} : { orderKey: plan.orderKey }),
+              pinThread(
+                threadRef,
+                plan.orderKey === undefined ? {} : { orderKey: plan.orderKey },
+                movement,
+              ),
               gt`Failed to pin thread`,
             ))
           )
@@ -3238,13 +3275,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         const ref = scopeThreadRef(thread.environmentId, thread.id);
+        const effective = manualOrder
+          ? resolveBoringFolderEffectiveSortKey(thread, { ...manualOrder, groupEnabled })
+          : activeKeysById.get(assignment.id);
         if (
           !(await run(
             plan.kind === "move-active"
               ? reorderActiveThread(ref, assignment.orderKey)
               : // An unpinned member of a pinned group has no key to reorder. The key pins it.
                 thread.pinnedAt == null
-                ? pinThread(ref, { orderKey: assignment.orderKey })
+                ? pinThread(ref, { orderKey: assignment.orderKey }, movement)
                 : reorderPinnedThread(ref, assignment.orderKey),
             plan.kind === "move-active"
               ? gt`Failed to reorder active threads`
@@ -3252,6 +3292,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ))
         )
           return;
+        if (plan.kind === "move-active") {
+          movement.add(thread, { activeOrderKey: assignment.orderKey }, effective ?? undefined);
+        } else if (thread.pinnedAt != null)
+          movement.add(thread, { pinOrderKey: assignment.orderKey });
       }
       if (group) {
         if (
@@ -3262,7 +3306,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           recover(gt`Cannot finish updating the group`);
           return;
         }
-        await run(
+        const updated = await run(
           setThreadGroup({
             environmentId: activeThread.environmentId,
             input: {
@@ -3273,8 +3317,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }),
           gt`Failed to update the thread group`,
         );
+        if (updated) movement.add(activeThread, { group: group.to });
       }
-    })();
+    })().finally(movement.commit);
   };
   const handleThreadDragEnd = (event: DragEndEvent) => {
     if (contextOnlyFolders || dragState?.activeSection === "working") return;
@@ -3302,7 +3347,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const performSnooze = async (
     threadRef: ScopedThreadRef,
     preset: Pick<SnoozePreset, "snoozedUntil">,
-    opts: { coSnoozingKeys?: ReadonlySet<string> } = {},
+    opts: { movement?: SidebarMovement; coSnoozingKeys?: ReadonlySet<string> } = {},
   ) => {
     const threadKey = scopedThreadKey(threadRef);
     if (snoozingThreadKeysRef.current.has(threadKey)) {
@@ -3311,7 +3356,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozingThreadKeysRef.current.add(threadKey);
     const navigateAfterSnooze = planForwardNavigation(threadKey, opts.coSnoozingKeys);
     if (navigateAfterSnooze) departRouteThread(threadKey);
-    const result = await snoozeThread(threadRef, preset.snoozedUntil);
+    const result = await snoozeThread(threadRef, preset.snoozedUntil, opts.movement);
     snoozingThreadKeysRef.current.delete(threadKey);
     if (result._tag === "Failure") {
       stayOnRouteThread(threadKey);
@@ -3363,15 +3408,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     preset: Pick<SnoozePreset, "snoozedUntil">,
   ) => {
     if (!checkThreadOperations(selectedThreads, true, messages)) return;
+    const movement = createSidebarMovement("Snoozed");
     const coSnoozingKeys = new Set(selectedThreads.map(threadShellKey));
     clearSelection();
     const outcomes = await Promise.all(
       selectedThreads.map(async (thread) => {
         const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-        const outcome = await performSnooze(threadRef, preset, { coSnoozingKeys });
+        const outcome = await performSnooze(threadRef, preset, { coSnoozingKeys, movement });
         return { outcome, threadRef };
       }),
     );
+    movement.commit();
     const snoozedThreadRefs = outcomes.flatMap(({ outcome, threadRef }) =>
       outcome.status === "success" ? [threadRef] : [],
     );
@@ -3593,9 +3640,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value === "unpin") {
-        for (const thread of pinnedSelectedThreads) {
-          attemptUnpin(scopeThreadRef(thread.environmentId, thread.id));
-        }
+        runSidebarBatch("Unpinned", pinnedSelectedThreads, (thread, movement) =>
+          attemptUnpin(scopeThreadRef(thread.environmentId, thread.id), undefined, movement),
+        );
         clearSelection();
         return;
       }
@@ -4893,8 +4940,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onSnooze={(choice) => void snoozeThreads(outline.members, choice)}
                           onWake={() => {
                             if (!checkThreadOperations(outline.members, true, messages)) return;
-                              for (const member of outline.members)
-                                attemptUnsettle(scopeThreadRef(member.environmentId, member.id));
+                            runSidebarBatch("Woke", outline.members, (member, movement) =>
+                              attemptUnsnooze(
+                                scopeThreadRef(member.environmentId, member.id),
+                                movement,
+                              ),
+                            );
+                          }}
+                          onToggle={() => toggleGroup(outline.collapseKey)}
+                          onSettle={() => {
+                            if (!checkThreadOperations(outline.members, true, messages)) return;
+                            if (outline.section === "settled") {
+                              runSidebarBatch("Reopened", outline.members, (member, movement) =>
+                                attemptUnsettle(
+                                  scopeThreadRef(member.environmentId, member.id),
+                                  movement,
+                                ),
+                              );
                             } else {
                               settleThreads(outline.members.map(threadShellKey));
                             }

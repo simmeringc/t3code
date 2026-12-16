@@ -304,7 +304,20 @@ function registerThreadUndoCommands(
           if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
           return false;
         }
-        if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
+        if (
+          !readSidebarVisible() ||
+          isTerminalFocused() ||
+          isPreviewFocused() ||
+          isCommandPaletteOpen() ||
+          isModelPickerOpen() ||
+          event.isComposing ||
+          document.activeElement?.closest(
+            '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]',
+          ) ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([aria-hidden="true"])') ||
+          (isEditableFocused(event.target) && !threadUndoClaimsShortcut())
+        )
+          return false;
         if (!undoLatestThreadAction()) return false;
         heldUndoKey = event.code;
         event.preventDefault();
@@ -328,9 +341,13 @@ function registerThreadUndoCommands(
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
   // committed state is readable when a key arrives.
-  const readSidebarVisible = () =>
-    shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
-    "expanded";
+  const readSidebarVisible = () => {
+    const wrapper = shellElement.closest('[data-slot="sidebar-wrapper"]');
+    return (
+      wrapper?.getAttribute("data-sidebar-state") === "expanded" &&
+      wrapper.querySelector("[data-app-sidebar]") !== null
+    );
+  };
   const disposers = [
     registerPrivacyShellCommands(),
     registerZenShellCommands(),
