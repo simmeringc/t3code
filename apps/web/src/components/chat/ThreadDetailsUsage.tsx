@@ -99,7 +99,6 @@ export function ThreadDetailsUsage(props: UsageProps) {
   return (
     <ThreadDetailsAllProvidersUsage
       {...props}
-      openUsageLimits={openUsageLimits}
       access={
         provider?.usageLimits?.needsUsageAccess ? (
           <UsageAccessRow
