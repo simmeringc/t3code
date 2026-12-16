@@ -157,6 +157,23 @@ it("never falls back to discovered Stop for a protected or unidentified TCP list
   });
 });
 
+it("keeps HTTPS protocol from discovered server when TCP sniff falls back to tcp", () => {
+  const server = web(5173, {
+    url: "https://localhost:5173/",
+    agent: { threadId: currentThreadId },
+  });
+  const tcp = listener(5173, { protocol: "tcp", url: null });
+  const { thisThread } = partitionLocalPorts({
+    ...defaults,
+    discoveredServers: [server],
+    tcpListeners: [tcp],
+  });
+  expect(thisThread[0]).toMatchObject({
+    url: "https://localhost:5173/",
+    protocol: "https",
+  });
+});
+
 it("toggles pins without retaining duplicate or unsorted ports", () => {
   expect(toggleFavoritePort([8080, 80, 80], 443)).toEqual([80, 443, 8080]);
   expect(toggleFavoritePort([8080, 80, 80], 80)).toEqual([8080]);

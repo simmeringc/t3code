@@ -30,7 +30,7 @@ import {
 } from "./ThreadServersPanel.logic";
 
 const revealAction =
-  "opacity-0 group-hover/port:opacity-100 group-focus-within/port:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100";
+  "pointer-events-none opacity-0 group-hover/port:pointer-events-auto group-hover/port:opacity-100 group-focus-within/port:pointer-events-auto group-focus-within/port:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100";
 
 function PortAction({
   label,
@@ -50,7 +50,7 @@ function PortAction({
   visible?: boolean;
 }) {
   return (
-    <span className={cn("flex", !visible && revealAction)}>
+    <span className={cn("flex", visible ? "pointer-events-auto" : revealAction)}>
       <SharedTooltipTrigger
         side="left"
         label={label}
@@ -87,6 +87,7 @@ export function LivePortRow({
   onForward,
   stopTarget,
   stopping,
+  stoppingThisRow,
   onStop,
 }: {
   row: LocalPortRow;
@@ -102,6 +103,7 @@ export function LivePortRow({
   onForward: (() => void) | null;
   stopTarget: StopTarget | null;
   stopping: boolean;
+  stoppingThisRow: boolean;
   onStop: (target: StopTarget, force: boolean) => Promise<boolean>;
 }) {
   const gt = useGT();
@@ -188,23 +190,7 @@ export function LivePortRow({
             </div>
           </TooltipPopup>
         </Tooltip>
-        <div className="absolute end-1 top-0.5 flex items-center">
-          <PortAction
-            label={
-              row.isFavorite ? gt`Unstar localhost:${{ port }}` : gt`Star localhost:${{ port }}`
-            }
-            pressed={row.isFavorite}
-            visible={row.isFavorite}
-            onClick={onStar}
-          >
-            <StarIcon
-              aria-hidden
-              className={cn(
-                "size-3.5",
-                row.isFavorite && "fill-current text-warning dark:text-warning-foreground",
-              )}
-            />
-          </PortAction>
+        <div className="pointer-events-none absolute end-1 top-0.5 flex items-center">
           {onJump && (
             <PortAction
               label={gt`Open thread ${{ title: row.threadTitle ?? row.threadId }}`}
@@ -216,6 +202,20 @@ export function LivePortRow({
           <PortAction label={gt`Copy ${{ address }}`} onClick={onCopy}>
             <CopyIcon aria-hidden className="size-3.5" />
           </PortAction>
+          {stopTarget && (
+            <PortAction
+              label={gt`Stop localhost:${{ port }}`}
+              destructive
+              disabled={stopping}
+              onClick={() => setPendingStop("confirm-term")}
+            >
+              {stoppingThisRow ? (
+                <Spinner aria-hidden size="xs" />
+              ) : (
+                <SquareIcon aria-hidden className="size-3 fill-current" />
+              )}
+            </PortAction>
+          )}
           {onForward && (
             <PortAction
               label={
@@ -238,16 +238,22 @@ export function LivePortRow({
               )}
             </PortAction>
           )}
-          {stopTarget && (
-            <PortAction
-              label={gt`Stop localhost:${{ port }}`}
-              destructive
-              disabled={stopping}
-              onClick={() => setPendingStop("confirm-term")}
-            >
-              <SquareIcon aria-hidden className="size-3 fill-current" />
-            </PortAction>
-          )}
+          <PortAction
+            label={
+              row.isFavorite ? gt`Unstar localhost:${{ port }}` : gt`Star localhost:${{ port }}`
+            }
+            pressed={row.isFavorite}
+            visible={row.isFavorite}
+            onClick={onStar}
+          >
+            <StarIcon
+              aria-hidden
+              className={cn(
+                "size-3.5",
+                row.isFavorite && "fill-current text-warning dark:text-warning-foreground",
+              )}
+            />
+          </PortAction>
         </div>
       </div>
       {pendingStop && stopTarget && (
@@ -271,6 +277,7 @@ export function LivePortRow({
               disabled={stopping}
               onClick={() => void confirm(stopTarget)}
             >
+              {stoppingThisRow && <Spinner aria-hidden size="xs" />}
               {pendingStop === "confirm-kill" ? gt`Force kill` : gt`Stop`}
             </ThreadDetailsControl>
           </div>

@@ -158,7 +158,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   const stopTcpProcess = useAtomCommand(previewEnvironment.stopLocalTcpProcess, {
     reportFailure: false,
   });
-  const [stopping, setStopping] = useState(false);
+  const [stoppingKey, setStoppingKey] = useState<string | null>(null);
   const [forwardingPort, setForwardingPort] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(SERVER_PAGE_COUNT);
 
@@ -234,12 +234,12 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     );
   };
 
-  const stop = async (target: StopTarget, force: boolean) => {
+  const stop = async (rowKey: string, target: StopTarget, force: boolean) => {
     const { pid, port } = target;
-    setStopping(true);
+    setStoppingKey(rowKey);
     if (target.kind === "discovered") {
       const result = await stopDiscoveredServer({ environmentId, input: { pid, port } });
-      setStopping(false);
+      setStoppingKey(null);
       if (result._tag === "Success") success(formatFreedPortsMessage([port], m));
       else if (!isAtomCommandInterrupted(result))
         reportFailure(gt`Could not stop server`, squashAtomCommandFailure(result));
@@ -249,7 +249,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       environmentId,
       input: { pid, port, startedAt: target.startedAt, processName: target.rawProcessName, force },
     });
-    setStopping(false);
+    setStoppingKey(null);
     if (isAtomCommandInterrupted(result)) return false;
     if (result._tag === "Success" && result.value.status === "still-alive" && !force) return true;
     appAtomRegistry.refresh(previewEnvironment.localTcpPorts({ environmentId, input: {} }));
@@ -274,12 +274,16 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     setForwardingPort(null);
   };
 
+  const tcpAuthoritative =
+    tcpPollingActive &&
+    (tcpResult._tag === "Initial" || (tcpResult._tag === "Success" && tcpResult.value.supported));
+
   const renderRow = (row: LocalPortRow, index = 0) => {
     const current = row.threadId === threadId;
     const server = row.discoveredServer;
     const forward = findPortForward(forwards, environmentId, row.port);
-    // While opted in, a missing TCP sample must not downgrade a protected row to PID-only Stop.
-    const permitted = row.stopTarget?.kind === "tcp" ? canStopTcp : canStop && !tcpEnabled;
+    // While TCP discovery is actively authoritative, avoid downgrading a protected row to PID-only Stop.
+    const permitted = row.stopTarget?.kind === "tcp" ? canStopTcp : canStop && !tcpAuthoritative;
     const stopTarget = connected && supportsStop && permitted ? row.stopTarget : null;
     const destination = row.threadId;
     return (
@@ -312,9 +316,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                 void navigate({
                   to: "/$environmentId/$threadId",
                   params: buildThreadRouteParams(
-                    resolveThreadOpenRoute(ref, readThreadShell(ref), false),
+                    resolveThreadOpenRoute(ref, readThreadShell(ref), view !== window),
                   ),
-                  replace: true,
                 });
               }
             : null
@@ -327,8 +330,9 @@ function ThreadServersList(props: ThreadServersPanelProps) {
             : null
         }
         stopTarget={stopTarget}
-        stopping={stopping}
-        onStop={stop}
+        stopping={stoppingKey !== null}
+        stoppingThisRow={stoppingKey === row.key}
+        onStop={(target, force) => stop(row.key, target, force)}
       />
     );
   };

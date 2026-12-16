@@ -170,8 +170,12 @@ it("pins another thread's server above the other threads, persists it, and jumps
   await expect.element(other).toHaveAttribute("aria-expanded", "false");
   await other.click();
   await expect.element(screen.getByText("Workspace · API work · node")).toBeVisible();
-  await screen.getByText("localhost:5173", { exact: true }).hover();
-  await screen.getByRole("button", { name: "Star localhost:5173" }).click();
+  const row5173 = screen.getByText("localhost:5173", { exact: true });
+  await row5173.hover();
+  const star5173 = screen.getByRole("button", { name: "Star localhost:5173" });
+  await expect.element(star5173).toBeVisible();
+  await row5173.hover();
+  await star5173.click();
   await expect.element(screen.getByText("Pinned")).toBeVisible();
   expect(localStorage.getItem(favoritesKey)).toBe("[5173]");
   expect(localStorage.getItem(otherKey)).toBe("true");
@@ -326,8 +330,21 @@ it("discards escalation when a PID is reused and never downgrades protected rows
   await expect.element(stop).toBeInTheDocument();
   await act(() => appAtomRegistry.set(atom, snapshot({ ...replacement, stoppable: false })));
   await expect.element(stop).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Other local ports/ }).click();
+  // Missing from an active TCP snapshot must not downgrade to PID-only Stop.
+  await act(() =>
+    appAtomRegistry.set(
+      atom,
+      AsyncResult.success<LocalTcpPortsSnapshot>({
+        supported: true,
+        scannedAt: "missing",
+        listeners: [],
+      }),
+    ),
+  );
   expect(stop.query()).toBeNull();
+  // Collapsing Other local ports pauses TCP polling and restores This thread's upstream Stop.
+  await screen.getByRole("button", { name: /Other local ports/ }).click();
+  await expect.element(stop).toBeInTheDocument();
   expect(state.stopTcp).toHaveBeenCalledTimes(1);
   expect(state.stopServer).not.toHaveBeenCalled();
 });
@@ -369,6 +386,7 @@ it("opens an HTTPS API from a checkout in the current thread and copies its URL"
       port: expect.objectContaining({ url, port: 8443 }),
     }),
   );
+  await screen.getByText("localhost:8443", { exact: true }).hover();
   await screen.getByRole("button", { name: "Copy https://localhost:8443" }).click();
   expect(write).toHaveBeenCalledWith(url);
 });
