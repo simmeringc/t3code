@@ -189,3 +189,99 @@ it.effect("coalesces concurrent rerunFailedJobs calls for the same target via si
     expect(r2).toEqual(r1);
   }),
 );
+
+it.effect("sends one-shot forceRefresh in place without changing atom identity", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("first");
+    const projectId = ProjectId.make("project");
+    const repoFlags: Array<boolean | undefined> = [];
+    const otherFlags: Array<boolean | undefined> = [];
+    const stamp = "2026-01-01T00:00:00Z";
+    const session = {
+      client: {
+        [WS_METHODS.ciGetRepoStatus]: (input: { forceRefresh?: boolean }) =>
+          Effect.sync(() => {
+            repoFlags.push(input.forceRefresh);
+            return {
+              state: "ok" as const,
+              repository: null,
+              currentBranch: null,
+              defaultBranch: null,
+              currentBranchRuns: [],
+              defaultBranchRuns: [],
+              deployments: [],
+              fetchedAt: stamp,
+              rateLimitResetAt: null,
+              errorMessage: null,
+            };
+          }),
+        [WS_METHODS.ciListAllReposStatus]: (input: { forceRefresh?: boolean }) =>
+          Effect.sync(() => {
+            otherFlags.push(input.forceRefresh);
+            return { repos: [], capped: false, fetchedAt: stamp };
+          }),
+      },
+    } as unknown as RpcSession;
+    const connectionTarget = new PrimaryConnectionTarget({
+      environmentId,
+      label: "CI",
+      httpBaseUrl: "https://example.test",
+      wsBaseUrl: "wss://example.test",
+    });
+    const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: connectionTarget,
+      state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "connected",
+        desired: true,
+        network: "online",
+      }),
+      session: yield* SubscriptionRef.make(Option.some(session)),
+      prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    });
+    const runtime = Atom.runtime(
+      Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+        run: (_, effect) =>
+          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        followStream: (_, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+    );
+    const atoms = createRepoCiEnvironmentAtoms(runtime);
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const repoAtom = atoms.repoStatus({ environmentId, input: { projectId } });
+    const otherAtom = atoms.allReposStatus({
+      environmentId,
+      input: { excludeProjectId: projectId },
+    });
+    const unmountRepo = registry.mount(repoAtom);
+    const unmountOther = registry.mount(otherAtom);
+    yield* AtomRegistry.getResult(registry, repoAtom, { suspendOnWaiting: true });
+    yield* AtomRegistry.getResult(registry, otherAtom, { suspendOnWaiting: true });
+    expect(repoFlags).toEqual([false]);
+    expect(otherFlags).toEqual([false]);
+
+    atoms.forceRefresh(registry, repoAtom);
+    yield* AtomRegistry.getResult(registry, repoAtom, { suspendOnWaiting: true });
+    expect(repoFlags).toEqual([false, true]);
+    expect(otherFlags).toEqual([false]);
+
+    registry.refresh(repoAtom);
+    yield* AtomRegistry.getResult(registry, repoAtom, { suspendOnWaiting: true });
+    expect(repoFlags).toEqual([false, true, false]);
+
+    atoms.forceRefresh(registry, otherAtom);
+    yield* AtomRegistry.getResult(registry, otherAtom, { suspendOnWaiting: true });
+    expect(otherFlags).toEqual([false, true]);
+
+    registry.refresh(otherAtom);
+    yield* AtomRegistry.getResult(registry, otherAtom, { suspendOnWaiting: true });
+    expect(otherFlags).toEqual([false, true, false]);
+    unmountRepo();
+    unmountOther();
+  }),
+);

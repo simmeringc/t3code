@@ -1,12 +1,22 @@
 import {
   AuthOrchestrationReadScope,
+  type CiGetRepoStatusInput,
+  type CiListAllReposStatusInput,
   type EnvironmentId,
   sessionGrantsScope,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { request } from "../rpc/client.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "./runtime.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
 export function createRepoCiEnvironmentAtoms<R, E>(
@@ -16,6 +26,89 @@ export function createRepoCiEnvironmentAtoms<R, E>(
   const refreshTokenAtom = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
   const refreshTrigger = ({ environmentId }: { environmentId: EnvironmentId }) =>
     refreshTokenAtom(environmentId);
+  // Atoms owed an explicit forceRefresh: their next read skips server caches without changing keys.
+  const pendingRefreshes = new WeakMap<
+    AtomRegistry.AtomRegistry,
+    WeakMap<Atom.Atom<unknown>, symbol>
+  >();
+  const owe = (registry: AtomRegistry.AtomRegistry, atom: Atom.Atom<unknown>) => {
+    let pending = pendingRefreshes.get(registry);
+    if (pending === undefined) {
+      pending = new WeakMap();
+      pendingRefreshes.set(registry, pending);
+    }
+    pending.set(atom, Symbol());
+  };
+  const readOwing = Effect.fn("RepoCiEnvironment.readOwing")(function* <A, ERead, RRead>(
+    atom: Atom.Atom<unknown>,
+    read: (forceRefresh: boolean) => Effect.Effect<A, ERead, RRead>,
+  ) {
+    const pending = pendingRefreshes.get(yield* AtomRegistry.AtomRegistry);
+    const intent = pending?.get(atom);
+    if (pending === undefined || intent === undefined) return yield* read(false);
+    return yield* read(true).pipe(
+      // Invalidation interrupts the read; its replacement still owes the explicit refresh.
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (!Exit.hasInterrupts(exit) && pending.get(atom) === intent) pending.delete(atom);
+        }),
+      ),
+    );
+  });
+  const forceRefresh = (registry: AtomRegistry.AtomRegistry, atom: Atom.Atom<unknown>) => {
+    owe(registry, atom);
+    registry.refresh(atom);
+  };
+  type RepoStatusRequest = ReturnType<typeof request<typeof WS_METHODS.ciGetRepoStatus>>;
+  const repoStatus: ReturnType<
+    typeof createEnvironmentRpcQueryAtomFamily<R, E, typeof WS_METHODS.ciGetRepoStatus>
+  > = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:repo-ci:status",
+    idleTtlMs: 0,
+    refreshTrigger,
+    execute: Effect.fnUntraced(function* (
+      input: CiGetRepoStatusInput,
+    ): Effect.fn.Return<
+      Effect.Success<RepoStatusRequest>,
+      Effect.Error<RepoStatusRequest>,
+      Effect.Services<RepoStatusRequest> | AtomRegistry.AtomRegistry
+    > {
+      const {
+        target: { environmentId },
+      } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      return yield* readOwing(repoStatus({ environmentId, input }), (forced) =>
+        request(WS_METHODS.ciGetRepoStatus, {
+          ...input,
+          forceRefresh: forced || input.forceRefresh === true,
+        }),
+      );
+    }),
+  });
+  type AllReposRequest = ReturnType<typeof request<typeof WS_METHODS.ciListAllReposStatus>>;
+  const allReposStatus: ReturnType<
+    typeof createEnvironmentRpcQueryAtomFamily<R, E, typeof WS_METHODS.ciListAllReposStatus>
+  > = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:repo-ci:all",
+    idleTtlMs: 0,
+    refreshTrigger,
+    execute: Effect.fnUntraced(function* (
+      input: CiListAllReposStatusInput,
+    ): Effect.fn.Return<
+      Effect.Success<AllReposRequest>,
+      Effect.Error<AllReposRequest>,
+      Effect.Services<AllReposRequest> | AtomRegistry.AtomRegistry
+    > {
+      const {
+        target: { environmentId },
+      } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      return yield* readOwing(allReposStatus({ environmentId, input }), (forced) =>
+        request(WS_METHODS.ciListAllReposStatus, {
+          ...input,
+          forceRefresh: forced || input.forceRefresh === true,
+        }),
+      );
+    }),
+  });
   const rerunFailedJobs = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:repo-ci:rerun-failed-jobs",
     tag: WS_METHODS.ciRerunFailedJobs,
@@ -42,24 +135,15 @@ export function createRepoCiEnvironmentAtoms<R, E>(
     ),
     canRerunAtom: rerunFailedJobs.permissionAtom,
     refreshTokenAtom,
-    repoStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:repo-ci:status",
-      tag: WS_METHODS.ciGetRepoStatus,
-      idleTtlMs: 0,
-      refreshTrigger,
-    }),
+    forceRefresh,
+    repoStatus,
     runJobs: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:repo-ci:jobs",
       tag: WS_METHODS.ciGetRunJobs,
       idleTtlMs: 0,
       refreshTrigger,
     }),
-    allReposStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:repo-ci:all",
-      tag: WS_METHODS.ciListAllReposStatus,
-      idleTtlMs: 0,
-      refreshTrigger,
-    }),
+    allReposStatus,
     rerunFailedJobs,
   };
 }
