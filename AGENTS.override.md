@@ -37,7 +37,7 @@ Keep the diff against upstream as small as possible. On every stable rebase, che
 12. **Ported open upstream perf PRs (2 commits; 4 earlier PRs `#55557`, `#56361`, `#56362`, `#56436` landed upstream and were dropped):**
     - **Pause hidden Diagnostics telemetry polling** (`apps/web/src/hooks/useDocumentVisible.ts`, `apps/web/src/lib/resourceTelemetryState.ts`, `apps/web/src/components/settings/DiagnosticsSettings.tsx`, `apps/web/src/lib/resourceTelemetryState.browser.test.tsx`) — _(Upstream PR `pingdotgg/t3code#56363` — drop once merged and included in base.)_
     - **Use existing 32px PNG browser favicon** (`apps/web/index.html`) — _(Upstream PR `pingdotgg/t3code#56459` — drop once merged and included in base.)_
-13. **Local build/sign/install script** (`scripts/local-rebuild.sh`) — Supports full rebuild, `--build-only` (while app runs), instant APFS `--install-built` swap (after `⌘Q`, <1s), and optional `--backup-db` (DB snapshots also run automatically when crossing an upstream version bump; no `.zip` app backups since Git tracks every commit).
+13. **Local build/sign/install script** (`scripts/local-rebuild.sh`) — Supports full rebuild, `--build-only` (while app runs), instant APFS `--install-built` swap (after `⌘Q`, <1s) that auto-launches `/Applications/T3.app` (pass `--no-open` to skip launching), and optional `--backup-db` (DB snapshots also run automatically when crossing an upstream version bump; no `.zip` app backups since Git tracks every commit).
 14. **Local playbook** (`AGENTS.override.md`) — This file.
 
 ---
@@ -73,7 +73,7 @@ Never replace `/Applications/T3.app` or touch `~/.t3/userdata/statev2.sqlite` wh
    ```sh
    ./scripts/local-rebuild.sh --install-built
    ```
-3. Click your existing **`T3`** Dock icon. Your Dock pin, Mac permissions, settings, logins, and conversations stay intact.
+   `local-rebuild.sh` swaps `/Applications/T3.app`, cleans `release/`, and automatically reopens **`T3`** (pass `--no-open` if you want to skip relaunching). Your Dock pin, Mac permissions, settings, logins, and conversations stay intact.
 
 _(If `T3` is already quit, plain `./scripts/local-rebuild.sh` runs both stages in one step.)_
 
@@ -117,7 +117,7 @@ PATH="/opt/homebrew/bin:$PATH" vp test run \
 ./scripts/local-rebuild.sh --build-only
 ```
 
-Then quit `T3` (`⌘Q`), verify no T3 processes remain, create a pinned standalone SQLite `.backup` (required whenever migrations run, especially on same-version `upstream/main` snapshots where `local-rebuild.sh` does not see a version bump), install with `--backup-db`, and reopen from the Dock:
+Then quit `T3` (`⌘Q`), verify no T3 processes remain, create a pinned standalone SQLite `.backup` (required whenever migrations run, especially on same-version `upstream/main` snapshots where `local-rebuild.sh` does not see a version bump), and run `--install-built --backup-db` (which swaps `/Applications/T3.app` and automatically reopens **`T3`**):
 
 ```sh
 pgrep -lf '/Applications/T3\.app|statev2\.sqlite' || true
