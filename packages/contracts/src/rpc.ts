@@ -449,6 +449,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import * as RepoCi from "./repoCi.ts";
 import { PlanBoardError, PlanBoardGetInput, PlanBoardGetResult } from "./planBoard.ts";
 import {
   RecapError,
@@ -711,6 +712,10 @@ export const WS_METHODS = {
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
+  ciGetRepoStatus: "ci.getRepoStatus",
+  ciGetRunJobs: "ci.getRunJobs",
+  ciListAllReposStatus: "ci.listAllReposStatus",
+  ciRerunFailedJobs: "ci.rerunFailedJobs",
   plansGetBoard: "plans.getBoard",
   recapGet: "recap.get",
   recapRefresh: "recap.refresh",
@@ -1350,6 +1355,30 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsCiGetRepoStatusRpc = Rpc.make(WS_METHODS.ciGetRepoStatus, {
+  payload: RepoCi.CiGetRepoStatusInput,
+  success: RepoCi.CiGetRepoStatusResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsCiGetRunJobsRpc = Rpc.make(WS_METHODS.ciGetRunJobs, {
+  payload: RepoCi.CiGetRunJobsInput,
+  success: RepoCi.CiGetRunJobsResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsCiListAllReposStatusRpc = Rpc.make(WS_METHODS.ciListAllReposStatus, {
+  payload: RepoCi.CiListAllReposStatusInput,
+  success: RepoCi.CiListAllReposStatusResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsCiRerunFailedJobsRpc = Rpc.make(WS_METHODS.ciRerunFailedJobs, {
+  payload: RepoCi.CiRerunFailedJobsInput,
+  success: RepoCi.CiRerunFailedJobsResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
 });
 
 const WsPlansGetBoardRpc = Rpc.make(WS_METHODS.plansGetBoard, {
@@ -2891,6 +2920,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsCiGetRepoStatusRpc,
+  WsCiGetRunJobsRpc,
+  WsCiListAllReposStatusRpc,
+  WsCiRerunFailedJobsRpc,
   WsPlansGetBoardRpc,
   WsRecapGetRpc,
   WsRecapRefreshRpc,

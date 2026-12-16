@@ -10,6 +10,7 @@ import { HttpClient } from "effect/http";
 
 import { definition } from "../shared/definition.ts";
 
+import * as GitHubCiReader from "./GitHubCiReader.ts";
 import * as GitHubAppAccess from "./GitHubAppAccess.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
@@ -105,6 +106,7 @@ const makeInstance = Effect.gen(function* () {
       sourceControl: GitHubSourceControlProvider.make,
       discovery: GitHubSourceControlProvider.makeDiscovery,
       pullRequests: GitHubPullRequestProvider.make,
+      ci: GitHubCiReader.make,
       issues: GitHubIssueTracker.make,
       fetchMedia: GitHubMediaFetch.make.pipe(
         Effect.provideService(HttpClient.HttpClient, mediaHttpClient),

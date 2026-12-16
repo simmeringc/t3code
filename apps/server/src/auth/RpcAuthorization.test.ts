@@ -1021,3 +1021,82 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("keeps all three CI reads and the rerun write independently authorized", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.ciGetRepoStatus,
+      WS_METHODS.ciGetRunJobs,
+      WS_METHODS.ciListAllReposStatus,
+      WS_METHODS.ciRerunFailedJobs,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const fetchedAt = "2026-01-01T00:00:00Z";
+    const client = (
+      scope: typeof AuthOrchestrationReadScope | typeof AuthSourceControlWriteScope,
+    ) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.ciGetRepoStatus, () =>
+              Effect.succeed({
+                state: "not_github" as const,
+                repository: null,
+                currentBranch: null,
+                defaultBranch: null,
+                currentBranchRuns: [],
+                defaultBranchRuns: [],
+                deployments: [],
+                fetchedAt,
+                rateLimitResetAt: null,
+                errorMessage: null,
+              }),
+            ),
+            group.toLayerHandler(WS_METHODS.ciGetRunJobs, () =>
+              Effect.succeed({ jobs: [], totalCount: 0, truncated: false, fetchedAt }),
+            ),
+            group.toLayerHandler(WS_METHODS.ciListAllReposStatus, () =>
+              Effect.succeed({ repos: [], capped: false, fetchedAt }),
+            ),
+            group.toLayerHandler(WS_METHODS.ciRerunFailedJobs, () =>
+              Effect.succeed({ outcome: "accepted" as const, message: "accepted" }),
+            ),
+            RpcAuthorization.layer([scope]),
+          ),
+        ),
+      );
+    const reader = yield* client(AuthOrchestrationReadScope);
+    const writer = yield* client(AuthSourceControlWriteScope);
+    const target = {
+      projectId: ProjectId.make("active"),
+      runId: 1,
+      runAttempt: 1,
+      headSha: "a".repeat(40),
+    };
+    const reads = (rpc: typeof reader) =>
+      [
+        rpc[WS_METHODS.ciGetRepoStatus](target),
+        rpc[WS_METHODS.ciGetRunJobs](target),
+        rpc[WS_METHODS.ciListAllReposStatus]({}),
+      ] as const;
+    for (const read of reads(reader)) expect((yield* read).fetchedAt).toBe(fetchedAt);
+    for (const error of yield* Effect.all(reads(writer), { mode: "result" }))
+      expect(error).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: AuthOrchestrationReadScope,
+        },
+      });
+    expect(yield* reader[WS_METHODS.ciRerunFailedJobs](target).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSourceControlWriteScope,
+    });
+    expect((yield* writer[WS_METHODS.ciRerunFailedJobs](target)).outcome).toBe("accepted");
+  }),
+);
