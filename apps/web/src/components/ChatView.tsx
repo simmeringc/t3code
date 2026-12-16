@@ -371,8 +371,10 @@ import {
   effectiveRightPanelMaximized,
   effectiveRightPanelOpen,
   effectiveTerminalOpen,
+  effectiveThreadDetailsPopoverOpen,
   inactiveZen,
   useZenModeStore,
+  wasOpenedFromClosed,
 } from "../zenModeStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
@@ -2329,8 +2331,8 @@ export default function ChatView(props: ChatViewProps) {
     addTerminalSurfaceStable,
     closePanelTerminalStable,
     lastInvokedScriptByProjectId,
-    runProjectScriptStable,
-    runShellCommandStable,
+    runProjectScriptStable: runStoredProjectScript,
+    runShellCommandStable: runStoredShellCommand,
     splitPanelTerminalStable,
     splitPanelTerminalVerticalStable,
     toggleTerminalVisibilityStable: toggleStoredTerminal,
@@ -2353,9 +2355,51 @@ export default function ChatView(props: ChatViewProps) {
     setTerminalUiLaunchContext,
     setThreadError,
   });
+  const revealTerminalAfterLaunch = (wasStoredOpen: boolean) => {
+    if (!zen.active || zenModeScope !== "all" || !activeThreadRef) return;
+    const isNowStoredOpen = selectThreadTerminalUiState(
+      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+      activeThreadRef,
+    ).terminalOpen;
+    if (!isNowStoredOpen) return;
+    const zenStore = useZenModeStore.getState();
+    if (!wasStoredOpen && activeThreadKey) {
+      zenStore.markOpenedFromClosed("terminal", activeThreadKey);
+    }
+    zenStore.setVisible("terminal", true);
+  };
+  const runProjectScriptStable = useStableCallback(
+    (...args: Parameters<typeof runStoredProjectScript>) => {
+      const wasStoredOpen = terminalUiState.terminalOpen;
+      const result = runStoredProjectScript(...args);
+      if (canOperateTerminal) revealTerminalAfterLaunch(wasStoredOpen);
+      return result;
+    },
+  );
+  const runShellCommandStable = useStableCallback(
+    (...args: Parameters<typeof runStoredShellCommand>) => {
+      const wasStoredOpen = terminalUiState.terminalOpen;
+      runStoredShellCommand(...args);
+      if (canOperateTerminal) revealTerminalAfterLaunch(wasStoredOpen);
+    },
+  );
   const toggleTerminalVisibilityStable = useStableCallback(() => {
     if (zen.active && zenModeScope === "all") {
-      useZenModeStore.getState().setVisible("terminal", !terminalOpen);
+      const zenStore = useZenModeStore.getState();
+      if (terminalOpen) {
+        if (activeThreadKey && wasOpenedFromClosed(zenStore, "terminal", activeThreadKey)) {
+          zenStore.clearOpenedFromClosed("terminal", activeThreadKey);
+          zenStore.setVisible("terminal", false);
+          toggleStoredTerminal();
+          return;
+        }
+        zenStore.setVisible("terminal", false);
+        return;
+      }
+      if (!terminalUiState.terminalOpen && activeThreadKey) {
+        zenStore.markOpenedFromClosed("terminal", activeThreadKey);
+      }
+      zenStore.setVisible("terminal", true);
       if (terminalUiState.terminalOpen) return;
     }
     toggleStoredTerminal();
@@ -2407,11 +2451,10 @@ export default function ChatView(props: ChatViewProps) {
       threadPanelPresentation,
     ),
   );
-  const threadPanelOpen = effectiveInlineThreadDetailsVisible(
-    zen,
-    storedThreadPanelOpen,
-    threadPanelPresentation,
-  );
+  const threadPanelOpen =
+    threadPanelPresentation === "inline"
+      ? effectiveInlineThreadDetailsVisible(zen, storedThreadPanelOpen)
+      : effectiveThreadDetailsPopoverOpen(zen, activeThreadKey, storedThreadPanelOpen);
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
     (activeThreadShell ?? activeThread)?.pullRequests ?? [],
@@ -2894,9 +2937,18 @@ export default function ChatView(props: ChatViewProps) {
         previous.userActionRevisionByThreadKey[activeThreadKey]
       )
         return;
-      const panel = next.byThreadKey[activeThreadKey];
-      if (panel?.isOpen || panel !== previous.byThreadKey[activeThreadKey]) {
-        useZenModeStore.getState().setVisible("rightPanel", panel?.isOpen ?? false);
+      const prevOpen = previous.byThreadKey[activeThreadKey]?.isOpen === true;
+      const nextPanel = next.byThreadKey[activeThreadKey];
+      const nextOpen = nextPanel?.isOpen === true;
+      const zenStore = useZenModeStore.getState();
+      if (!prevOpen && nextOpen) {
+        zenStore.markOpenedFromClosed("rightPanel", activeThreadKey);
+        zenStore.setVisible("rightPanel", true);
+      } else if (prevOpen && !nextOpen) {
+        zenStore.clearOpenedFromClosed("rightPanel", activeThreadKey);
+        zenStore.setVisible("rightPanel", false);
+      } else if (nextOpen || nextPanel !== previous.byThreadKey[activeThreadKey]) {
+        zenStore.setVisible("rightPanel", nextOpen);
       }
     });
   }, [activeThreadKey, backgroundThread, zenControlsPanel]);
@@ -2925,11 +2977,46 @@ export default function ChatView(props: ChatViewProps) {
   } = useRightPanelActions({
     ...(zen.active
       ? {
-          toggleDetailsPresentation: () =>
-            useZenModeStore.getState().setVisible("threadDetails", !threadPanelOpen),
+          toggleDetailsPresentation: () => {
+            const zenStore = useZenModeStore.getState();
+            if (threadPanelPresentation === "popover") {
+              if (activeThreadKey) {
+                zenStore.setThreadDetailsPopoverOpen(activeThreadKey, !threadPanelOpen);
+              }
+              return;
+            }
+            if (threadPanelOpen) {
+              if (
+                activeThreadRef &&
+                activeThreadKey &&
+                wasOpenedFromClosed(zenStore, "threadDetails", activeThreadKey)
+              ) {
+                zenStore.clearOpenedFromClosed("threadDetails", activeThreadKey);
+                zenStore.setVisible("threadDetails", false);
+                useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "inline", false);
+                return;
+              }
+              zenStore.setVisible("threadDetails", false);
+              return;
+            }
+            if (!storedInlineOpen && activeThreadRef && activeThreadKey) {
+              zenStore.markOpenedFromClosed("threadDetails", activeThreadKey);
+              useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "inline", true);
+            }
+            zenStore.setVisible("threadDetails", true);
+          },
           togglePanelPresentation: (kind) => {
-            if (!zenControlsPanel || (kind && selectedSurface?.kind !== kind)) return false;
-            useZenModeStore.getState().setVisible("rightPanel", !rightPanelOpen);
+            if (!zenControlsPanel || !rightPanelState.isOpen) return false;
+            if (kind && selectedSurface?.kind !== kind) return false;
+            const zenStore = useZenModeStore.getState();
+            if (
+              rightPanelOpen &&
+              activeThreadKey &&
+              wasOpenedFromClosed(zenStore, "rightPanel", activeThreadKey)
+            ) {
+              return false;
+            }
+            zenStore.setVisible("rightPanel", !rightPanelOpen);
             return true;
           },
         }
@@ -3356,7 +3443,33 @@ export default function ChatView(props: ChatViewProps) {
     commands: {
       ...terminalShortcuts,
       ...(zen.active && zenModeScope === "all"
-        ? { "terminal.toggle": toggleTerminalVisibilityStable }
+        ? {
+            "terminal.toggle": toggleTerminalVisibilityStable,
+            "terminal.new": (context) => {
+              const wasStoredOpen = terminalUiState.terminalOpen;
+              const result = terminalShortcuts["terminal.new"](context);
+              if (context.terminalFocusOwner !== "right-panel" && result !== false) {
+                revealTerminalAfterLaunch(wasStoredOpen);
+              }
+              return result;
+            },
+            "terminal.split": (context) => {
+              const wasStoredOpen = terminalUiState.terminalOpen;
+              const result = terminalShortcuts["terminal.split"](context);
+              if (context.terminalFocusOwner !== "right-panel" && result !== false) {
+                revealTerminalAfterLaunch(wasStoredOpen);
+              }
+              return result;
+            },
+            "terminal.splitVertical": (context) => {
+              const wasStoredOpen = terminalUiState.terminalOpen;
+              const result = terminalShortcuts["terminal.splitVertical"](context);
+              if (context.terminalFocusOwner !== "right-panel" && result !== false) {
+                revealTerminalAfterLaunch(wasStoredOpen);
+              }
+              return result;
+            },
+          }
         : {}),
       ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
@@ -4847,7 +4960,17 @@ export default function ChatView(props: ChatViewProps) {
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={
             zenControlsPanel
-              ? () => useZenModeStore.getState().setVisible("rightPanel", false)
+              ? () => {
+                  const zenStore = useZenModeStore.getState();
+                  if (
+                    activeThreadKey &&
+                    wasOpenedFromClosed(zenStore, "rightPanel", activeThreadKey)
+                  ) {
+                    closePreviewPanelStable();
+                    return;
+                  }
+                  zenStore.setVisible("rightPanel", false);
+                }
               : closePreviewPanelStable
           }
           open={rightPanelOpen}
