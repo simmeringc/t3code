@@ -38,7 +38,6 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     sheetAnimationDurationMs,
     onCloseSheet,
     maximized,
-    layoutControls,
     ...tabs
   } = props;
   const inlineSize = usePreviewPanelInlineSize({

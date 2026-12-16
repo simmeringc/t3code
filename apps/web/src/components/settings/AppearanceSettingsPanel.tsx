@@ -1,9 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
+import { shortcutLabelForCommand } from "../../keybindings";
+import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useZenModeStore } from "../../zenModeStore";
+import { Kbd } from "../ui/kbd";
 import type { CSSProperties } from "react";
 import { useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
+  type ZenModeScope,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
@@ -78,6 +84,12 @@ function environmentIdentificationOptions(
   ];
 }
 
+const ZEN_SCOPE_LABELS: Record<ZenModeScope, string | Msg> = {
+  sidebars: msg("Sidebars"),
+  "sidebars-and-right-panel": msg("Sidebars and right panel"),
+  all: msg("Sidebars, right panel and terminal"),
+};
+
 const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
   wide: msg("Wide"),
@@ -96,6 +108,11 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
 };
 
 export function AppearanceSettingsPanel() {
+  const zenActive = useZenModeStore((state) => state.active);
+  const zenShortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "workspace.toggleZen",
+  );
   const searchableSetting = useSearchableSetting();
   const {
     appearanceMode,
@@ -290,6 +307,76 @@ export function AppearanceSettingsPanel() {
               checked={settings.sharedPanelWidth}
               onCheckedChange={(checked) => updateSettings({ sharedPanelWidth: Boolean(checked) })}
               aria-label={gt`Use the same right panel width in every thread`}
+            />
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("zen-mode")}
+          description={gt`Hide panels to focus on the conversation. Zen mode lasts for this session only.`}
+          control={
+            <div className="flex items-center gap-2">
+              {zenShortcut ? <Kbd>{zenShortcut}</Kbd> : null}
+              <Switch
+                checked={zenActive}
+                onCheckedChange={() => useZenModeStore.getState().toggle()}
+                aria-label={gt`Zen mode`}
+              />
+            </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("zen-mode-scope")}
+          description={gt`Choose what to hide. Sidebars include the thread list and inline thread details.`}
+          resetAction={
+            settings.zenModeScope !== DEFAULT_UNIFIED_SETTINGS.zenModeScope ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Zen mode scope to default`}
+                onClick={() =>
+                  updateSettings({ zenModeScope: DEFAULT_UNIFIED_SETTINGS.zenModeScope })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.zenModeScope}
+              onValueChange={(value) => {
+                if (value === "sidebars" || value === "sidebars-and-right-panel" || value === "all")
+                  updateSettings({ zenModeScope: value });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Zen mode scope`}>
+                <SelectValue>{m(ZEN_SCOPE_LABELS[settings.zenModeScope])}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {(["sidebars", "sidebars-and-right-panel", "all"] as const).map((scope) => (
+                  <SelectItem key={scope} value={scope}>
+                    {m(ZEN_SCOPE_LABELS[scope])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("zen-mode-expand-chat")}
+          description={gt`Use Wide instead of Comfortable while Zen mode is on. Full width stays unchanged.`}
+          resetAction={
+            settings.zenModeExpandChat !== DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset chat expansion in Zen mode to default`}
+                onClick={() =>
+                  updateSettings({ zenModeExpandChat: DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.zenModeExpandChat}
+              onCheckedChange={(checked) => updateSettings({ zenModeExpandChat: checked })}
+              aria-label={gt`Expand chat width in Zen mode`}
             />
           }
         />

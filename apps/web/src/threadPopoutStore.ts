@@ -170,6 +170,8 @@ function mirrorDocumentStyles(child: Document): () => void {
     for (const name of source.getAttributeNames()) {
       child.documentElement.setAttribute(name, source.getAttribute(name) ?? "");
     }
+    if (source.dataset.baseChatWidth)
+      child.documentElement.dataset.chatWidth = source.dataset.baseChatWidth;
     child.documentElement.classList.toggle("wco", overlay?.visible === true);
   };
   syncHead();

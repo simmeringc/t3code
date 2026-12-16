@@ -12,6 +12,11 @@ import { ScrollArea } from "../ui/scroll-area";
 import { cn } from "../../lib/utils";
 import { Popover, PopoverPopup, PopoverCreateHandle } from "../ui/popover";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import {
+  effectiveInlineThreadDetailsVisible,
+  inactiveZen,
+  useZenModeStore,
+} from "../../zenModeStore";
 import { useChatCanvas } from "./ChatCanvasContext";
 import {
   THREAD_DETAILS_CARD_GAP,
@@ -45,11 +50,19 @@ export function ThreadDetailsCard({
   const placement = canvas?.detailsCardPlacement ?? null;
   const mode = placement ? "inline" : "popover";
   const topInset = canvas?.detailsCardTopInset ?? 0;
-  const inlineOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
+  const zen = useZenModeStore((state) => (ownerDocument === document ? state : inactiveZen));
+  const inlineOpen = effectiveInlineThreadDetailsVisible(
+    zen,
+    useRightPanelStore((state) =>
+      selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
+    ),
   );
-  const popoverOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
+  const popoverOpen = effectiveInlineThreadDetailsVisible(
+    zen,
+    useRightPanelStore((state) =>
+      selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
+    ),
+    "popover",
   );
   const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
@@ -69,11 +82,11 @@ export function ThreadDetailsCard({
   // opened as a popover before it measured can turn out to fit beside a preview.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the open flag in the right panel store from popover to inline when the derived mode turns inline
   useLayoutEffect(() => {
-    if (mode !== "inline" || !popoverOpen) return;
+    if (zen.active || mode !== "inline" || !popoverOpen) return;
     const panels = useRightPanelStore.getState();
     panels.setThreadPanelOpen(threadRef, "popover", false);
     panels.setThreadPanelOpen(threadRef, "inline", true);
-  }, [mode, popoverOpen, threadRef]);
+  }, [mode, popoverOpen, threadRef, zen.active]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
   // Re-measures when the density or measurement key changes, so each density's
@@ -159,6 +172,10 @@ export function ThreadDetailsCard({
               : null;
         if (!open && target instanceof Element && target.closest("[data-thread-find-bar]")) {
           details.cancel();
+          return;
+        }
+        if (zen.active) {
+          useZenModeStore.getState().setVisible("threadDetails", open);
           return;
         }
         useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", open);

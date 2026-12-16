@@ -583,6 +583,14 @@ export function isSidebarToggleShortcut(
   );
 }
 
+export function isZenModeToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "workspace.toggleZen", options);
+}
+
 export function isRecapToggleShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,

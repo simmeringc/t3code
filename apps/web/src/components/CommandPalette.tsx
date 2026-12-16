@@ -76,6 +76,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  FocusIcon,
   InboxIcon,
   FolderTreeIcon,
   MessageSquareDashedIcon,
@@ -2063,6 +2064,18 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "recap.toggle",
     run: async () => {
       dispatchMenuAction("recap.toggle");
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-zen",
+    title: gt`Toggle Zen mode`,
+    searchTerms: ["zen", "focus mode", "hide panels", "distraction free"],
+    icon: <FocusIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "workspace.toggleZen",
+    run: async () => {
+      dispatchMenuAction("workspace.toggleZen");
     },
   });
 

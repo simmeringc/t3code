@@ -62,6 +62,7 @@ type WhenToken =
 
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+b", command: "sidebar.toggle" },
+  { key: "cmd+ctrl+alt+shift+z", command: "workspace.toggleZen", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+i", command: "recap.toggle", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+b", command: "sidebar.toggleBoring", when: "isMac" },
   { key: "f6", command: "workspace.focusNext" },

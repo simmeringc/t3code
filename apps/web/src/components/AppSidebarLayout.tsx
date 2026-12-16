@@ -12,6 +12,13 @@ import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/re
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { CommandCenterOverlay } from "./recap/CommandCenterOverlay";
+import {
+  effectiveSidebarOpen,
+  effectiveRightPanelOpen,
+  effectiveTerminalOpen,
+  useZenModeStore,
+} from "../zenModeStore";
+import { registerZenShellCommands } from "./zenShortcuts";
 import { registerRecapShellCommands, useRecapQuietPrewarm } from "./recap/recapShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
@@ -147,15 +154,27 @@ function isKeybindingCaptureTarget(event: KeyboardEvent) {
 function readRoutePanelsOpen(router: AnyRouter) {
   const routeThreadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
   if (!routeThreadRef) return { terminalOpen: false, previewOpen: false, rightPanelOpen: false };
+  const zen = useZenModeStore.getState();
+  const { zenModeScope } = getClientSettings();
+  const rightPanelOpen = effectiveRightPanelOpen(
+    zen,
+    zenModeScope,
+    isRightPanelOpen(routeThreadRef),
+  );
   return {
-    terminalOpen: selectThreadTerminalUiState(
-      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
-      routeThreadRef,
-    ).terminalOpen,
+    terminalOpen: effectiveTerminalOpen(
+      zen,
+      zenModeScope,
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        routeThreadRef,
+      ).terminalOpen,
+    ),
     previewOpen:
+      rightPanelOpen &&
       selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, routeThreadRef) ===
-      "preview",
-    rightPanelOpen: isRightPanelOpen(routeThreadRef),
+        "preview",
+    rightPanelOpen,
   };
 }
 
@@ -312,6 +331,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
     "expanded";
   const disposers = [
+    registerZenShellCommands(),
     registerRecapShellCommands(),
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
@@ -479,6 +499,9 @@ export function AppSidebarLayout({
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
+  const zenSidebar = useZenModeStore((state) =>
+    state.active ? effectiveSidebarOpen(state, false) : undefined,
+  );
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
@@ -511,6 +534,14 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
+        desktopPresentation={
+          zenSidebar === undefined
+            ? undefined
+            : {
+                open: zenSidebar,
+                setOpen: (open) => useZenModeStore.getState().setVisible("sidebar", open),
+              }
+        }
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >

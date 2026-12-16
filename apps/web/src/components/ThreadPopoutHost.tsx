@@ -101,6 +101,15 @@ function startPopoutWindow(view: Window): () => void {
     event.stopPropagation();
     moveWorkspaceFocus(direction, undefined, view.document);
   };
+  const revealAndDispatch =
+    (command: "recap.toggle" | "workspace.toggleZen") => (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || event.isComposing) return;
+      void Promise.resolve(window.desktopBridge?.revealWindow())
+        .catch(() => undefined)
+        .then(() => dispatchMenuAction(command));
+    };
   const stops = [
     startWorkspaceFocusIn(view.document),
     registerCommands(commands, { view }),
@@ -109,14 +118,8 @@ function startPopoutWindow(view: Window): () => void {
       {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
-        "recap.toggle": (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.repeat || event.isComposing) return;
-          void Promise.resolve(window.desktopBridge?.revealWindow())
-            .catch(() => undefined)
-            .then(() => dispatchMenuAction("recap.toggle"));
-        },
+        "recap.toggle": revealAndDispatch("recap.toggle"),
+        "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
         "project.addLocal": (event) => {
           const bridge = window.desktopBridge;
           if (bridge?.pickFolder === undefined) return false;

@@ -207,6 +207,16 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds the session switch and both Zen preferences in Appearance", () => {
+    for (const [query, id] of [
+      ["focus mode", "zen-mode"],
+      ["zen mode scope", "zen-mode-scope"],
+      ["expand chat width in zen mode", "zen-mode-expand-chat"],
+    ] as const) {
+      expect(searchSettings(query)[0]).toMatchObject({ id, to: "/settings/appearance" });
+    }
+  });
+
   it("routes Recap preferences to their matching settings pages", () => {
     for (const [query, id, section] of [
       ["recap sidebar badge", "recap-sidebar-badge", "general"],
