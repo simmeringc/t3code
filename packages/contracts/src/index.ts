@@ -64,6 +64,7 @@ export * from "./mcpApps.ts";
 export * from "./browserImport.ts";
 export * from "./browserProfile.ts";
 export * from "./device.ts";
+export * from "./repoCi.ts";
 export * from "./planBoard.ts";
 export * from "./recap.ts";
 export * from "./localPorts.ts";

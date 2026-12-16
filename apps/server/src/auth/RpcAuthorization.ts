@@ -43,6 +43,9 @@ import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 export const RPC_REQUIRED_SCOPES = {
+  [WS_METHODS.ciGetRepoStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.ciGetRunJobs]: AuthOrchestrationReadScope,
+  [WS_METHODS.ciListAllReposStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.recapGet]: AuthOrchestrationReadScope,
   ...CLIENT_GUARDED_RPC_SCOPES,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,

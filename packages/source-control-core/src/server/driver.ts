@@ -1,4 +1,11 @@
 import type {
+  CiGetRepoStatusResult,
+  CiGetRunJobsResult,
+  CiRerunFailedJobsInput,
+  CiRerunFailedJobsResult,
+  RepoCiError,
+  RepoCiRepositoryIdentity,
+  RepoCiSummary,
   SourceControlAppAccess,
   SourceControlProviderKind,
   SourceControlSignInError,
@@ -51,7 +58,33 @@ export interface SourceControlSignIn {
   ) => Effect.Effect<SourceControlAppAccess["status"]>;
 }
 
+export interface SourceControlCiReader {
+  readonly resolveRepository: (input: {
+    readonly remotes: string;
+    readonly resolved: string;
+  }) => Effect.Effect<RepoCiRepositoryIdentity | null>;
+  readonly getRepoStatus: (input: {
+    readonly repository: RepoCiRepositoryIdentity;
+    readonly currentBranch: string | null;
+    readonly includeDeployments: boolean;
+    readonly forceRefresh: boolean;
+  }) => Effect.Effect<CiGetRepoStatusResult>;
+  readonly getRunJobs: (
+    repository: RepoCiRepositoryIdentity,
+    runId: number,
+  ) => Effect.Effect<CiGetRunJobsResult, RepoCiError>;
+  readonly getRepoSummary: (
+    repository: RepoCiRepositoryIdentity,
+    maxAgeMs: number,
+  ) => Effect.Effect<Omit<RepoCiSummary, "projectId" | "projectTitle">>;
+  readonly rerunFailedJobs: (
+    repository: RepoCiRepositoryIdentity,
+    input: Pick<CiRerunFailedJobsInput, "runId" | "runAttempt" | "headSha">,
+  ) => Effect.Effect<CiRerunFailedJobsResult>;
+}
+
 export interface SourceControlDriverInstance {
+  readonly ci?: SourceControlCiReader;
   readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
   readonly discovery: SourceControlProviderDiscoverySpec;
   /** Null for a host whose pull requests this build cannot read. */
