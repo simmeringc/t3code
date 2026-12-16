@@ -458,6 +458,12 @@ export function threadTraversalDirectionFromCommand(
   return null;
 }
 
+export function doneThreadDirectionFromCommand(command: string | null): "previous" | "next" | null {
+  if (command === "thread.previousDone") return "previous";
+  if (command === "thread.nextDone") return "next";
+  return null;
+}
+
 export function isThreadNavigationShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
@@ -466,6 +472,7 @@ export function isThreadNavigationShortcut(
   const command = resolveShortcutCommand(event, keybindings, options);
   return (
     threadTraversalDirectionFromCommand(command) !== null ||
+    doneThreadDirectionFromCommand(command) !== null ||
     threadJumpIndexFromCommand(command ?? "") !== null
   );
 }
@@ -574,6 +581,14 @@ export function isSidebarToggleShortcut(
     event.ctrlKey &&
     (options?.readContext?.().terminalFocus ?? options?.context?.terminalFocus)
   );
+}
+
+export function isBoringSidebarToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.toggleBoring", options);
 }
 
 export function isOpenFavoriteEditorShortcut(

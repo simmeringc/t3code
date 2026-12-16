@@ -20,6 +20,7 @@ import {
 } from "../hooks/showThreadUndoNotice";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
+  isBoringSidebarToggleShortcut,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   resolveShortcutCommand,
@@ -33,7 +34,12 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
+import {
+  getClientSettings,
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentIdentificationMode,
+} from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
@@ -312,6 +318,11 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
     }),
+    registerMenuAction("sidebar.toggleBoring", () => {
+      void updateClientSettings({
+        boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+      });
+    }),
   ];
   return () => {
     for (const dispose of disposers) dispose();
@@ -336,12 +347,33 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   useEffect(() => {
     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
     if (!showSidebar) return;
+    const toggleBoringSidebar = () => {
+      void updateClientSettings({
+        boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+      });
+    };
+    const readShortcutContext = () => ({
+      terminalFocus: isTerminalFocused(),
+      previewFocus: isPreviewFocused(),
+      ...readRoutePanelsOpen(router),
+      usagePageOpen,
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
       ) {
+        return;
+      }
+      if (
+        isBoringSidebarToggleShortcut(event, keybindings, {
+          readContext: readShortcutContext,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBoringSidebar();
         return;
       }
       if (
@@ -355,12 +387,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       }
       if (
         !isSidebarToggleShortcut(event, keybindings, {
-          readContext: () => ({
-            terminalFocus: isTerminalFocused(),
-            previewFocus: isPreviewFocused(),
-            ...readRoutePanelsOpen(router),
-            usagePageOpen,
-          }),
+          readContext: readShortcutContext,
         })
       )
         return;

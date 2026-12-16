@@ -570,6 +570,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.recent.next": msg("Recent Threads: Next"),
   "thread.recent.previous": msg("Recent Threads: Previous"),
   "sidebar.toggle": msg("Sidebar: Toggle"),
+  "sidebar.toggleBoring": msg("Sidebar: Toggle Boring Sidebar"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),
   "terminal.toggle": msg("Terminal: Toggle"),
@@ -623,9 +624,14 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.previousTurn": msg("Thread: Previous Turn"),
   "thread.nextTurn": msg("Thread: Next Turn"),
   "thread.toggleRead": msg("Thread: Toggle Read/Unread"),
+  "thread.previousDone": msg("Thread: Previous Done"),
+  "thread.nextDone": msg("Thread: Next Done"),
   "thread.settle": msg("Thread: Settle"),
   "thread.pin": msg("Thread: Pin"),
   "thread.popout": msg("Thread: Pop Out into Window"),
+  "thread.rename": msg("Thread: Rename"),
+  "thread.markUnread": msg("Thread: Mark Unread"),
+  "thread.archive": msg("Thread: Archive"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),
 };
@@ -645,6 +651,7 @@ const USAGE_COMMAND_LABELS: Record<
 };
 
 const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  "project.addLocal": msg("Project: Add Local"),
   "view.reopenClosed": msg("Reopen Closed Tab"),
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),

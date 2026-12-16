@@ -19,6 +19,7 @@ import {
 import { getTerminalFocusOwner, type TerminalFocusOwner } from "../../lib/terminalFocus";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { isRightPanelShortcutBlockedByContextMenu } from "../../shortcuts/rightPanelShortcuts";
+import { isThreadShortcutEventClaimed } from "../../shortcuts/sidebarThreadShortcutBridge";
 import type { BranchToolbarHandle } from "../BranchToolbar";
 import { setThreadFindSelection } from "./threadFindStore";
 import { isInsideComposerFloatingLayer } from "./composerEventScope";
@@ -224,6 +225,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const inSideChatPane = sideChatOwnerFor(event.target) !== null;
     if (!inSideChatPane && handleFindShortcut(event)) return;
     const terminalFocusOwner = getTerminalFocusOwner(doc);
+    if (isThreadShortcutEventClaimed(event)) return;
     if (event.defaultPrevented && terminalFocusOwner === null) return;
     let cachedShortcutContext: ReturnType<ChatShortcutsInput["getShortcutContext"]> | undefined;
     const getShortcutContext = () => {

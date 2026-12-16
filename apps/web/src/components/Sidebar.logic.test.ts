@@ -19,6 +19,8 @@ import {
   getFallbackThreadIdAfterDelete,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
+  resolveCyclicThreadId,
+  resolveDoneThreadKeys,
   resolveThreadStatusPill,
   resolveSidebarDropTarget,
   sidebarMarkerId,
@@ -1154,5 +1156,95 @@ describe("applySidebarThreadDrop", () => {
         (thread) => thread.id,
       ),
     ).toEqual(["b1", "a2"]);
+  });
+});
+
+describe("Done thread cycling", () => {
+  const now = "2026-03-09T10:10:00.000Z";
+  const visited = "2026-03-09T10:01:00.000Z";
+  const woke = "2026-03-09T10:03:00.000Z";
+  const done = (id: string, overrides: ThreadFixtureOverrides = {}) =>
+    makeThread({
+      id: ThreadId.make(id),
+      latestRun: makeLatestRun(),
+      lastVisitedAt: visited,
+      ...overrides,
+    });
+  const keyOf = (id: string) =>
+    scopedThreadKey(scopeThreadRef(localEnvironmentId, ThreadId.make(id)));
+
+  it("orders unread Done rows by completion, retaining sidebar order for ties", () => {
+    const runtime = {
+      status: "running" as const,
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("provider-1"),
+      providerName: null,
+      lastError: null,
+      updatedAt: now,
+    };
+    const threads = [
+      done("older"),
+      done("newer", { latestRun: makeLatestRun({ completedAt: now }) }),
+      done("read", { lastVisitedAt: now }),
+      done("no-visit", { lastVisitedAt: null }),
+      done("woke", { snoozedUntil: woke }),
+      done("wake-seen", { snoozedUntil: woke, lastVisitedAt: woke }),
+      done("interrupted", { latestRun: { ...makeLatestRun(), status: "interrupted" } }),
+      done("approval", { hasPendingApprovals: true }),
+      done("input", { hasPendingUserInput: true }),
+      done("request", { pendingGuestMessageCount: 1 }),
+      done("working", { remoteWorking: true }),
+      done("waiting", { runtime, blockedOnThreadWait: true }),
+      done("offline", { runtime, connectionPhase: "offline" }),
+      done("plan", { interactionMode: "plan", hasActionableProposedPlan: true }),
+      done("background", {
+        pendingBackgroundTasks: [{ taskId: "job", kind: "command", awaited: true }],
+      }),
+      done("failed", {
+        latestRun: { ...makeLatestRun(), status: "failed" },
+        runtime: { ...runtime, status: "failed", lastError: "boom" },
+      }),
+      done("failed-without-runtime", { latestRun: { ...makeLatestRun(), status: "failed" } }),
+      done("archived", { archivedAt: now }),
+    ];
+    expect(resolveDoneThreadKeys(threads, { [keyOf("older")]: now }, now)).toEqual([
+      keyOf("newer"),
+      keyOf("older"),
+      keyOf("wake-seen"),
+      keyOf("plan"),
+    ]);
+  });
+
+  it("uses local visits only when the server omits the visit watermark", () => {
+    const { lastVisitedAt: _visit, ...legacy } = done("legacy");
+    const key = keyOf("legacy");
+    expect(resolveDoneThreadKeys([legacy], { [key]: visited }, now)).toEqual([key]);
+    expect(resolveDoneThreadKeys([legacy], { [key]: now }, now)).toEqual([]);
+    expect(resolveDoneThreadKeys([legacy], {}, now)).toEqual([]);
+  });
+
+  it.each(["previous", "next"] as const)(
+    "handles empty and single-item lists going %s",
+    (direction) => {
+      expect(resolveCyclicThreadId({ threadIds: [], currentThreadId: null, direction })).toBeNull();
+      expect(
+        resolveCyclicThreadId({ threadIds: ["only"], currentThreadId: "other", direction }),
+      ).toBe("only");
+      expect(
+        resolveCyclicThreadId({ threadIds: ["only"], currentThreadId: "only", direction }),
+      ).toBeNull();
+    },
+  );
+
+  it("enters from the requested end and wraps in both directions", () => {
+    const cycle = (currentThreadId: string | null, direction: "previous" | "next") =>
+      resolveCyclicThreadId({ threadIds: ["a", "b", "c"], currentThreadId, direction });
+    expect(cycle("other", "next")).toBe("a");
+    expect(cycle("other", "previous")).toBe("c");
+    expect(cycle(null, "previous")).toBe("c");
+    expect(cycle("a", "next")).toBe("b");
+    expect(cycle("b", "previous")).toBe("a");
+    expect(cycle("c", "next")).toBe("a");
+    expect(cycle("a", "previous")).toBe("c");
   });
 });

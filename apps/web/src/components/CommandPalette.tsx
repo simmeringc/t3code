@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -69,11 +70,13 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  CircleCheckIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  FolderTreeIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -1992,6 +1995,45 @@ function OpenCommandPaletteDialog(props: {
   };
   actionItems.push(addProjectAction);
 
+  if (typeof window !== "undefined" && window.desktopBridge?.pickFolder !== undefined) {
+    actionItems.push({
+      kind: "action",
+      value: "action:add-local-project",
+      searchTerms: ["add local project", "open local project", "finder", "folder", "directory"],
+      title: gt`Add local project`,
+      icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "project.addLocal",
+      run: async () => {
+        dispatchMenuAction("project.addLocal");
+      },
+    });
+  }
+
+  actionItems.push(
+    {
+      kind: "action",
+      value: "action:next-done-thread",
+      searchTerms: ["next done thread", "last done", "completed", "finished"],
+      title: gt`Next done thread`,
+      icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.nextDone",
+      run: async () => {
+        dispatchMenuAction("thread.nextDone");
+      },
+    },
+    {
+      kind: "action",
+      value: "action:previous-done-thread",
+      searchTerms: ["previous done thread", "last done", "completed", "finished"],
+      title: gt`Previous done thread`,
+      icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.previousDone",
+      run: async () => {
+        dispatchMenuAction("thread.previousDone");
+      },
+    },
+  );
+
   if (wslAddProjectEnvironmentOption) {
     actionItems.push({
       kind: "action",
@@ -2026,7 +2068,8 @@ function OpenCommandPaletteDialog(props: {
         "project folders",
         gt`Boring sidebar (group by project)`,
       ],
-      icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+      icon: <FolderTreeIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "sidebar.toggleBoring",
       run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
     });
   }

@@ -424,6 +424,36 @@ describe("DesktopApplicationMenu", () => {
     }),
   );
 
+  it.effect("exposes Add Local Project… in the File menu and dispatches project.addLocal", () =>
+    Effect.gen(function* () {
+      const selectedAction = yield* Deferred.make<string>();
+      const applicationMenuTemplate =
+        yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+
+      yield* configureMenu(selectedAction, applicationMenuTemplate, { platform: "darwin" });
+
+      const template = yield* Deferred.await(applicationMenuTemplate);
+      const fileMenu = template.find((item) => item.label === "File");
+      assert.isDefined(fileMenu);
+      if (!Array.isArray(fileMenu.submenu)) {
+        throw new Error("Expected File menu submenu to be an array.");
+      }
+
+      const addLocalProject = fileMenu.submenu.find((item) => item.label === "Add Local Project…");
+      assert.isUndefined(addLocalProject?.accelerator);
+      if (typeof addLocalProject?.click !== "function") {
+        throw new Error("Expected Add Local Project… menu item to have a click handler.");
+      }
+
+      addLocalProject.click(
+        {} as Electron.MenuItem,
+        {} as Electron.BrowserWindow,
+        {} as KeyboardEvent,
+      );
+      assert.equal(yield* Deferred.await(selectedAction), "project.addLocal");
+    }),
+  );
+
   it.effect("tells the user which update the menu check found", () =>
     Effect.gen(function* () {
       const dialog = yield* checkForUpdatesFromMacMenu({

@@ -15,6 +15,7 @@ import { usePanelAnimationSettings } from "../panelAnimations";
 import type { AppRouter } from "../router";
 import {
   type CommandHandlers,
+  dispatchMenuAction,
   registerCommands,
   runMainWindowCommand,
 } from "../shortcuts/dispatcher";
@@ -105,7 +106,21 @@ function startPopoutWindow(view: Window): () => void {
     registerCommands(commands, { view }),
     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
     registerCommands(
-      { "workspace.focusNext": moveFocus(1), "workspace.focusPrevious": moveFocus(-1) },
+      {
+        "workspace.focusNext": moveFocus(1),
+        "workspace.focusPrevious": moveFocus(-1),
+        "project.addLocal": (event) => {
+          const bridge = window.desktopBridge;
+          if (bridge?.pickFolder === undefined) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          void bridge
+            .revealWindow()
+            .catch(() => undefined)
+            .finally(() => dispatchMenuAction("project.addLocal"));
+        },
+      },
       { view, capture: true },
     ),
   ];
