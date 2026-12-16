@@ -71,18 +71,31 @@ const protectedNames = new Set([
   "copilot",
   "t3",
   "t3 helper",
+  "t3 code",
+  "t3 code helper",
   "t3code",
+  "t3-resource-monitor",
   "electron",
   "electron helper",
   "herdr",
+  "herdr helper",
   "herdr-core",
   "hc",
+  "tailscale",
   "tailscaled",
+  "ipnextension",
+  "antigravity-acp",
+  "codex-code-mode-host",
+  "controlcenter",
+  "rapportd",
   "sshd",
   "launchd",
   "loginwindow",
   "windowserver",
 ]);
+
+const isSystemDaemonPath = (comm: string) =>
+  /^\/(?:System|usr\/libexec|usr\/sbin|sbin)(?:\/|$)/.test(comm);
 
 const basename = (comm: string) => NodePathPosix.basename(comm).replace(/^-/, "").toLowerCase();
 
@@ -105,7 +118,9 @@ const probeSocket = Effect.fn("LocalTcpPortsService.probeSocket")(function (
     socket.once(secure ? "secureConnect" : "connect", () => {
       socket.write("HEAD / HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     });
-    socket.once("error", () => finish("tcp"));
+    socket.on("error", (err: NodeJS.ErrnoException) => {
+      finish(!secure && prefix === "" && err?.code === "ECONNRESET" ? "retry-tls" : "tcp");
+    });
     socket.once("close", (error) => {
       if (!error) finish(!secure && prefix === "" ? "retry-tls" : "tcp");
     });
@@ -118,6 +133,7 @@ const probeSocket = Effect.fn("LocalTcpPortsService.probeSocket")(function (
       }
     });
     return Effect.sync(() => {
+      finished = true;
       socket.destroy();
     });
   }).pipe(
@@ -276,8 +292,10 @@ function isProtectedProcess(
     row.pgid <= 1 ||
     !groups ||
     groups.has(row.pgid) ||
+    isSystemDaemonPath(identity.processName) ||
+    isSystemDaemonPath(row.comm) ||
     protectedNames.has(name) ||
-    /^(t3|electron) helper \(/.test(name)
+    /^(?:t3(?: code)?|electron|herdr) helper \(/.test(name)
   );
 }
 
@@ -371,11 +389,7 @@ const make = Effect.gen(function* () {
       args[0] !== "-A" &&
       !result.stderr.trim() &&
       (!result.stdout.trim() || (command === "lsof" && args.includes("cwd")));
-    if (
-      (result.code !== 0 && result.code !== null && !selectionMiss) ||
-      result.stdoutTruncated ||
-      result.timedOut
-    ) {
+    if ((result.code !== 0 && !selectionMiss) || result.stdoutTruncated || result.timedOut) {
       return yield* new LocalTcpPortsError({ reason: "scan-failed" });
     }
     return result.stdout;
@@ -384,7 +398,7 @@ const make = Effect.gen(function* () {
   const readListeners = read("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"]).pipe(
     Effect.map(parseListeners),
   );
-  const readTable = read("ps", ["-A", "-o", "pid=,ppid=,pgid=,uid=,comm="]).pipe(
+  const readTable = read("ps", ["-A", "-ww", "-o", "pid=,ppid=,pgid=,uid=,comm="]).pipe(
     Effect.map(parseTable),
   );
   const identities = Effect.fn("LocalTcpPortsService.identities")(function* (pids: string) {
@@ -609,8 +623,8 @@ const make = Effect.gen(function* () {
     let remaining = deadline - (yield* Clock.currentTimeMillis);
     while (remaining > 0) {
       yield* Effect.sleep(Math.min(remaining, 250));
-      const current = yield* readIdentity;
-      if (!current || !sameIdentity(current, input))
+      const current = yield* readIdentity.pipe(Effect.option);
+      if (Option.isSome(current) && (!current.value || !sameIdentity(current.value, input)))
         return { status: "stopped", freedPorts: pidPorts, remainingPorts: [] };
       remaining = deadline - (yield* Clock.currentTimeMillis);
     }
