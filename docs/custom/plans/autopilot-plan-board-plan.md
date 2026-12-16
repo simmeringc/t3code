@@ -1,6 +1,6 @@
 # Plan 4 · Autopilot & Plan Progress Board (Unified with Plan 3 Command Center)
 
-- **Status:** `Approved (Locked — Revised after GPT-6.3 Architectural Review; executes after Plan 3)` — 2026-12-16
+- **Status:** `Implemented (Awaiting Install Swap — Seams 4A + 4B Merged on custom)` — 2026-12-16
 - **Owner:** Master (Neon) · Executor slices via `codex` / `gpt-6.3-astra` (`reasoningEffort: "high"`) in isolated worktrees off `custom`.
 - **Target branch:** `custom` (Autopilot seams `4A` and `4B`, branched from Plan 3's verified integration commit on `custom`)
 - **Base revision:** `76f3e0f226` _(pin to Plan 3's verified merge commit on `custom` at execution kickoff)_
