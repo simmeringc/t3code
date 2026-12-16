@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 
+import { RecapSidebarHeaderButton } from "../recap/RecapSidebarHeaderButton";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
@@ -143,6 +144,7 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        <RecapSidebarHeaderButton Button={SidebarHeaderIconButton} />
         {hasProjects || boringSidebarEnabled ? (
           <SidebarHeaderIconButton
             label={boringSidebarAriaLabel}

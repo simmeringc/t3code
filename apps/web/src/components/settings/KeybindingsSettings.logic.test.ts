@@ -21,6 +21,16 @@ import {
 } from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
+  it("finds the Recap command by its display name after rebinding", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([{ command: "recap.toggle", key: "mod+i" }]),
+      "MacIntel",
+    );
+    expect(
+      filterKeybindingRows(rows, "Command Center", undefined, "MacIntel").map((row) => row.command),
+    ).toEqual(["recap.toggle"]);
+  });
+
   it("finds a shortcut by the label its row shows", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([

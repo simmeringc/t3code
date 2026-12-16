@@ -549,6 +549,14 @@ export function isSidebarToggleShortcut(
   );
 }
 
+export function isRecapToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "recap.toggle", options);
+}
+
 export function isBoringSidebarToggleShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
