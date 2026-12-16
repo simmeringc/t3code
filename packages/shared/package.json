@@ -90,6 +90,10 @@
       "types": "./src/textDirection.ts",
       "import": "./src/textDirection.ts"
     },
+    "./privacyMask": {
+      "types": "./src/privacyMask.ts",
+      "import": "./src/privacyMask.ts"
+    },
     "./projectFavicon": {
       "types": "./src/projectFavicon.ts",
       "import": "./src/projectFavicon.ts"

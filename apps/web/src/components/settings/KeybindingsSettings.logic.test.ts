@@ -2,6 +2,7 @@ import { mSource } from "gt-react";
 import { assert, describe, expect, it } from "vite-plus/test";
 import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import {
+  DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
   parseKeybindingShortcut,
 } from "@t3tools/shared/keybindings";
@@ -21,6 +22,19 @@ import {
 } from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
+  it("offers privacy mode without assigning a shortcut until the user binds it", () => {
+    const rows = buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, "MacIntel");
+    expect(filterKeybindingRows(rows, "screen-share privacy", undefined, "MacIntel")).toMatchObject(
+      [{ command: "privacy.toggle", isUnassigned: true, binding: null, defaultKey: null }],
+    );
+    const bound = compileResolvedKeybindingsConfig([
+      { command: "privacy.toggle", key: "mod+shift+p" },
+    ]);
+    expect(
+      buildKeybindingRows(bound, "MacIntel").find((row) => row.command === "privacy.toggle"),
+    ).toMatchObject({ isUnassigned: false, defaultKey: null });
+  });
+
   it("finds the Recap command by its display name after rebinding", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([{ command: "recap.toggle", key: "mod+i" }]),

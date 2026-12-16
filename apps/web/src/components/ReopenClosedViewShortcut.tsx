@@ -70,6 +70,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",
+  "privacy.toggle",
   "workspace.toggleZen",
   "recap.toggle",
   "sidebar.toggleBoring",
@@ -443,10 +444,12 @@ export function ReopenClosedViewShortcut() {
     void preview
       .setForwardedShortcuts(
         commands.flatMap((command) =>
-          effectiveShortcutsForCommand(keybindings, command, options).map((shortcut) => ({
-            command,
-            shortcut,
-          })),
+          effectiveShortcutsForCommand(keybindings, command, options)
+            .filter((shortcut) => command !== "privacy.toggle" || shortcut.key !== "escape")
+            .map((shortcut) => ({
+              command,
+              shortcut,
+            })),
         ),
       )
       .catch(() => undefined);

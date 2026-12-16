@@ -35,6 +35,7 @@ import {
   type ThreadPopout,
 } from "../threadPopoutStore";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
+import { canTogglePrivacyFromKey } from "./privacyShortcuts";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import { QuitHoldOverlay } from "./QuitHoldOverlay";
 import { Button } from "./ui/button";
@@ -102,7 +103,9 @@ function startPopoutWindow(view: Window): () => void {
     moveWorkspaceFocus(direction, undefined, view.document);
   };
   const revealAndDispatch =
-    (command: "recap.toggle" | "workspace.toggleZen") => (event: KeyboardEvent) => {
+    (command: "recap.toggle" | "workspace.toggleZen" | "privacy.toggle") =>
+    (event: KeyboardEvent) => {
+      if (command === "privacy.toggle" && !canTogglePrivacyFromKey(event)) return false;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat || event.isComposing) return;
@@ -119,6 +122,7 @@ function startPopoutWindow(view: Window): () => void {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
         "recap.toggle": revealAndDispatch("recap.toggle"),
+        "privacy.toggle": revealAndDispatch("privacy.toggle"),
         "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
         "project.addLocal": (event) => {
           const bridge = window.desktopBridge;

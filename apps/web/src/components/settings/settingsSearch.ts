@@ -1002,6 +1002,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage limit sources cli proxy http quota providers")],
   },
   {
+    id: "privacy-mode",
+    title: msg("Screen-share privacy mode"),
+    to: "/settings/general",
+    searchTerms: [msg("screen sharing hide project names branches thread titles notifications")],
+  },
+  {
+    id: "privacy-mode-mask-paths",
+    title: msg("Mask local paths & repo URLs"),
+    to: "/settings/general",
+    searchTerms: [msg("privacy mode workspace worktree directory repository links")],
+  },
+  {
     id: "time-format",
     title: msg("Time format"),
     to: "/settings/general",
