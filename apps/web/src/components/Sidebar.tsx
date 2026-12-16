@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { type M, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -59,6 +59,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./chat/composerFocusRedirect";
 import {
   threadRuntimeCanArchive,
   type EnvironmentThreadShell,
@@ -107,6 +108,7 @@ import {
   shortcutLabelForCommand,
   threadJumpCommandForIndex,
   threadJumpIndexFromCommand,
+  doneThreadDirectionFromCommand,
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
 import { isModelPickerOpen } from "../modelPickerVisibility";
@@ -145,7 +147,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { getClientSettings, updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -215,6 +217,8 @@ import {
   threadGroupDestinations,
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
+  resolveCyclicThreadId,
+  resolveDoneThreadKeys,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
@@ -256,7 +260,19 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import {
+  blockConfirmationShortcut,
+  isInsideKeybindingCapture,
+  registerMenuAction,
+} from "../shortcuts/dispatcher";
+import {
+  isThreadShortcutEventClaimed,
+  registerSidebarThreadActionHandler,
+  releaseThreadArchiveLock,
+  runSidebarThreadAction,
+  tryAcquireThreadArchiveLock,
+  type SidebarThreadActionCommand,
+} from "../shortcuts/sidebarThreadShortcutBridge";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import {
   joinableGroups,
@@ -286,6 +302,7 @@ import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
+  SidebarDoneStatusInline,
   SidebarSearchResultRow,
   SortableThreadRow,
   type SidebarProviderEntry,
@@ -1022,6 +1039,70 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     archiveThread,
     deleteThread,
   } = useThreadActions();
+  const markThreadUnreadStable = useStableCallback(markThreadUnread);
+  const archiveThreadsFromShortcutStable = useStableCallback(
+    (targets: ReadonlyArray<EnvironmentThreadShell>, clearSelectedAfter: boolean) => {
+      if (targets.length === 0 || !tryAcquireThreadArchiveLock()) return;
+      void (async () => {
+        if (confirmThreadArchive) {
+          const api = readLocalApi();
+          if (api) {
+            const count = targets.length;
+            const prompt =
+              count === 1
+                ? gt`Archive thread "${{ title: targets[0]!.title }}"?`
+                : gt`${plural(
+                    { count },
+                    {
+                      one: part`Archive ${{ count }} thread?`,
+                      other: part`Archive ${{ count }} threads?`,
+                    },
+                  )}`;
+            const confirmed = await settlePromise(() => api.dialogs.confirm(prompt));
+            if (confirmed._tag === "Failure" || !confirmed.value) return;
+          }
+        }
+        for (const target of targets) {
+          let didArchive = false;
+          const targetRef = scopeThreadRef(target.environmentId, target.id);
+          const result = await archiveThread(targetRef, {
+            onArchived: () => {
+              didArchive = true;
+              if (clearSelectedAfter) {
+                useThreadSelectionStore
+                  .getState()
+                  .removeFromSelection([scopedThreadKey(targetRef)]);
+              }
+            },
+          });
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            const error = squashAtomCommandFailure(result);
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: didArchive
+                  ? gt`Thread archived, but navigation failed`
+                  : gt`Failed to archive thread`,
+                description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+              }),
+            );
+          }
+        }
+      })()
+        .catch((error: unknown) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`Failed to archive thread`,
+              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+            }),
+          );
+        })
+        .finally(() => {
+          releaseThreadArchiveLock();
+        });
+    },
+  );
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -1149,6 +1230,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
+  const contextOnlyDragRef = useRef(false);
+  const searchResultDragRef = useRef(false);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
   const dragScrollRef = useRef<{
     readonly viewport: Element;
@@ -1976,6 +2059,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
+    contextOnlyDragRef.current = false;
+    searchResultDragRef.current = false;
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
     endThreadContextDrag();
@@ -2011,8 +2096,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const members = groupDragThreads(key);
     if (members.length > 0)
       return members.map((member) => scopeThreadRef(member.environmentId, member.id));
-    const selected = useThreadSelectionStore.getState().selectedThreadKeys;
-    const keys = selected.has(key) ? [...selected] : [key];
+    const selected = searchResultDragRef.current
+      ? null
+      : useThreadSelectionStore.getState().selectedThreadKeys;
+    const keys = selected?.has(key) ? [...selected] : [key];
     return keys.flatMap((candidate) => {
       const ref = parseScopedThreadKey(candidate);
       return ref ? [ref] : [];
@@ -2020,6 +2107,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   // The folder a lone thread would move to, opened in the menu's "Move to project" dialog.
   const resolveFolderMove = (point: { x: number; y: number }) => {
+    if (searchResultDragRef.current) return null;
     const key = contextDragKeyRef.current;
     const thread = key === null ? undefined : threadByKeyRef.current.get(key);
     if (
@@ -2062,8 +2150,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
-    // Search results cannot reorder, so their context preview starts inside the list.
-    const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
+    const outsideList = pointerOutsideThreadList(point);
+    const dragKey = contextDragKeyRef.current ?? "";
+    // Context-only drags (search results, Boring-mode folders, and the Working shelf) are captured
+    // at pickup so preview stays consistent and mid-drag section changes never fall into sorting.
+    const contextDrag = outsideList || contextOnlyDragRef.current;
     const scroll = dragScrollRef.current;
     const updateDragState = () =>
       setDragState((current) =>
@@ -2074,7 +2165,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // The list regains the labels' room before the scroll back, or a short list clamps it.
     if (!contextDrag && scroll?.outside) flushSync(updateDragState);
     else updateDragState();
-    const folderMove = contextDrag ? null : resolveFolderMove(point);
+    const folderMove = outsideList ? null : resolveFolderMove(point);
     showFolderMoveTarget(folderMove?.row ?? null);
     if (!contextDrag) {
       if (scroll?.outside) {
@@ -2091,9 +2182,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
       return true;
     }
-    restoreDragScroll();
+    if (outsideList) restoreDragScroll();
     const threads = contextDragThreads();
-    const dragKey = contextDragKeyRef.current ?? "";
     const threadRef = parseScopedThreadKey(dragKey);
     const title =
       groupDragThreads(dragKey)[0]?.group?.name ||
@@ -2113,7 +2203,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
-    if (!pointerOutsideThreadList(point)) return false;
+    if (!pointerOutsideThreadList(point)) return contextOnlyDragRef.current;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
     return true;
@@ -2263,12 +2353,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const handleThreadDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
-    contextDragKeyRef.current = activeKey;
     // A group moves within its section only, so its drag shows no section labels.
     const draggedGroup = groupOutlines.has(activeKey);
     const activeSection =
       sectionByThreadKey.get(activeKey) ?? groupOutlines.get(activeKey)?.section;
-    if (activeSection === undefined) return;
+    if (activeSection === undefined) {
+      contextDragKeyRef.current = null;
+      contextOnlyDragRef.current = false;
+      searchResultDragRef.current = false;
+      return;
+    }
+    contextDragKeyRef.current = activeKey;
+    contextOnlyDragRef.current = projectFolders !== null || activeSection === "working";
+    searchResultDragRef.current = false;
     listMotionRef.current?.suspend();
     const list = threadListRef.current;
     const viewport = list?.closest('[data-slot="scroll-area-viewport"]');
@@ -3523,10 +3620,181 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       handleThreadContextMenu(threadRef, position, source, true),
   );
 
+  const doneToastId = useRef<string | null>(null);
+  const navigateDoneThread = useStableCallback((direction: "previous" | "next") => {
+    const now = new Date().toISOString();
+    const openThreads = [...pinnedThreads, ...activeThreads, ...workingThreads].flatMap(
+      (thread) => {
+        const live = readThreadShell(scopeThreadRef(thread.environmentId, thread.id));
+        if (live === null || live.archivedAt !== null) return [];
+        if (
+          serverConfigs.has(live.environmentId) &&
+          (live.settledOverride === "settled" || effectiveSnoozed(live, { now }))
+        ) {
+          return [];
+        }
+        return [live];
+      },
+    );
+    const threadIds = resolveDoneThreadKeys(
+      openThreads,
+      useUiStateStore.getState().threadLastVisitedAtById,
+      now,
+    );
+    const targetKey = resolveCyclicThreadId({
+      threadIds,
+      currentThreadId: routeThreadKey,
+      direction,
+    });
+    if (doneToastId.current !== null) {
+      toastManager.close(doneToastId.current);
+      doneToastId.current = null;
+    }
+    if (targetKey === null) {
+      const doneStatus = <SidebarDoneStatusInline />;
+      doneToastId.current = toastManager.add({
+        type: "info",
+        title:
+          threadIds.length === 0 ? (
+            <T>
+              No <Var>{doneStatus}</Var> conversations
+            </T>
+          ) : (
+            <T>
+              No other <Var>{doneStatus}</Var> conversations
+            </T>
+          ),
+        timeout: 2200,
+      });
+      return;
+    }
+    const threadRef = parseScopedThreadKey(targetKey);
+    if (threadRef) navigateToThread(threadRef);
+  });
+
+  const handleSidebarThreadActionStable = useStableCallback(
+    (command: SidebarThreadActionCommand, event: KeyboardEvent | null): boolean => {
+      if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
+      if (renamingThreadKey !== null) return true;
+      const sidebarEl = sidebarContentRef.current;
+      const sidebarVisible =
+        sidebarEl !== null &&
+        sidebarEl.getClientRects().length > 0 &&
+        sidebarEl.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") !==
+          "collapsed";
+      if (!sidebarVisible) return false;
+      const hasVisibleRow = (key: string) => {
+        const row = sidebarEl.querySelector(`[data-thread-item="${CSS.escape(key)}"]`);
+        return row !== null && row.getClientRects().length > 0;
+      };
+      const selectedKeys = isSearchingThreads
+        ? []
+        : [...useThreadSelectionStore.getState().selectedThreadKeys].filter(hasVisibleRow);
+      const focusedKey =
+        event?.target instanceof Element
+          ? (event.target.closest("[data-thread-item]")?.getAttribute("data-thread-item") ?? null)
+          : null;
+      if (command === "thread.archive") {
+        if (selectedKeys.length > 0) {
+          if (event !== null && blockConfirmationShortcut(event)) return true;
+          const eligible = selectedKeys.flatMap((key) => {
+            const targetThread = threadByKey.get(key);
+            if (
+              targetThread &&
+              readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope) &&
+              threadRuntimeCanArchive(targetThread.runtime)
+            ) {
+              return [targetThread];
+            }
+            return [];
+          });
+          if (eligible.length > 0) archiveThreadsFromShortcutStable(eligible, true);
+          return true;
+        }
+        if (focusedKey === null || !hasVisibleRow(focusedKey)) return false;
+        if (event !== null && blockConfirmationShortcut(event)) return true;
+        const targetThread = threadByKey.get(focusedKey);
+        if (
+          targetThread &&
+          readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope) &&
+          threadRuntimeCanArchive(targetThread.runtime)
+        ) {
+          archiveThreadsFromShortcutStable([targetThread], false);
+        }
+        return true;
+      }
+      if (command === "thread.markUnread") {
+        if (selectedKeys.length > 0) {
+          if (event !== null && blockConfirmationShortcut(event)) return true;
+          const markedKeys: string[] = [];
+          for (const key of selectedKeys) {
+            const targetThread = threadByKey.get(key);
+            if (
+              targetThread &&
+              (targetThread.lastVisitedAt === undefined ||
+                readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)) &&
+              canMarkLatestRunUnread(targetThread.latestRun) &&
+              threadRuntimeCanArchive(targetThread.runtime) &&
+              targetThread.source.latestRunQuiet !== true
+            ) {
+              markThreadUnreadStable(scopeThreadRef(targetThread.environmentId, targetThread.id));
+              markedKeys.push(key);
+            }
+          }
+          if (markedKeys.length > 0) {
+            useThreadSelectionStore.getState().removeFromSelection(markedKeys);
+          }
+          return true;
+        }
+        if (focusedKey === null || !hasVisibleRow(focusedKey)) return false;
+        if (event !== null && blockConfirmationShortcut(event)) return true;
+        const targetThread = threadByKey.get(focusedKey);
+        if (
+          targetThread &&
+          (targetThread.lastVisitedAt === undefined ||
+            readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)) &&
+          canMarkLatestRunUnread(targetThread.latestRun) &&
+          threadRuntimeCanArchive(targetThread.runtime) &&
+          targetThread.source.latestRunQuiet !== true
+        ) {
+          markThreadUnreadStable(scopeThreadRef(targetThread.environmentId, targetThread.id));
+        }
+        return true;
+      }
+      if (selectedKeys.length > 1) return true;
+      const targetKey = selectedKeys.length === 1 ? (selectedKeys[0] ?? null) : focusedKey;
+      if (targetKey === null || !hasVisibleRow(targetKey)) return false;
+      if (event !== null && blockConfirmationShortcut(event)) return true;
+      const targetThread = threadByKey.get(targetKey);
+      if (
+        targetThread &&
+        readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)
+      ) {
+        startThreadRename(
+          scopeThreadRef(targetThread.environmentId, targetThread.id),
+          targetThread.title,
+        );
+      }
+      return true;
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers sidebar thread action precedence bridge for ChatView/Sidebar shortcuts
+  useEffect(
+    () => registerSidebarThreadActionHandler(handleSidebarThreadActionStable),
+    [handleSidebarThreadActionStable],
+  );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent, capture: boolean) => {
-      if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        isThreadShortcutEventClaimed(event) ||
+        isCommandPaletteOpen() ||
+        isModelPickerOpen()
+      ) {
         return;
       }
       if (isInsideKeybindingCapture(event.target)) return;
@@ -3534,10 +3802,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         platform: navigator.platform,
         matchCommand: (candidate) =>
           capture
-            ? threadTraversalDirectionFromCommand(candidate) !== null
+            ? threadTraversalDirectionFromCommand(candidate) !== null ||
+              doneThreadDirectionFromCommand(candidate) !== null ||
+              candidate === "thread.rename" ||
+              candidate === "thread.markUnread" ||
+              candidate === "thread.archive"
             : threadJumpIndexFromCommand(candidate) !== null,
         readContext: () => threadShortcutContext(routeThreadRef),
       });
+      if (
+        capture &&
+        (command === "thread.archive" ||
+          command === "thread.markUnread" ||
+          command === "thread.rename")
+      ) {
+        runSidebarThreadAction(command, event);
+        return;
+      }
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
@@ -3552,6 +3833,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
       // Traversal runs before a focused editor can consume the key. Jumps wait for the
       // bubble phase, because focused widgets (the SSH host suggestions) claim them.
+      const doneDirection = capture ? doneThreadDirectionFromCommand(command) : null;
+      if (doneDirection !== null) {
+        if (blockConfirmationShortcut(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        navigateDoneThread(doneDirection);
+        return;
+      }
       const traversalDirection = capture ? threadTraversalDirectionFromCommand(command) : null;
       const jumpIndex = capture ? null : threadJumpIndexFromCommand(command ?? "");
       if (traversalDirection === null && jumpIndex === null) return;
@@ -3573,13 +3862,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
     window.addEventListener("keydown", onCaptureKeyDown, true);
     window.addEventListener("keydown", onBubbleKeyDown);
+    const disposePreviousDone = registerMenuAction("thread.previousDone", () => {
+      navigateDoneThread("previous");
+    });
+    const disposeNextDone = registerMenuAction("thread.nextDone", () => {
+      navigateDoneThread("next");
+    });
     return () => {
       window.removeEventListener("keydown", onCaptureKeyDown, true);
       window.removeEventListener("keydown", onBubbleKeyDown);
+      disposePreviousDone();
+      disposeNextDone();
     };
   }, [
     draftIdByRowKey,
     keybindings,
+    navigateDoneThread,
     navigateToDraft,
     navigateToThread,
     orderedRowKeys,
@@ -3639,6 +3937,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const boringSidebarShortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggleBoring");
+  const handleToggleBoringSidebar = () => {
+    void updateClientSettings({
+      boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+    });
+  };
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3658,6 +3962,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              boringSidebarEnabled={boringSidebarEnabled}
+              boringSidebarShortcutLabel={boringSidebarShortcutLabel}
+              onToggleBoringSidebar={handleToggleBoringSidebar}
               projectScope={
                 <SidebarProjectScopeMenu
                   scopeGroups={scopeGroups}
@@ -3709,6 +4016,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 autoScroll={false}
                 onDragStart={(event) => {
                   contextDragKeyRef.current = String(event.active.id);
+                  contextOnlyDragRef.current = true;
+                  searchResultDragRef.current = true;
                 }}
               >
                 <ul

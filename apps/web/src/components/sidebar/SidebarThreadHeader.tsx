@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { FolderTreeIcon, HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -18,6 +18,9 @@ import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
+  boringSidebarEnabled: boolean;
+  boringSidebarShortcutLabel: string | null | undefined;
+  onToggleBoringSidebar: () => void;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
@@ -36,6 +39,9 @@ export interface SidebarThreadHeaderProps {
 
 export function SidebarThreadHeader({
   hasProjects,
+  boringSidebarEnabled,
+  boringSidebarShortcutLabel,
+  onToggleBoringSidebar,
   projectScope,
   onNewThread,
   newThreadDisabled,
@@ -59,6 +65,14 @@ export function SidebarThreadHeader({
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
+  const boringSidebarAriaLabel = gt`Boring sidebar (group by project)`;
+  const boringSidebarTooltip = boringSidebarShortcutLabel
+    ? boringSidebarEnabled
+      ? gt`Turn off boring sidebar (${{ shortcut: boringSidebarShortcutLabel }})`
+      : gt`Turn on boring sidebar (${{ shortcut: boringSidebarShortcutLabel }})`
+    : boringSidebarEnabled
+      ? gt`Turn off boring sidebar`
+      : gt`Turn on boring sidebar`;
 
   return (
     <div className="isolate flex items-center gap-1">
@@ -129,6 +143,17 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        {hasProjects || boringSidebarEnabled ? (
+          <SidebarHeaderIconButton
+            label={boringSidebarAriaLabel}
+            tooltip={boringSidebarTooltip}
+            isActive={boringSidebarEnabled}
+            aria-pressed={boringSidebarEnabled}
+            onClick={onToggleBoringSidebar}
+          >
+            <FolderTreeIcon />
+          </SidebarHeaderIconButton>
+        ) : null}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}
@@ -159,12 +184,14 @@ export function SidebarThreadHeader({
 export function SidebarHeaderIconButton({
   label,
   tooltip = label,
+  isActive = false,
   className,
   children,
   ...rest
 }: {
   label: string;
   tooltip?: ReactNode;
+  isActive?: boolean;
   className?: string | undefined;
   children?: ReactNode;
 } & Omit<
@@ -177,6 +204,7 @@ export function SidebarHeaderIconButton({
         <SidebarMenuButton
           size="icon"
           type="button"
+          isActive={isActive}
           aria-label={label}
           {...rest}
           className={cn("relative size-7 shrink-0 not-pointer-fine:overflow-visible", className)}

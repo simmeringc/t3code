@@ -208,6 +208,8 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
+import { runSidebarThreadAction } from "../shortcuts/sidebarThreadShortcutBridge";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./chat/composerFocusRedirect";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
@@ -2909,6 +2911,10 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
+  const startHeaderRenameRef = useRef<(() => void) | null>(null);
+  const startHeaderRenameStable = useStableCallback(() => {
+    startHeaderRenameRef.current?.();
+  });
   const {
     acknowledgeActiveThreadWoke,
     activeBranchMismatchKey,
@@ -2919,6 +2925,8 @@ export default function ChatView(props: ChatViewProps) {
     handleSwitchCheckoutToThread,
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
+    archiveActiveThreadStable,
+    markActiveThreadUnreadStable,
     onOpenRelatedThreadStable,
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
@@ -2962,6 +2970,7 @@ export default function ChatView(props: ChatViewProps) {
     beginLocalDispatch,
     resetLocalDispatch,
     scrollToEnd,
+    onStartRename: startHeaderRenameStable,
     persistThreadSettingsForNextTurn,
   });
   const activeThreadHasCompactableConversation = hasCompactableConversation({
@@ -3375,6 +3384,24 @@ export default function ChatView(props: ChatViewProps) {
       else if (action === "rightPanel.close") closeActiveRightPanelSurfaceStable();
       else if (action === "thread.copyReference" && !isCommandPaletteOpen()) {
         copyActiveThreadReferenceStable();
+      } else if (
+        action === "thread.rename" &&
+        !isCommandPaletteOpen() &&
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
+      ) {
+        if (!runSidebarThreadAction("thread.rename", null)) startHeaderRenameStable();
+      } else if (
+        action === "thread.markUnread" &&
+        !isCommandPaletteOpen() &&
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
+      ) {
+        if (!runSidebarThreadAction("thread.markUnread", null)) markActiveThreadUnreadStable();
+      } else if (
+        action === "thread.archive" &&
+        !isCommandPaletteOpen() &&
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
+      ) {
+        if (!runSidebarThreadAction("thread.archive", null)) archiveActiveThreadStable();
       }
     });
   }, [
@@ -3385,6 +3412,9 @@ export default function ChatView(props: ChatViewProps) {
     toggleRightPanelMaximizedStable,
     closeActiveRightPanelSurfaceStable,
     copyActiveThreadReferenceStable,
+    startHeaderRenameStable,
+    markActiveThreadUnreadStable,
+    archiveActiveThreadStable,
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
@@ -4099,6 +4129,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              startRenameRef={startHeaderRenameRef}
             />
           </header>
         )}

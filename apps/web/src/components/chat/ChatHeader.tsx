@@ -20,6 +20,7 @@ import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -68,6 +69,7 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  startRenameRef?: { current: (() => void) | null } | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -93,6 +95,7 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  startRenameRef,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -180,6 +183,7 @@ export const ChatHeader = memo(function ChatHeader({
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
     if (
+      renamingTitle !== null ||
       !isServerThread ||
       !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
     )
@@ -191,6 +195,17 @@ export const ChatHeader = memo(function ChatHeader({
       title: activeThreadTitle,
     });
   };
+  const startRenameEvent = useEffectEvent(startRename);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes ChatHeader's inline rename trigger to ChatView's thread.rename shortcut
+  useEffect(() => {
+    if (!startRenameRef) return;
+    startRenameRef.current = startRenameEvent;
+    return () => {
+      if (startRenameRef.current === startRenameEvent) {
+        startRenameRef.current = null;
+      }
+    };
+  }, [startRenameRef]);
   const closeRename = () => {
     flushSync(() => setRenaming(null));
     titleButtonRef.current?.focus({ preventScroll: true });

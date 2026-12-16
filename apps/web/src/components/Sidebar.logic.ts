@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
+  resolveThreadListRowStatus,
   resolveThreadListStatus,
   type ThreadListStatusInput,
   waitsOnlyOnUserAction,
@@ -38,6 +39,7 @@ import type { AsyncResult } from "effect/reactivity";
 import {
   effectiveSnoozed,
   hasUnseenRunFailure,
+  threadWokeAt,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -51,6 +53,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
+import { parseTimestampDate } from "../timestampFormat";
 import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import { observeIntersection } from "../lib/observeIntersection";
@@ -1157,6 +1160,90 @@ export function resolveAdjacentThreadId<T>(input: {
   return currentIndex < threadIds.length - 1 ? (threadIds[currentIndex + 1] ?? null) : null;
 }
 
+export function resolveSidebarRowState(
+  thread: SidebarThreadSummary,
+  lastVisitedAt: string | undefined,
+  wokeAt: string | null,
+) {
+  const withVisit = thread.lastVisitedAt === lastVisitedAt ? thread : { ...thread, lastVisitedAt };
+  const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
+  const lastVisitedDate =
+    wokeAtDate === null || lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
+  return {
+    status: resolveThreadListRowStatus(withVisit),
+    isUnread: hasUnseenCompletion(withVisit),
+    isWoke:
+      wokeAtDate !== null &&
+      (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
+      thread.settledOverride !== "settled",
+  };
+}
+
+function hasActionablePlanPrompt(thread: ThreadStatusInput): boolean {
+  return (
+    !thread.hasPendingUserInput &&
+    thread.interactionMode === "plan" &&
+    isLatestRunSettled(thread.latestRun, thread.runtime) &&
+    thread.hasActionableProposedPlan
+  );
+}
+
+function isThreadDoneForCycle(
+  thread: SidebarThreadSummary,
+  lastVisitedAt: string | undefined,
+  now: string,
+): boolean {
+  if (thread.archivedAt !== null) return false;
+  const { status, isUnread, isWoke } = resolveSidebarRowState(
+    thread,
+    lastVisitedAt,
+    threadWokeAt(thread, { now }),
+  );
+  return (
+    status === "ready" &&
+    isUnread &&
+    !isWoke &&
+    thread.latestRun?.status !== "failed" &&
+    !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks)
+  );
+}
+
+export function resolveDoneThreadKeys(
+  threads: readonly SidebarThreadSummary[],
+  localLastVisitedAtById: Readonly<Record<string, string>>,
+  now: string,
+): string[] {
+  return threads
+    .flatMap((thread, index) => {
+      const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+      const lastVisitedAt = resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        localLastVisitedAtById[key],
+      );
+      if (!isThreadDoneForCycle(thread, lastVisitedAt, now)) return [];
+      const completedAtMs = toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0;
+      return [{ key, completedAtMs, index }];
+    })
+    .toSorted((left, right) => right.completedAtMs - left.completedAtMs || left.index - right.index)
+    .map((entry) => entry.key);
+}
+
+export function resolveCyclicThreadId<T>(input: {
+  threadIds: readonly T[];
+  currentThreadId: T | null;
+  direction: ThreadTraversalDirection;
+}): T | null {
+  const { currentThreadId, direction, threadIds } = input;
+  if (threadIds.length === 0) return null;
+  const currentIndex = currentThreadId === null ? -1 : threadIds.indexOf(currentThreadId);
+  if (currentIndex === -1) {
+    return direction === "previous" ? (threadIds.at(-1) ?? null) : (threadIds[0] ?? null);
+  }
+  if (threadIds.length === 1) return null;
+  const delta = direction === "previous" ? -1 : 1;
+  return threadIds[(currentIndex + delta + threadIds.length) % threadIds.length] ?? null;
+}
+
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
   thread: ThreadListStatusInput,
@@ -1380,12 +1467,7 @@ export function resolveThreadStatusPill(input: {
 
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
 
-  const hasPlanReadyPrompt =
-    !thread.hasPendingUserInput &&
-    thread.interactionMode === "plan" &&
-    isLatestRunSettled(thread.latestRun, thread.runtime) &&
-    thread.hasActionableProposedPlan;
-  if (hasPlanReadyPrompt) {
+  if (hasActionablePlanPrompt(thread)) {
     return {
       label: msg("Plan Ready"),
       colorClass: "text-violet-600 dark:text-violet-300/90",

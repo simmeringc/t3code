@@ -722,6 +722,180 @@ describe("composer and pull request shortcuts", () => {
     );
     assert.isAbove(reads, 0);
   });
+
+  it("matches macOS Hyper+O (including Option+Shift glyph) to project.addLocal on desktop", () => {
+    const hyperO = event({
+      key: "Ø",
+      code: "KeyO",
+      metaKey: true,
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    });
+
+    assert.strictEqual(
+      resolveShortcutCommand(hyperO, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { isDesktop: true, terminalFocus: true },
+      }),
+      "project.addLocal",
+    );
+    assert.isNull(
+      resolveShortcutCommand(hyperO, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { isDesktop: false },
+      }),
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "project.addLocal", {
+        platform: "MacIntel",
+        context: { isDesktop: true },
+      }),
+      "⌃⌥⇧⌘O",
+    );
+  });
+
+  it("matches macOS Hyper+R (including Option+Shift glyph) to thread.rename", () => {
+    const hyperR = event({
+      key: "‰",
+      code: "KeyR",
+      metaKey: true,
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    });
+
+    assert.strictEqual(
+      resolveShortcutCommand(hyperR, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { isDesktop: true, terminalFocus: true },
+      }),
+      "thread.rename",
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.rename", {
+        platform: "MacIntel",
+        context: { isDesktop: true },
+      }),
+      "⌃⌥⇧⌘R",
+    );
+  });
+
+  it("matches macOS Hyper+U (Dead key and Option glyph) to thread.markUnread", () => {
+    for (const key of ["Dead", "¨"]) {
+      const hyperU = event({
+        key,
+        code: "KeyU",
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
+
+      assert.strictEqual(
+        resolveShortcutCommand(hyperU, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context: { isDesktop: true, terminalFocus: true },
+        }),
+        "thread.markUnread",
+      );
+    }
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.markUnread", {
+        platform: "MacIntel",
+        context: { isDesktop: true },
+      }),
+      "⌃⌥⇧⌘U",
+    );
+  });
+
+  it("matches macOS Hyper+V (Option and Option+Shift glyphs) to thread.archive", () => {
+    for (const key of ["√", "◊"]) {
+      const hyperV = event({
+        key,
+        code: "KeyV",
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
+
+      assert.strictEqual(
+        resolveShortcutCommand(hyperV, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context: { isDesktop: true, terminalFocus: true },
+        }),
+        "thread.archive",
+      );
+    }
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.archive", {
+        platform: "MacIntel",
+        context: { isDesktop: true },
+      }),
+      "⌃⌥⇧⌘V",
+    );
+  });
+
+  it("matches macOS Hyper+B (Option and Option+Shift glyphs) to sidebar.toggleBoring", () => {
+    for (const key of ["∫", "ı", "b", "B"]) {
+      const hyperB = event({
+        key,
+        code: "KeyB",
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
+
+      assert.strictEqual(
+        resolveShortcutCommand(hyperB, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context: { isDesktop: true, terminalFocus: true },
+        }),
+        "sidebar.toggleBoring",
+      );
+    }
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "sidebar.toggleBoring", {
+        platform: "MacIntel",
+        context: { isDesktop: true },
+      }),
+      "⌃⌥⇧⌘B",
+    );
+  });
+
+  it("matches macOS Hyper+[ and Hyper+] to done-thread cycling", () => {
+    for (const [code, keys, expectedCommand, expectedLabel] of [
+      ["BracketLeft", ["”", "{", "["], "thread.previousDone", "⌃⌥⇧⌘["],
+      ["BracketRight", ["’", "}", "]"], "thread.nextDone", "⌃⌥⇧⌘]"],
+    ] as const) {
+      for (const key of keys) {
+        const chord = event({
+          key,
+          code,
+          metaKey: true,
+          ctrlKey: true,
+          altKey: true,
+          shiftKey: true,
+        });
+        assert.strictEqual(
+          resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+            platform: "MacIntel",
+            context: { isDesktop: true, terminalFocus: true },
+          }),
+          expectedCommand,
+        );
+      }
+      assert.strictEqual(
+        shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, expectedCommand, {
+          platform: "MacIntel",
+          context: { isDesktop: true },
+        }),
+        expectedLabel,
+      );
+    }
+  });
 });
 
 describe("findStepFromShortcut", () => {
