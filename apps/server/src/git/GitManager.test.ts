@@ -317,6 +317,7 @@ function createTextGeneration(
       Effect.succeed({
         title: "Update workflow",
       }),
+    generateThreadRecap: () => Effect.die("Unexpected thread recap during Git operation"),
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
@@ -368,6 +369,7 @@ function createTextGeneration(
             }),
         ),
       ),
+    generateThreadRecap: implementation.generateThreadRecap,
     generateReviewGuide: (input) => implementation.generateReviewGuide(input),
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),

@@ -31,6 +31,8 @@ export type {
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
+  ThreadRecapGenerationInput,
+  ThreadRecapGenerationResult,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
   TranscriptionPostProcessingInput,
@@ -46,6 +48,7 @@ type TextGenerationOp =
   | "generatePrContent"
   | "generateBranchName"
   | "generateThreadTitle"
+  | "generateThreadRecap"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
 
@@ -215,6 +218,14 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+      );
+    }),
+    generateThreadRecap: Effect.fn("TextGeneration.generateThreadRecap")(function (input) {
+      return generate(
+        "generateThreadRecap",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) => service.generateThreadRecap({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
