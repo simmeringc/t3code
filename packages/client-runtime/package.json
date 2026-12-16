@@ -408,6 +408,10 @@
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"
     },
+    "./state/plan-board": {
+      "types": "./src/state/planBoard.ts",
+      "default": "./src/state/planBoard.ts"
+    },
     "./state/recap": {
       "types": "./src/state/recap.ts",
       "default": "./src/state/recap.ts"

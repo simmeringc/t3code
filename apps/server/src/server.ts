@@ -135,6 +135,7 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
+import * as PlanBoardService from "./plans/PlanBoardService.ts";
 import * as ThreadRecapService from "./recap/ThreadRecapService.ts";
 import * as LocalTcpPortsService from "./preview/LocalTcpPortsService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -978,7 +979,9 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+const layerRuntimeDependencies = PlanBoardService.layer.pipe(
+  Layer.provide(GitVcsDriver.layer),
+  Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(
     UsageAnalyticsService.layer.pipe(
       Layer.provideMerge(layerUsage),

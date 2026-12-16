@@ -268,6 +268,7 @@ import {
 } from "./attachmentStore.ts";
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
+import * as PlanBoardService from "./plans/PlanBoardService.ts";
 import * as ThreadRecapService from "./recap/ThreadRecapService.ts";
 import * as LocalTcpPortsService from "./preview/LocalTcpPortsService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -3409,6 +3410,7 @@ const layerWsRpc = (
                 Effect.orElseSucceed(() => null),
               );
         const usage = yield* UsageService.UsageService;
+        const planBoard = yield* PlanBoardService.PlanBoardService;
         const recaps = yield* ThreadRecapService.ThreadRecapService;
         const usageAnalytics = yield* UsageAnalyticsService.UsageAnalyticsService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
@@ -4372,6 +4374,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.plansGetBoard]: (input) => planBoard.getBoard(input),
           [WS_METHODS.recapGet]: (input) => recaps.getRecaps(input),
           [WS_METHODS.recapRefresh]: (input) => recaps.refreshRecap(input),
           [WS_METHODS.usageGetAnalytics]: (input) => usageAnalytics.getSummary(input),

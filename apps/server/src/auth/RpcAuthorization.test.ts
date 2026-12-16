@@ -87,6 +87,10 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("requires filesystem read access for project plans", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.plansGetBoard)).toBe(AuthFilesystemReadScope);
+  });
+
   it("lets readers list local TCP ports", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.previewListLocalTcpPorts)).toBe(
       AuthOrchestrationReadScope,
