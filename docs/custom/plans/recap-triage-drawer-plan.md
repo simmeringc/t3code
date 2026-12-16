@@ -4,7 +4,7 @@
 - **Locked options:** `3A` (Centered top-anchored overlay via `Hyper+I` + sidebar header attention badge), `3C` (Instant shell open from cache + cold plain-text excerpts on read + opt-in/on-demand `generateThreadRecap` structured highlights cached by `(threadId, runId, messageId, messageUpdatedAt)` + optional 30s quiet client-triggered pre-warm).
 - **Owner:** Master (Neon) · Executor slices via `codex` / `gpt-6.3-astra` (`reasoningEffort: "high"`) in isolated worktrees off `custom`.
 - **Target branch:** `custom` (Autopilot seams `3A` and `3B` off `custom`)
-- **Base revision:** `8bf962a790` (`custom` on top of `upstream/main` `e783df705d`)
+- **Base revision:** `76f3e0f226` (`custom` on top of `upstream/main` `e783df705d`)
 - **Reference inspiration:**
   - [Recap (`mrolafsson`)](https://herdr.dev/mods/mrolafsson/herdr-recap--app/) — centered 80%-width overlay, stage tabs by whose move it is, cached recaps, git/PR context per card, one-key better title, inline reply.
   - [Inbox (`petekp`)](https://herdr.dev/mods/petekp/inbox--herdr/) — clear separation of **Asks** (decisions/questions waiting on you) vs. **Finds** (highlights/discoveries) + instant undo.
