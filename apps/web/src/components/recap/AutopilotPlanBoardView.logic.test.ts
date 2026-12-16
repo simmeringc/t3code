@@ -42,6 +42,11 @@ it("attaches unlisted children to their own checkouts and keeps explicit stop ca
     parentThreadId: master,
     relationshipToParent: "subagent",
   } as const;
+  const forkLineage = {
+    rootThreadId: master,
+    parentThreadId: master,
+    relationshipToParent: "fork",
+  } as const;
   const snapshot = buildTriageWorkspaceSnapshotV1({
     now,
     projects: [project],
@@ -52,6 +57,7 @@ it("attaches unlisted children to their own checkouts and keeps explicit stop ca
       shell("other", {
         delegatedFrom: { ...scopeThreadRef(remote, master), title: "Remote master" },
       }),
+      shell("forked", { lineage: forkLineage, title: "Review slice fork" }),
       shell("Review checklist"),
       shell("remote", {}, remote),
     ],
@@ -84,7 +90,10 @@ it("attaches unlisted children to their own checkouts and keeps explicit stop ca
       workspaceRoot: "/repo",
       state: "inferred",
       documents: [],
-      worktrees: [{ checkoutPath: "/wt", branch: "feature", cleanliness: "dirty", isMain: false }],
+      worktrees: [
+        { checkoutPath: "/private/repo", branch: "custom", cleanliness: "clean", isMain: true },
+        { checkoutPath: "/wt", branch: "feature", cleanliness: "dirty", isMain: false },
+      ],
       fetchedAt: now,
     },
     project.title,
@@ -96,7 +105,9 @@ it("attaches unlisted children to their own checkouts and keeps explicit stop ca
     { role: "reviewer", slice: "S1", failed: true, stopCard: false },
     { role: "subagent", parentTitle: "Remote master" },
     { role: "thread" },
+    { role: "thread" },
   ]);
+  expect(card.checkouts.find((c) => c.path === "/private/repo")?.main).toBe(true);
   expect(card.checkouts.find((c) => c.lane?.branch === "feature")?.threads).toEqual([
     card.threads[1],
   ]);
