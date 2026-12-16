@@ -11,6 +11,8 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_UNIFIED_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
@@ -341,6 +343,25 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+it("defaults missing Recap settings and preserves explicit choices across versions", () => {
+  const defaults = {
+    recapSidebarBadgeEnabled: true,
+    recapAiHighlightsEnabled: true,
+    recapPrewarmEnabled: false,
+  };
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  const overrides = {
+    recapSidebarBadgeEnabled: false,
+    recapAiHighlightsEnabled: false,
+    recapPrewarmEnabled: true,
+  };
+  expect(
+    encodeClientSettings(decodeClientSettings({ ...overrides, futureField: true })),
+  ).toMatchObject(overrides);
+});
 
 describe("usage and live ports client settings", () => {
   it("provides defaults and round-trips usage and live port preferences", () => {

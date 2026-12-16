@@ -207,6 +207,16 @@ describe("searchSettings", () => {
     }
   });
 
+  it("routes Recap preferences to their matching settings pages", () => {
+    for (const [query, id, section] of [
+      ["recap sidebar badge", "recap-sidebar-badge", "general"],
+      ["recap text generation", "recap-ai-highlights", "threads"],
+      ["prewarm recap", "recap-prewarm", "threads"],
+    ] as const) {
+      expect(searchSettings(query)[0]).toMatchObject({ id, to: `/settings/${section}` });
+    }
+  });
+
   it("exposes dedicated Usage settings and Live Ports appearance settings in nav, search, and redirects", () => {
     const navPaths = settingsNavGroups(false, false).flatMap((group) => group.paths);
     expect(navPaths).toContain("/settings/usage");

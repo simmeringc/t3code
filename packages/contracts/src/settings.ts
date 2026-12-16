@@ -460,6 +460,9 @@ export const ClientSettingsSchema = Schema.Struct({
   usageActiveHoursEnd: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })).pipe(
     Schema.withDecodingDefault(Effect.succeed(24)),
   ),
+  recapSidebarBadgeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  recapAiHighlightsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  recapPrewarmEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   livePortsTcpDiscoveryEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

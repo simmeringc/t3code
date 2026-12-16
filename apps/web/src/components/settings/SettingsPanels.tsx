@@ -100,6 +100,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { useRecapOverlayStore } from "../../state/recapOverlayStore";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -535,6 +536,15 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.usageHeatmapRange !== DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange
       ? [gt`Activity heatmap range`]
       : []),
+    ...(settings.recapSidebarBadgeEnabled !== DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled
+      ? [gt`Recap sidebar badge`]
+      : []),
+    ...(settings.recapAiHighlightsEnabled !== DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled
+      ? [gt`AI highlights in Recap`]
+      : []),
+    ...(settings.recapPrewarmEnabled !== DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled
+      ? [gt`Prewarm Recap highlights`]
+      : []),
     ...(settings.livePortsTcpDiscoveryEnabled !==
     DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled
       ? [gt`API & DB TCP port discovery`]
@@ -746,6 +756,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageActiveHoursStart: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart,
       usageActiveHoursEnd: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd,
       usageHeatmapRange: DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange,
+      recapSidebarBadgeEnabled: DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled,
+      recapAiHighlightsEnabled: DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled,
+      recapPrewarmEnabled: DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled,
       livePortsTcpDiscoveryEnabled: DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
       livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
@@ -923,6 +936,31 @@ export function GeneralSettingsPanel() {
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
         <SidebarNavigationSettings />
+        <SettingsRow
+          devicePreference
+          {...setting("recap-sidebar-badge")}
+          description={gt`Show the Recap button in the sidebar with the number of threads that need your attention.`}
+          resetAction={
+            settings.recapSidebarBadgeEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Recap sidebar badge to default`}
+                onClick={() =>
+                  updateSettings({
+                    recapSidebarBadgeEnabled: DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.recapSidebarBadgeEnabled}
+              onCheckedChange={(checked) => updateSettings({ recapSidebarBadgeEnabled: checked })}
+              aria-label={gt`Recap sidebar badge`}
+            />
+          }
+        />
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}
@@ -2292,6 +2330,71 @@ export function ThreadsSettingsPanel() {
           ) : null}
         </SettingsSection>
       ) : null}
+
+      <SettingsSection
+        id="recap-and-plans"
+        title={gt`Recap & plans`}
+        headerAction={
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => useRecapOverlayStore.getState().openOverlay({ tab: "needs-you" })}
+          >
+            {gt`Open Recap`}
+          </Button>
+        }
+      >
+        <SettingsRow
+          devicePreference
+          {...setting("recap-ai-highlights")}
+          description={gt`For finalized assistant replies longer than 240 characters, Recap sends up to 4,000 characters per reply to your Text generation model. If it’s unavailable, Recap automatically uses a fallback model. Turn this off to use only plain-text excerpts without calling a model.`}
+          resetAction={
+            settings.recapAiHighlightsEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset AI highlights in Recap to default`}
+                onClick={() =>
+                  updateSettings({
+                    recapAiHighlightsEnabled: DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.recapAiHighlightsEnabled}
+              onCheckedChange={(checked) => updateSettings({ recapAiHighlightsEnabled: checked })}
+              aria-label={gt`AI highlights in Recap`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("recap-prewarm")}
+          description={gt`This device quietly requests highlights 30 seconds after a thread finishes if the reply is still unread, the window is visible, the connection is active, and you have permission to run the thread.`}
+          resetAction={
+            settings.recapPrewarmEnabled !== DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Prewarm Recap highlights to default`}
+                onClick={() =>
+                  updateSettings({
+                    recapPrewarmEnabled: DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              disabled={!settings.recapAiHighlightsEnabled}
+              checked={settings.recapPrewarmEnabled}
+              onCheckedChange={(checked) => updateSettings({ recapPrewarmEnabled: checked })}
+              aria-label={gt`Prewarm Recap highlights`}
+            />
+          }
+        />
+      </SettingsSection>
 
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow
