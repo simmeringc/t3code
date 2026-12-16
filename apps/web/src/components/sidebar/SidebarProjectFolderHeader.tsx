@@ -18,6 +18,12 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+type Edge = "before" | "after";
+function dropEdge(row: HTMLElement, y: number): Edge {
+  const { top, height } = row.getBoundingClientRect();
+  return y < top + height / 2 ? "before" : "after";
+}
+
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
 const FOLDER_DOT_CLASS_NAME = {
@@ -54,7 +60,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
-  onDropProject: (group: SidebarProjectSnapshot) => void;
+  onDropProject: (group: SidebarProjectSnapshot, edge: Edge) => void;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -70,13 +76,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     group.displayName,
     projectKey({ environmentId: group.environmentId, projectId: group.id }),
   );
-  const [dragOver, setDragOver] = useState(false);
+  const [dragOver, setDragOver] = useState<Edge | null>(null);
   const canDrop =
     props.onDragProject &&
     props.draggedProject &&
     props.draggedProject !== group &&
     folderSection(props.draggedProject) === folderSection(group);
-  if (dragOver && !canDrop) setDragOver(false);
+  if (dragOver && !canDrop) setDragOver(null);
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
@@ -115,7 +121,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
-          setDragOver(true);
+          setDragOver(dropEdge(event.currentTarget, event.clientY));
         }}
         onDragLeave={(event) => {
           if (
@@ -123,15 +129,15 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             event.currentTarget.contains(event.relatedTarget)
           )
             return;
-          setDragOver(false);
+          setDragOver(null);
         }}
         onDrop={(event) => {
           if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
           event.preventDefault();
-          setDragOver(false);
-          props.onDropProject(group);
+          setDragOver(null);
+          props.onDropProject(group, dropEdge(event.currentTarget, event.clientY));
         }}
-        data-thread-move-over={dragOver ? "" : undefined}
+        data-drop-edge={dragOver ?? undefined}
         onClick={() => props.onToggle(group)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -141,7 +147,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className="relative after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 after:rounded-full data-[drop-edge]:after:bg-primary data-[drop-edge=before]:after:top-0 data-[drop-edge=after]:after:bottom-0 flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
         <ProjectFavicon
           project={group}

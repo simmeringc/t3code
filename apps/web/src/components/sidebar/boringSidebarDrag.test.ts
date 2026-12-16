@@ -1,0 +1,176 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
+import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+import { ThreadId, EnvironmentId } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { makeThreadFixture } from "../../test-fixtures";
+import { sidebarMarkerId, type SidebarListItem } from "../Sidebar.logic";
+import { projectBoringFolder } from "./boringSidebarProjection";
+import {
+  boringMoveNeighbor,
+  indexBoringFolders,
+  isBoringOptimisticDropReleased,
+  planBoringFolderDrop,
+  recoverBoringDrop,
+  reservedBoringOrderKeys,
+  resolveBoringDropTarget,
+  ungroupedSlot,
+} from "./boringSidebarDrag";
+
+const key = (t: Thread) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id));
+const manualOrder = { now: Date.parse("2026-09-01T00:00:00Z"), floatOnStateChange: false };
+const row = (id: string, activeOrderKey: string, groupId?: string): Thread => ({
+  ...makeThreadFixture({ id: ThreadId.make(id) }),
+  activeOrderKey,
+  group: groupId ? { id: groupId, name: groupId } : null,
+});
+function setup(threads: Thread[], groupEnabled = true, folderKey = "one") {
+  const folder = projectBoringFolder({
+    folderKey,
+    folderRowId: "folder:" + folderKey,
+    threads,
+    context: [],
+    manualOrder,
+    collapsed: false,
+    singleProject: true,
+    showAll: true,
+    collapsedGroups: new Set(["folder:one:closed"]),
+    routeRowThreadKey: null,
+    groupEnabled,
+    environmentGroupsEnabled: () => true,
+  });
+  const allThreadByKey = new Map(threads.map((t) => [key(t), t]));
+  const writable = new Set(allThreadByKey.keys());
+  const reservedKeys = new Set(threads.map((t) => t.activeOrderKey!));
+  const plan = (activeKey: string, overId: string) =>
+    planBoringFolderDrop({
+      activeKey,
+      overId,
+      folder,
+      manualOrder,
+      allThreadByKey,
+      writable,
+      reservedKeys,
+      groupsEnabled: () => groupEnabled,
+    });
+  return { folder, allThreadByKey, writable, reservedKeys, plan };
+}
+
+it("rejects other folder bodies and headers while keeping both shelf destinations", () => {
+  const a = row("a", "b"),
+    b = row("b", "d"),
+    c = row("c", "g");
+  const { folder } = setup([a, b]);
+  const other = setup([c], true, "other").folder;
+  const folders = indexBoringFolders([{ projection: folder }, { projection: other }]);
+  const items: SidebarListItem[] = [
+    { kind: "marker", marker: "pinned-header" },
+    { kind: "marker", marker: "pinned-divider" },
+    ...folder.items,
+    ...other.items,
+    { kind: "marker", marker: "settled-header" },
+  ];
+  const target = (over: string) => resolveBoringDropTarget(folders, items, key(a), over);
+  expect(target(key(c))).toBeNull();
+  expect(target(other.folderRowId)).toBeNull();
+  expect(target("composer")).toBeNull();
+  expect(target(sidebarMarkerId("pinned-header"))?.section).toBe("pinned");
+  expect(target(sidebarMarkerId("settled-header"))?.section).toBe("settled");
+  expect(target(key(b))?.activeOrder).toEqual([key(b), key(a)]);
+});
+
+it("reserves foreign active keys and preserves hidden groups while moving flat rows", () => {
+  const a = row("a", "b", "hidden"),
+    b = row("b", "f"),
+    c = row("c", "q");
+  const { plan, reservedKeys, folder } = setup([a, b, c], false);
+  const occupied = pinOrderKeyBetween("f", "q")!;
+  for (const k of reservedBoringOrderKeys([row("foreign", occupied)], new Map(), manualOrder))
+    reservedKeys.add(k);
+  const moved = plan(key(a), key(b))!;
+  expect(moved.group).toBeUndefined();
+  expect(moved.plan.assignments.map((a) => a.id)).toEqual([key(a)]);
+  const next = moved.plan.assignments[0]!.orderKey;
+  expect(next > "f" && next < "q" && !reservedKeys.has(next)).toBe(true);
+  expect(boringMoveNeighbor(folder, key(a), "up")).toBeUndefined();
+  expect(boringMoveNeighbor(folder, key(a), "down")).toBe(key(b));
+});
+it("splits an equal-key boundary locally or rejects it with both sides offline", () => {
+  const a = row("a", "b"),
+    b = row("b", "f"),
+    c = row("c", "f");
+  const { plan, writable } = setup([a, b, c]);
+  writable.delete(key(b));
+  expect(plan(key(a), key(b))?.plan.assignments.map((a) => a.id)).toEqual([key(a), key(c)]);
+  writable.delete(key(c));
+  expect(plan(key(a), key(b))).toBeNull();
+});
+it("requires every collapsed member, keeps header moves within siblings and reserves the entire run", () => {
+  const a = row("a", "b", "closed"),
+    b = row("b", "f", "closed"),
+    c = row("c", "q", "open"),
+    d = row("d", "y");
+  const { plan, folder, writable, reservedKeys } = setup([a, b, c, d]);
+  const [closed, open] = folder.outlines;
+  const over = boringMoveNeighbor(folder, closed!.id, "down")!;
+  expect(over).toBe(open!.id);
+  expect(boringMoveNeighbor(folder, key(c), "down")).toBeUndefined();
+  expect(boringMoveNeighbor(folder, over, "down")).toBeUndefined();
+  reservedKeys.add(pinOrderKeyBetween("q", null)!);
+  const moved = plan(closed!.id, over)!;
+  expect(moved.plan.assignments.map((a) => a.id)).toEqual([key(a), key(b)]);
+  expect(
+    moved.plan.assignments.every((a) => a.orderKey > "q" && !reservedKeys.has(a.orderKey)),
+  ).toBe(true);
+  writable.delete(key(b));
+  expect(plan(closed!.id, over)).toBeNull();
+});
+it("allows the final member to leave and blocks a departure with an unwritable heir", () => {
+  const a = row("a", "b", "g"),
+    b = row("b", "f", "g");
+  const only = setup([a]);
+  const slot = ungroupedSlot(only.folder, key(a))!;
+  expect(only.plan(key(a), slot)?.group).toEqual({ from: "g", to: null });
+  const both = setup([a, b]);
+  both.writable.delete(key(b));
+  expect(both.plan(key(a), slot)).toBeNull();
+});
+it("holds until hidden assignments and group writes land, ignoring unrelated canonical changes", () => {
+  const a = row("a", "b"),
+    b = row("b", "f", "g"),
+    c = row("c", "q");
+  const { allThreadByKey } = setup([a, b, c]);
+  const rendered = new Map([[key(a), a]]);
+  const keys = [key(a), key(b)];
+  const hold = {
+    folderKey: "one",
+    key: key(a),
+    folderCanonicalKeys: keys,
+    order: keys,
+    group: { from: null, to: b.group! },
+    assignedKeys: new Map([[key(b), "k"]]),
+    keysAtDrop: new Map([
+      [key(a), "b"],
+      [key(b), "f"],
+    ]),
+  };
+  const released = (members = keys) =>
+    isBoringOptimisticDropReleased(hold, members, allThreadByKey, rendered);
+  expect(released()).toBe(false);
+  expect(released([key(a)])).toBe(true);
+  allThreadByKey.set(key(b), { ...b, activeOrderKey: "k" });
+  expect(released()).toBe(false);
+  allThreadByKey.set(key(a), { ...a, group: b.group });
+  expect(released()).toBe(true);
+});
+it("clears a partial drop and refreshes each affected environment once before notifying", () => {
+  const a = row("a", "b"),
+    b = { ...row("b", "d"), environmentId: EnvironmentId.make("remote") };
+  const clear = vi.fn(),
+    refresh = vi.fn(),
+    notify = vi.fn();
+  recoverBoringDrop([a, b, b], clear, refresh, notify);
+  expect(clear).toHaveBeenCalledBefore(refresh);
+  expect(refresh.mock.calls).toEqual([[a.environmentId], [b.environmentId]]);
+  expect(refresh).toHaveBeenCalledBefore(notify);
+});

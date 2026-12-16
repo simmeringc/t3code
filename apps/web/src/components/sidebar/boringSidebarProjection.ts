@@ -211,6 +211,8 @@ export function projectBoringFolder(input: FolderInput) {
     collapsed,
     singleProject: input.singleProject,
     items,
+    groups,
+    ungrouped,
     outlines,
     visibleThreads,
     hiddenThreads,
@@ -257,6 +259,13 @@ export function createBoringFolderProjector() {
         old.layoutKeyPart === folder.layoutKeyPart &&
         old.folderRowId === folder.folderRowId &&
         old.singleProject === folder.singleProject &&
+        arrayElementsEqual(old.ungrouped, folder.ungrouped) &&
+        old.groups.length === folder.groups.length &&
+        folder.groups.every(
+          (block, i) =>
+            block.anchorKey === old.groups[i]?.anchorKey &&
+            arrayElementsEqual(block.members, old.groups[i]!.members),
+        ) &&
         arrayElementsEqual(old.visibleThreads, folder.visibleThreads) &&
         arrayElementsEqual(old.hiddenThreads, folder.hiddenThreads) &&
         folder.outlines.every((outline, index) => {

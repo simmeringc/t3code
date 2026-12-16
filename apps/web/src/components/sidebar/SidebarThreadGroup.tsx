@@ -32,6 +32,8 @@ import type { ProjectIconColor, ScopedProjectRef, ThreadGroup } from "@t3tools/c
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
   ClockIcon,
   ChevronDownIcon,
   CircleCheckIcon,
@@ -240,6 +242,8 @@ export function buildSidebarOutlines(input: {
 export function SidebarThreadGroup(props: {
   outline: Omit<SidebarOutline, "collapseKey">;
   inProjectFolder?: boolean;
+  moveOptions?: ((key: string) => { up: boolean; down: boolean } | undefined) | undefined;
+  onMoveGroup?: (key: string, direction: "up" | "down") => void;
   navigationParent?: string | undefined;
   canEdit: boolean;
   canSettle: boolean;
@@ -277,7 +281,9 @@ export function SidebarThreadGroup(props: {
   const [menuOpen, setMenuOpen] = useState(false);
   // Right click opens the menu at the pointer; the ⋯ button opens it under the button.
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+  const [moves, setMoves] = useState<{ up: boolean; down: boolean }>();
   const prepareMenu = () => {
+    setMoves(props.moveOptions?.(id));
     setDestinations(props.newThreadDestinations());
     if (!snoozed)
       setPresets(resolveSnoozePresets(new Date(), props.timestampFormat, environmentId, m));
@@ -505,6 +511,19 @@ export function SidebarThreadGroup(props: {
             </MenuItem>
           )}
           <MenuSeparator />
+          {props.moveOptions && moves ? (
+            <>
+              <MenuItem disabled={!moves.up} onClick={() => props.onMoveGroup?.(id, "up")}>
+                <ArrowUpIcon />
+                <T>Move up</T>
+              </MenuItem>
+              <MenuItem disabled={!moves.down} onClick={() => props.onMoveGroup?.(id, "down")}>
+                <ArrowDownIcon />
+                <T>Move down</T>
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
           {pinnable ? (
             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
               {section === "pinned" ? <PinOffIcon /> : <PinIcon />}
