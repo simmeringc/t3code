@@ -53,6 +53,29 @@ it("limits projects and both collections on the wire", () => {
     }),
   ).toBe(false);
   expect(
-    valid({ entries: [{ ...entry, worktrees: Array.from({ length: 17 }, () => ({ ...lane })) }] }),
+    valid({
+      entries: [{ ...entry, worktrees: Array.from({ length: 17 }, () => ({ ...lane })) }],
+    }),
+  ).toBe(false);
+  const slice = { id: "s1", title: "Slice", status: "unknown", done: null };
+  expect(
+    valid({
+      entries: [
+        {
+          ...entry,
+          documents: [{ ...document, slices: Array.from({ length: 128 }, () => ({ ...slice })) }],
+        },
+      ],
+    }),
+  ).toBe(true);
+  expect(
+    valid({
+      entries: [
+        {
+          ...entry,
+          documents: [{ ...document, slices: Array.from({ length: 129 }, () => ({ ...slice })) }],
+        },
+      ],
+    }),
   ).toBe(false);
 });

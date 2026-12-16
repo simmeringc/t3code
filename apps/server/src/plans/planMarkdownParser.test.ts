@@ -81,8 +81,20 @@ it("distinguishes status columns, inline badges and multiple unmeasured slice ta
     parse("Workstream | Status\n--- | ---\nA | Merged\nB | `Verified`\nC | pending").progress,
   ).toEqual({ done: 2, total: 3 });
   expect(
-    parse("| Slice | Scope |\n| --- | --- |\n| A [done] | x |\n| B `Active` | y |").progress,
+    parse("| Slice & status | Scope |\n| --- | --- |\n| A [done] | x |\n| B `Active` | y |")
+      .progress,
   ).toEqual({ done: 1, total: 2 });
+  expect(
+    parse(
+      [
+        "| Slice | Scope |",
+        "| --- | --- |",
+        "| **S1** · Handle `done` state | x |",
+        "| S2 · `blocked` badge | y |",
+        "| **S3 · Active** | z |",
+      ].join("\n"),
+    ).progress,
+  ).toEqual({ done: null, total: 3 });
   expect(parse("Nothing listed")).toMatchObject({
     title: "Feature plan",
     status: "unknown",
@@ -99,12 +111,23 @@ it("reads index status columns and counts pending rows alongside inline badges",
     ["b.md", "in_progress"],
   ]);
   expect(
-    parse("| Slice | Scope |\n| --- | --- |\n| A [Done] | x |\n| B [Pending] | y |").progress,
+    parse("| Slice & status | Scope |\n| --- | --- |\n| A [Done] | x |\n| B [Pending] | y |")
+      .progress,
   ).toEqual({ done: 1, total: 2 });
+  expect(
+    parse("| Slice | Scope |\n| --- | --- |\n| A [Done] | x |\n| B [Pending] | y |").progress,
+  ).toEqual({ done: null, total: 2 });
   expect(parse("| Slice | Scope |\n| --- | --- |\n| Done | x |").progress).toEqual({
     done: null,
     total: 1,
   });
+  const many = parse(
+    Array.from({ length: 135 }, (_, index) => `- [${index < 70 ? "x" : " "}] item ${index}`).join(
+      "\n",
+    ),
+  );
+  expect(many.progress).toEqual({ done: 70, total: 135 });
+  expect(many.slices).toHaveLength(128);
 });
 
 it("deduplicates index links, preserves badges, and rejects unsafe or excluded destinations", () => {

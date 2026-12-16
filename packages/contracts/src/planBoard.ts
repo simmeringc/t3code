@@ -40,7 +40,7 @@ export const PlanDocumentSummary = Schema.Struct({
   status: PlanDocumentStatus,
   revisionMtimeMs: Schema.Number,
   progress: PlanDocumentProgress,
-  slices: Schema.Array(PlanSliceItem),
+  slices: Schema.Array(PlanSliceItem).check(Schema.isMaxLength(128)),
 });
 export type PlanDocumentSummary = typeof PlanDocumentSummary.Type;
 

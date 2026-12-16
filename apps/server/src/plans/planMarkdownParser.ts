@@ -128,24 +128,25 @@ function tableSlices(lines: readonly string[]) {
     const label = header.findIndex((cell) => /^(slice|workstream)(?:\s+&\s+status)?$/.test(cell));
     if (label < 0 || !isTableDivider(lines[i + 1])) continue;
     const column = header.indexOf("status");
+    const hasStatus = column >= 0 || Boolean(header[label]?.includes("status"));
     const rows = [];
     i += 2;
     while (lines[i]?.includes("|")) {
       const row = cells(lines[i++] ?? "");
       const name = row[label];
       if (!name) continue;
-      const status = column >= 0 ? normalizePlanStatus(row[column] ?? "") : badge(name);
+      const status = !hasStatus
+        ? "unknown"
+        : column >= 0
+          ? normalizePlanStatus(row[column] ?? "")
+          : badge(name);
       rows.push({ title: title(name), status });
     }
-    const explicit =
-      column >= 0 ||
-      header[label]?.includes("status") ||
-      rows.some((row) => row.status !== "unknown");
     for (const row of rows) {
       slices.push({
         id: `slice-${slices.length + 1}`,
         ...row,
-        done: explicit ? row.status === "done" : null,
+        done: hasStatus ? row.status === "done" : null,
       });
     }
     i--;
@@ -185,7 +186,7 @@ export function parsePlanMarkdown(markdown: string, relativePath: string, revisi
     status: metadata
       ? normalizePlanStatus(metadata.slice(metadata.indexOf(":") + 1))
       : badge(heading ?? ""),
-    slices,
+    slices: slices.slice(0, 128),
     progress: {
       done: measurable ? slices.filter((slice) => slice.done).length : null,
       total: slices.length || null,
