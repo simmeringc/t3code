@@ -449,6 +449,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { PlanBoardError, PlanBoardGetInput, PlanBoardGetResult } from "./planBoard.ts";
 import {
   RecapError,
   RecapGetInput,
@@ -710,6 +711,7 @@ export const WS_METHODS = {
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
+  plansGetBoard: "plans.getBoard",
   recapGet: "recap.get",
   recapRefresh: "recap.refresh",
   usageGetAnalytics: "usage.getAnalytics",
@@ -1348,6 +1350,12 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsPlansGetBoardRpc = Rpc.make(WS_METHODS.plansGetBoard, {
+  payload: PlanBoardGetInput,
+  success: PlanBoardGetResult,
+  error: Schema.Union([PlanBoardError, EnvironmentAuthorizationError]),
 });
 
 const WsRecapGetRpc = Rpc.make(WS_METHODS.recapGet, {
@@ -2883,6 +2891,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsPlansGetBoardRpc,
   WsRecapGetRpc,
   WsRecapRefreshRpc,
   WsUsageGetAnalyticsRpc,
