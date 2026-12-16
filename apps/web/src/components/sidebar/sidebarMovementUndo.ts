@@ -351,7 +351,9 @@ function restoreSteps(member: Member, activeKey: string | null): Step[] {
     }
     if (
       before.snoozedUntil !== after.snoozedUntil &&
-      !steps.some((step) => step.action === "snooze")
+      !steps.some((step) => step.action === "snooze") &&
+      (after.snoozedUntil !== null ||
+        (before.snoozedUntil !== null && !isExpiredSnoozeRestoreFailure(null, before.snoozedUntil)))
     )
       steps.push(...planThreadUndo("snooze", source));
   }
@@ -455,21 +457,47 @@ async function restoreMember(member: Member, sequence: number, reserved: () => S
     !live ||
     live.deletedAt != null ||
     live.projectId !== member.projectId ||
-    !matches(placement(live), after) ||
     (before.archived && !threadRuntimeCanArchive(live.runtime)) ||
     (!sameThreadGroup(before.group, after.group) &&
-      !readEnvironmentThreadGroupsEnabled(ref.environmentId)) ||
-    (before.snoozedUntil !== after.snoozedUntil &&
-      [before.snoozedUntil, after.snoozedUntil].some(
-        (time) => time && isExpiredSnoozeRestoreFailure(null, time),
-      ))
+      !readEnvironmentThreadGroupsEnabled(ref.environmentId))
   )
     return false;
+  const livePlacement = placement(live);
+  const inheritedGroupSnooze =
+    before.snoozedUntil === null &&
+    after.snoozedUntil === null &&
+    after.group !== null &&
+    !sameThreadGroup(before.group, after.group) &&
+    live.snoozedUntil !== null &&
+    matches(livePlacement, { ...after, snoozedUntil: live.snoozedUntil });
+  if (!inheritedGroupSnooze && !matches(livePlacement, after)) return false;
+  const onlySnoozeChange =
+    before.archived === after.archived &&
+    before.settled === after.settled &&
+    before.pinned === after.pinned &&
+    before.pinOrderKey === after.pinOrderKey &&
+    before.activeOrderKey === after.activeOrderKey &&
+    sameThreadGroup(before.group, after.group) &&
+    before.snoozedUntil !== after.snoozedUntil;
+  if (onlySnoozeChange) {
+    if (
+      after.snoozedUntil === null
+        ? before.snoozedUntil !== null && isExpiredSnoozeRestoreFailure(null, before.snoozedUntil)
+        : isExpiredSnoozeRestoreFailure(null, after.snoozedUntil)
+    )
+      return false;
+  }
+  const effectiveMember =
+    inheritedGroupSnooze &&
+    live.snoozedUntil !== null &&
+    !isExpiredSnoozeRestoreFailure(null, live.snoozedUntil)
+      ? { ...member, after: { ...after, snoozedUntil: live.snoozedUntil } }
+      : member;
   const reorder =
     before.activeOrderKey !== after.activeOrderKey && !after.settled && !before.settled;
   const key = reorder ? (before.activeOrderKey ?? restoreKey(member, reserved())) : null;
   if (reorder && !key) return false;
-  for (const step of restoreSteps(member, key)) {
+  for (const step of restoreSteps(effectiveMember, key)) {
     if (!(await dispatch(ref, step))) return false;
   }
   // Restoring a previously implied position necessarily materializes a key on the server.

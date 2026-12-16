@@ -511,8 +511,7 @@ export function useThreadActions() {
     const stopWatchingHistory = router.history.subscribe(({ action }) => {
       if (action.type !== "REPLACE") navigatedDuringArchive = true;
     });
-    const record =
-      persistent || opts.movement ? captureShelfMovement(thread, "Archived", opts.movement) : null;
+    const record = persistent ? captureShelfMovement(thread, "Archived", opts.movement) : null;
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
@@ -1018,8 +1017,7 @@ export function useThreadActions() {
     const thread = readThreadShell(target);
     const undoPlan = ThreadUndo.planThreadUndo("unpin", thread);
     const action = ThreadUndo.begin("pin", scopedThreadKey(target));
-    const record =
-      persistent || movement ? captureShelfMovement(thread, "Unpinned", movement) : null;
+    const record = persistent ? captureShelfMovement(thread, "Unpinned", movement) : null;
     const result = await unpinThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
@@ -1058,8 +1056,7 @@ export function useThreadActions() {
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
-    const record =
-      persistent || movement ? captureShelfMovement(resolved?.thread, "Settled", movement) : null;
+    const record = persistent ? captureShelfMovement(resolved?.thread, "Settled", movement) : null;
     const result = await settleThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
@@ -1210,10 +1207,9 @@ export function useThreadActions() {
       );
     }
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
-    const record =
-      persistent || movement
-        ? captureShelfMovement(resolved?.thread, "Snoozed", movement, snoozedUntil)
-        : null;
+    const record = persistent
+      ? captureShelfMovement(resolved?.thread, "Snoozed", movement, snoozedUntil)
+      : null;
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, snoozedUntil },
