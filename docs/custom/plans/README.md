@@ -2,17 +2,17 @@
 
 ## Current work
 
-**Planning · Infrastructure ready (2026-12-15).** Branch `custom` is updated on top of `upstream/main` (`e783df705d`). Two custom upgrades are queued for scoping one at a time:
+**Planning · Plan #1 drafted for review (2026-12-15).** Branch `custom` is updated on top of `upstream/main` (`e783df705d`).
 
-1. **Always-Visible Usage Limits Strip & Enhanced Agent Usage Analytics** — persistent quota/pace visibility plus richer local usage analytics (including Antigravity + Claude coverage and per-project breakdowns).
-2. **Live Ports & Local Servers Popover** — quick visibility and control over listening local dev ports grouped by project/worktree, building on T3's existing port scanner.
+1. **[Always-Visible Usage Limits Strip & Enhanced Agent Usage Analytics](usage-limits-and-analytics-plan.md)** · `Draft (ready for review)` — persistent sidebar quota/pace strip (splitting Antigravity Gemini vs. Claude/GPT) + per-project/session/heatmap analytics backend and `/usage` views.
+2. **Live Ports & Local Servers Popover** · `Queued (Plan #2)` — quick visibility and control over listening local dev ports grouped by project/worktree, building on T3's existing port scanner.
 
 ## Priorities and dependencies
 
-| Workstream & status                                     | Owner & dependency                            | Exit criteria                                                                                                                                                                     |
-| ------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Usage Limits Strip & Analytics** · `Queued (Plan #1)` | Lead + scoped slices · no upstream blockers   | Approved plan with verified local data sources (Antigravity, Claude, Codex, Grok), rebase-minimal UI placement, targeted tests, live `dev:web` review, and clean `custom` commit. |
-| **Live Ports Popover** · `Queued (Plan #2)`             | Lead + scoped slices · independent of Plan #1 | Approved plan reusing T3's local port discovery + safe process inspection/stop, targeted tests, live `dev:web` review, and clean `custom` commit.                                 |
+| Workstream & status                                                                          | Owner & dependency                          | Exit criteria                                                                                                                                           |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **[Usage Limits Strip & Analytics](usage-limits-and-analytics-plan.md)** · `Draft (Plan #1)` | Master (Neon) + scoped slices · no blockers | Operator approves open decisions; S1–S4 verified with unit tests, `vp run check`, live `dev:web` walkthrough, fresh-context review, and `--build-only`. |
+| **Live Ports Popover** · `Queued (Plan #2)`                                                  | Master (Neon) + scoped slices · independent | Approved plan reusing T3's local port discovery + safe process inspection/stop, targeted tests, live `dev:web` review, and clean `custom` commit.       |
 
 ## Active decisions
 
@@ -39,7 +39,7 @@ Use these reusable templates when scoping, delegating, or verifying a custom upg
 
 Track the active verification status, blockers, next owner, and next action here. Link each entry to its owning plan for commit SHAs, checks run, observed results, known limits, and rollback path. Mark unrun checks explicitly as unverified.
 
-- **Current state (2026-12-15):** Planning infrastructure created on `custom`; no feature implementation started yet. Next action: draft Plan #1 (**Always-Visible Usage Limits Strip & Enhanced Agent Usage Analytics**).
+- **Current state (2026-12-15):** [Plan #1](usage-limits-and-analytics-plan.md) drafted with verified local data-source audit (`agy usage --json` Gemini + `3p-*` Claude/GPT pools; per-project `cwd`/`workspace_uris` verified across Antigravity 477/484, Claude, Codex, and Grok). Waiting on operator approval of the 3 open decisions before starting Slice S1.
 
 ## Completed work
 
