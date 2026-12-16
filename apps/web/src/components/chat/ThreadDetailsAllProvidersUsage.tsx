@@ -110,6 +110,7 @@ function PoolReading({
   reading,
   now,
   showUsed,
+  is24HourPace,
   formatTime,
   isPrimaryRow,
   expanded,
@@ -119,6 +120,7 @@ function PoolReading({
   reading: Reading;
   now: number;
   showUsed: boolean;
+  is24HourPace: boolean;
   formatTime: (at: number) => string;
   isPrimaryRow: boolean;
   expanded?: boolean;
@@ -208,10 +210,14 @@ function PoolReading({
             {forecast.status === "exhausted"
               ? gt`Limit reached`
               : projectedRunOutAtMs !== null
-                ? gt`Runs out ${{ time: formatTime(projectedRunOutAtMs) }} at the active-hours pace`
+                ? is24HourPace
+                  ? gt`Runs out ${{ time: formatTime(projectedRunOutAtMs) }} at 24h pace`
+                  : gt`Runs out ${{ time: formatTime(projectedRunOutAtMs) }} at the active-hours pace`
                 : forecast.status === "insufficient"
                   ? gt`Waiting for a timed window`
-                  : gt`Will last at the active-hours pace`}
+                  : is24HourPace
+                    ? gt`Will last at 24h pace`
+                    : gt`Will last at the active-hours pace`}
           </span>
           {burst.active && burst.runsOutAtMs !== null && (
             <span>{gt`90m burst · runs out ${{ time: formatTime(burst.runsOutAtMs) }} at this rate`}</span>
@@ -227,6 +233,7 @@ function PoolRow(props: {
   pool: Pool;
   now: number;
   showUsed: boolean;
+  is24HourPace: boolean;
   formatTime: (at: number) => string;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -273,6 +280,7 @@ export function ThreadDetailsAllProvidersUsage(
   const showSubPools = useClientSettings((settings) => settings.threadDetailsUsageShowSubPools);
   const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
   const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
+  const is24HourPace = activeHoursStart === 0 && activeHoursEnd === 24;
   const minute = Date.parse(`${useNowMinute()}:00Z`);
   const m = useMessages();
   const pools = collectAllProviderLimitPools({ ...props, showSubPools }, minute, m);
@@ -304,6 +312,7 @@ export function ThreadDetailsAllProvidersUsage(
             pool={pool}
             now={now}
             showUsed={showUsed}
+            is24HourPace={is24HourPace}
             formatTime={formatTime}
           />
         ))}

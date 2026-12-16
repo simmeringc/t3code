@@ -19,6 +19,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import { forecastUsage } from "@t3tools/shared/usageForecast";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
@@ -40,6 +41,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageForecastFill } from "./UsageForecastFill";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
@@ -134,12 +136,26 @@ function WindowBar({
   const gt = useGT();
   const m = useMessages();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
+  const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
-  const timeLeft = paceRemainingPercent(window, now);
-  const [barRef, paceMark] = usePaceMark(
-    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
-  );
+  const forecast = forecastUsage(window, now, undefined, [], {
+    startHour: activeHoursStart,
+    endHour: activeHoursEnd,
+  });
+  const fallbackTimeLeft = paceRemainingPercent(window, now);
+  const timeLeft =
+    forecast.elapsedPercent !== null ? Math.round(100 - forecast.elapsedPercent) : fallbackTimeLeft;
+  const paceTarget =
+    forecast.elapsedPercent !== null
+      ? showUsed
+        ? forecast.elapsedPercent
+        : 100 - forecast.elapsedPercent
+      : fallbackTimeLeft === null
+        ? null
+        : usageLimitDisplayPercent(fallbackTimeLeft, showUsed);
+  const [barRef, paceMark] = usePaceMark(paceTarget);
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
@@ -202,13 +218,14 @@ function WindowBar({
     >
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
       <div className="absolute inset-0" style={paceMark?.gap}>
-        <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {displayed > 0 ? (
-          <div
-            className="absolute inset-y-1.5 left-0 rounded-full"
-            style={{ width: `${displayed}%`, backgroundColor: color }}
+        <div className="absolute inset-x-0 inset-y-1.5 overflow-hidden rounded-full bg-muted">
+          <UsageForecastFill
+            forecast={forecast}
+            showUsed={showUsed}
+            providerColor={color}
+            surface="bar"
           />
-        ) : null}
+        </div>
       </div>
       {paceMark ? (
         <span
