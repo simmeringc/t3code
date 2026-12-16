@@ -82,7 +82,11 @@ export function indexPlanThreads(
   const threads = snapshot.items.map((item) => {
     const parentRef = item.parentThreadRef ?? item.delegatedFrom;
     const parent = parentRef ? byKey.get(scopedThreadKey(parentRef)) : parents.get(item.threadKey);
-    const role = roleOf(item, !!(parent || parentRef || item.relationshipToParent));
+    const isChildAgent =
+      item.relationshipToParent === "subagent" ||
+      !!item.delegatedFrom ||
+      (item.relationshipToParent === null && !!(parent || parentRef));
+    const role = roleOf(item, isChildAgent);
     const recap = recaps.get(item.threadKey);
     const cached =
       recap && recap.runId === item.latestRunId && recap.generationState !== "stale_run"
@@ -129,14 +133,17 @@ export function planCard(
     title,
     entry,
     threads,
-    checkouts: Array.from(paths, (path) => ({
-      path,
-      main: path === root,
-      lane: path ? lanes.get(path) : undefined,
-      threads: (groups.get(path) ?? []).toSorted(
-        (a, b) => priority(a) - priority(b) || b.item.updatedAt.localeCompare(a.item.updatedAt),
-      ),
-    })),
+    checkouts: Array.from(paths, (path) => {
+      const lane = path ? lanes.get(path) : undefined;
+      return {
+        path,
+        main: path === root || !!lane?.isMain,
+        lane,
+        threads: (groups.get(path) ?? []).toSorted(
+          (a, b) => priority(a) - priority(b) || b.item.updatedAt.localeCompare(a.item.updatedAt),
+        ),
+      };
+    }),
   };
 }
 

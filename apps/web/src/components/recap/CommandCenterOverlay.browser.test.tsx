@@ -429,3 +429,114 @@ it("names a filtered project without threads and keeps git inference distinct fr
   await dialog.getByRole("button", { name: "Plan settings" }).click();
   expect(screen.router?.state.location.href).toBe("/settings/threads#recap-and-plans");
 });
+
+it("keeps cached Stop Card badges when switching from Needs You to Plans and re-rendering", async () => {
+  using stack = new DisposableStack();
+  stack.defer(() => useRecapOverlayStore.setState(useRecapOverlayStore.getInitialState(), true));
+  const initial = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(initial));
+  __setClientSettingsForTests({
+    ...initial,
+    planBoardEnabled: true,
+    planBoardInferWorktrees: true,
+  });
+  const thread = makeThreadFixture({ title: "Autopilot: Plan 4" });
+  const { environmentId, projectId } = thread;
+  const runId = RunId.make("stop-run");
+  const shell = presentThreadShell(environmentId, {
+    ...thread.source,
+    latestRunId: runId,
+    status: "failed",
+    lastError: "Blocked on review",
+  });
+  const now = "2026-01-01T00:00:00.000Z";
+  const project = {
+    environmentId,
+    id: projectId,
+    workspaceRoot: "/repo",
+    title: "Mission",
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const recapAtom = recapEnvironment.get({
+    environmentId,
+    input: { targets: [{ threadId: thread.id, runId }] },
+  });
+  const boardAtom = planBoardEnvironment.get({
+    environmentId,
+    input: { projectIds: [projectId], inferWorktrees: true },
+  });
+  const seeds: Array<readonly [Atom.Atom<unknown>, unknown]> = [
+    Atom.initialValue(environmentProjects.projectsAtom, [project]),
+    Atom.initialValue(environmentThreadShells.quietThreadShellsAtom, [shell]),
+    Atom.initialValue(environmentThreadShells.navigationThreadShellsAtom, [shell]),
+    Atom.initialValue(
+      environmentThreadShells.quietThreadShellAtom({ environmentId, threadId: thread.id }),
+      shell,
+    ),
+    Atom.initialValue(recapOperateAtom(environmentId), false),
+    Atom.initialValue(planBoardEnvironment.canReadAtom(environmentId), true),
+    Atom.initialValue(
+      boardAtom,
+      AsyncResult.success({
+        entries: [
+          {
+            projectId,
+            workspaceRoot: project.workspaceRoot,
+            state: "inferred" as const,
+            documents: [],
+            worktrees: [],
+            fetchedAt: now,
+          },
+        ],
+      }),
+    ),
+  ];
+  const registry = stack.adopt(
+    AtomRegistry.make({
+      initialValues: [
+        ...seeds,
+        Atom.initialValue(
+          recapAtom,
+          AsyncResult.success({
+            entries: [
+              {
+                threadId: thread.id,
+                runId,
+                messageId: null,
+                messageUpdatedAt: null,
+                source: "ai" as const,
+                generationState: "ready" as const,
+                headline: "Stop Card: awaiting approval",
+                excerpt: "## Stop Card — awaiting approval",
+                askSummary: null,
+                highlights: [],
+                needsDecision: false,
+              },
+            ],
+          }),
+        ),
+      ],
+    }),
+    (r) => r.dispose(),
+  );
+  // Keep board/project seeds mounted, but let RecapTriageView alone own recapAtom's idleTtlMs: 0 mount.
+  for (const [atom] of seeds) registry.mount(atom);
+  useRecapOverlayStore.getState().openOverlay({ tab: "needs-you" });
+  await using _screen = await render(
+    <RegistryContext value={registry}>
+      <CommandCenterOverlay />
+    </RegistryContext>,
+  );
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Stop Card: awaiting approval")).toBeVisible();
+  await dialog.getByRole("button", { name: "Plans", exact: false }).click();
+  await expect.element(dialog.getByText("Stop Card", { exact: true })).toBeVisible();
+  expect(registry.getNodes().has(recapAtom)).toBe(false);
+  await dialog.getByRole("searchbox").fill("Mission");
+  await expect.element(dialog.getByText("Stop Card", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("Stop Card: awaiting approval")).toBeVisible();
+  expect(registry.getNodes().has(recapAtom)).toBe(false);
+});

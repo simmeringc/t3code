@@ -83,7 +83,9 @@ export function AutopilotPlanBoardView({ context }: { context: Context }) {
         (p.id === projectFilter.projectId && p.environmentId === projectFilter.environmentId)),
   );
   const groups = groupBy(projects, (p) => p.environmentId);
-  const index = indexPlanThreads(snapshot, cachedRecaps(registry, snapshot));
+  const [initialRecaps] = useState(() => cachedRecaps(registry, snapshot));
+  const recaps = new Map([...initialRecaps, ...cachedRecaps(registry, snapshot)]);
+  const index = indexPlanThreads(snapshot, recaps);
   if (!visible) return null;
   function refresh() {
     for (const id of groups.keys()) {
