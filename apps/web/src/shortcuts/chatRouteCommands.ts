@@ -39,6 +39,7 @@ import { readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
+import { getEffectiveManualProjectOrder } from "../components/sidebar/boringProjectOrder";
 import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands } from "./dispatcher";
 
@@ -96,7 +97,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       activeThread: activeThread ?? undefined,
       defaultProjectRef: resolveDefaultProjectRef(
         readProjects(),
-        useUiStateStore.getState().projectOrder,
+        getEffectiveManualProjectOrder(),
         lastUsedProjectKey,
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
         selectProjectGroupingSettings(getClientSettings()),

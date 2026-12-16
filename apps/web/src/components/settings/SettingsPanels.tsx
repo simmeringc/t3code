@@ -85,6 +85,8 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
+import { clearManualProjectOrder, useProjectOrderDirty } from "../sidebar/boringProjectOrder";
+import type { ScopedSettingsPatch } from "./scopedSettings";
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import {
   isDefaultThreadDetailsOrder,
@@ -484,6 +486,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
 
+  const projectOrderDirty = useProjectOrderDirty();
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
@@ -589,8 +592,20 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt`Project Grouping`]
       : []),
-    ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
-      ? [gt`Project order`]
+    ...(projectOrderDirty ? [gt`Project order`] : []),
+    ...(settings.boringSidebarThreadGroups !== DEFAULT_UNIFIED_SETTINGS.boringSidebarThreadGroups
+      ? [gt`Thread groups in project folders`]
+      : []),
+    ...(settings.boringSidebarManualOrder !== DEFAULT_UNIFIED_SETTINGS.boringSidebarManualOrder
+      ? [gt`Manual thread and group order`]
+      : []),
+    ...(settings.boringSidebarFloatOnStateChange !==
+    DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatOnStateChange
+      ? [gt`Move threads to the top on state change`]
+      : []),
+    ...(settings.sidebarPersistentMovementUndo !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo
+      ? [gt`Persistent sidebar undo (Cmd+Z)`]
       : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
@@ -768,7 +783,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       notifyThemeRestoreFailure();
       return;
     }
-    updateSettings({
+    const defaults = {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       ciStatusPollingEnabled: DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled,
@@ -819,7 +834,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
-      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      boringSidebarThreadGroups: DEFAULT_UNIFIED_SETTINGS.boringSidebarThreadGroups,
+      boringSidebarManualOrder: DEFAULT_UNIFIED_SETTINGS.boringSidebarManualOrder,
+      boringSidebarFloatOnStateChange: DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatOnStateChange,
+      sidebarPersistentMovementUndo: DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -870,7 +888,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       browserAutoShowFloatingPreview: DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
-    });
+    } satisfies ScopedSettingsPatch;
+    clearManualProjectOrder((order) => updateSettings({ ...defaults, ...order }));
     setHiddenNavigationEntries([]);
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();
@@ -941,6 +960,7 @@ export function GeneralSettingsPanel() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const projectOrderDirty = useProjectOrderDirty();
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
     readLastEnabledProjectGroupingMode(),
   );
@@ -1034,17 +1054,18 @@ export function GeneralSettingsPanel() {
         />
         <SettingsRow
           {...setting("project-order")}
-          description={<T>Order of projects in the sidebar project picker and command palette.</T>}
+          devicePreference
+          description={
+            <T>
+              Order projects in the sidebar and command palette. Reset clears the saved manual order
+              on this device.
+            </T>
+          }
           resetAction={
-            settings.sidebarProjectSortOrder !==
-            DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
+            projectOrderDirty ? (
               <SettingResetButton
                 ariaLabel={gt`Reset project order to default`}
-                onClick={() =>
-                  updateSettings({
-                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                  })
-                }
+                onClick={() => clearManualProjectOrder(updateSettings)}
               />
             ) : null
           }
@@ -1070,6 +1091,34 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-persistent-movement-undo")}
+          devicePreference
+          description={gt`Use Cmd+Z outside text fields to undo up to 200 sidebar moves and grouping changes this session. Turn this off to return to the five-second undo window.`}
+          resetAction={
+            settings.sidebarPersistentMovementUndo !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset persistent sidebar undo to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarPersistentMovementUndo:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarPersistentMovementUndo}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarPersistentMovementUndo: checked })
+              }
+              aria-label={gt`Persistent sidebar undo (Cmd+Z)`}
+            />
           }
         />
         <SettingsRow
