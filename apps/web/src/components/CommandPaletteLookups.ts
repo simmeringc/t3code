@@ -17,7 +17,8 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments"
 import { projectIconFallbacksByKeyAtom } from "../state/projects";
 import { sortLogicalProjectsByRanks, useProjectSortRanks } from "../hooks/useSidebarProjectGroups";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
-import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import { useEffectiveManualProjectOrder } from "./sidebar/boringProjectOrder";
+import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { orderItemsByPreferredIds } from "./Sidebar.logic";
 
 // Each helper reads its own source hook so the compiler caches the derived value on that
@@ -70,7 +71,7 @@ export const selectCommandPaletteClientSettings = (settings: ClientSettings) => 
 export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<EnvironmentId, string>) {
   const resolve = useMessages();
   const projects = useProjects();
-  const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const projectOrder = useEffectiveManualProjectOrder();
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const ranks = useProjectSortRanks(clientSettings.sidebarProjectSortOrder, "all");
   const primaryEnvironmentId = usePrimaryEnvironmentId();

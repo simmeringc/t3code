@@ -3,6 +3,7 @@ import { EnvironmentId, PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
+import type { ProjectOrderGroup } from "./components/sidebar/boringProjectOrder";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
 const isEnvironmentId = Schema.is(EnvironmentId);
@@ -331,40 +332,6 @@ function setProjectExpanded(
   };
 }
 
-type ProjectOrderGroup = {
-  readonly memberProjects: ReadonlyArray<{
-    readonly physicalProjectKey: string;
-    readonly workspaceRoot: string;
-  }>;
-};
-
-export function reorderProjects(
-  state: UiState,
-  groups: readonly ProjectOrderGroup[],
-  from: number,
-  to: number,
-): UiState {
-  const dragged = groups[from];
-  if (from === to || !dragged || !groups[to]) return state;
-  const members = groups
-    .toSpliced(from, 1)
-    .toSpliced(to, 0, dragged)
-    .flatMap((group) => group.memberProjects);
-  const ordered = members.map((member) => member.physicalProjectKey);
-  // Upgrade only paths we can resolve. Offline projects keep their saved slots.
-  const byPath = new Map(
-    members.map((member) => [
-      legacyProjectCwdPreferenceKey(member.workspaceRoot),
-      member.physicalProjectKey,
-    ]),
-  );
-  const saved = new Set(state.projectOrder.map((key) => byPath.get(key) ?? key));
-  const loaded = new Set(ordered);
-  let index = 0;
-  const projectOrder = Array.from(saved, (key) => (loaded.has(key) ? ordered[index++]! : key));
-  return { ...state, projectOrder: projectOrder.concat(ordered.slice(index)) };
-}
-
 interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
@@ -372,7 +339,11 @@ interface UiStateStore extends UiState {
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
-  reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
+  reorderProjects: (
+    groups: readonly ProjectOrderGroup[],
+    from: number,
+    to: number,
+  ) => Promise<void>;
 }
 
 // Keep only the latest local edit per key until a successful write. Other tabs
@@ -429,7 +400,10 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
-  reorderProjects: (groups, from, to) => set((state) => reorderProjects(state, groups, from, to)),
+  reorderProjects: async (groups, from, to) => {
+    const { reorderProjects } = await import("./components/sidebar/boringProjectOrder");
+    await reorderProjects(groups, from, to);
+  },
 }));
 
 useUiStateStore.subscribe((state, previous) => {

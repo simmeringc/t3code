@@ -9,6 +9,7 @@ import { FlaskConicalIcon } from "lucide-react";
 import { useState } from "react";
 import {
   AgentFeedbackMode,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts";
@@ -159,10 +160,71 @@ function BoringSidebarRow() {
       {settings.boringSidebarEnabled ? (
         <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
           <BoringSidebarMultilineRow />
+          <BoringSidebarOrderingRows />
         </div>
       ) : null}
     </SettingsRow>
   );
+}
+
+function BoringSidebarOrderingRows() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { targets } = useSettingsScope();
+  const gt = useGT();
+  const disabledCount = targets.filter((target) => !target.settings.threadGroupsEnabled).length;
+  const rows = [
+    {
+      ...setting("boring-sidebar-thread-groups"),
+      field: "boringSidebarThreadGroups",
+      description:
+        disabledCount === 0
+          ? gt`Show groups in folders on machines with Thread groups enabled.`
+          : disabledCount === targets.length
+            ? gt`The selected machines have Thread groups turned off. Enable it below to show groups in folders.`
+            : gt`Some selected machines have Thread groups turned off. Their folders show individual threads.`,
+      disabled: false,
+    },
+    {
+      ...setting("boring-sidebar-manual-order"),
+      field: "boringSidebarManualOrder",
+      description: gt`Drag threads and groups or use Move up and Move down inside a folder. You can always reorder project folders.`,
+      disabled: false,
+    },
+    {
+      ...setting("boring-sidebar-float-on-state-change"),
+      field: "boringSidebarFloatOnStateChange",
+      description: gt`When a thread changes state, move it to the top of its group or folder. Turn this off to keep your manual order.`,
+      disabled: !settings.boringSidebarManualOrder,
+    },
+  ] as const;
+  return rows.map(({ id, title, field, description, disabled }) => (
+    <SettingsRow
+      key={id}
+      id={id}
+      title={title}
+      devicePreference
+      className="px-0 py-2 sm:px-0"
+      description={description}
+      resetAction={
+        settings[field] !== DEFAULT_CLIENT_SETTINGS[field] ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset ${{ title }} to default`}
+            onClick={() => updateSettings({ [field]: DEFAULT_CLIENT_SETTINGS[field] })}
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings[field]}
+          disabled={disabled}
+          onCheckedChange={(checked) => updateSettings({ [field]: checked })}
+          aria-label={title}
+        />
+      }
+    />
+  ));
 }
 
 function ThreadGroupsRow() {
@@ -197,7 +259,7 @@ function ThreadGroupTintRow() {
     <SettingsRow
       {...searchableSetting("thread-group-tint")}
       devicePreference
-      description={gt`Tint a thread group and its threads with the group's icon color.`}
+      description={gt`Use the group's icon color to tint its header and threads in both the normal and Boring sidebars.`}
       control={
         <Switch
           checked={settings.sidebarThreadGroupTint}
