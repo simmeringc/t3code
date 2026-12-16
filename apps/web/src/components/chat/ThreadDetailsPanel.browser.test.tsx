@@ -495,3 +495,27 @@ it("hides the project plan for scratch projects and preserves the row choice whe
   await screen.rerender(<Panel fixture={fixture} worktreePath="/scratch" />);
   await expect.element(row).not.toBeInTheDocument();
 });
+
+it("only offers CI in full Git checkouts with a loaded, non-scratch project and a visible item", async () => {
+  using stack = new DisposableStack();
+  const initial = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(initial));
+  __setClientSettingsForTests({ ...initial, threadDetailsItems: {} });
+  using fixture = setup({ workspaceRoot: "/repo", folder: "/repo" });
+  await using screen = await render(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
+  const block = () => screen.container.querySelector('[data-thread-details-block-id="ciStatus"]');
+  expect(block()).not.toBeNull();
+  await screen.rerender(<Panel fixture={fixture} worktreePath={null} />);
+  expect(block()).toBeNull();
+  state.configLoaded = false;
+  await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
+  expect(block()).toBeNull();
+  state.configLoaded = true;
+  state.workspaceRoot = SCRATCH_ROOT;
+  await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath="/scratch" />);
+  expect(block()).toBeNull();
+  state.workspaceRoot = "/repo";
+  __setClientSettingsForTests({ ...initial, threadDetailsItems: { ciStatus: false } });
+  await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
+  expect(block()).toBeNull();
+});

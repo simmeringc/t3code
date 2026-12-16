@@ -1045,6 +1045,24 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("stacked split side by side unified inline view")],
   },
   {
+    id: "ci-status-polling",
+    title: msg("Refresh CI status automatically"),
+    to: "/settings/diffs",
+    searchTerms: [msg("CI & deploys GitHub Actions background polling workflow runs")],
+  },
+  {
+    id: "ci-status-deployments",
+    title: msg("Show GitHub deployments"),
+    to: "/settings/diffs",
+    searchTerms: [msg("CI & deploys environment URL logs")],
+  },
+  {
+    id: "ci-status-other-repos",
+    title: msg("Show other repos"),
+    to: "/settings/diffs",
+    searchTerms: [msg("CI & deploys tracked projects GitHub Actions workflows")],
+  },
+  {
     id: "proactive-panels",
     title: msg("Open subagents, pull requests, and changes panels proactively"),
     to: "/settings/diffs",

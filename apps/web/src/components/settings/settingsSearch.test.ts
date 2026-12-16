@@ -45,6 +45,13 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds all CI controls under Diffs & pull requests", () => {
+    const results = searchSettings("CI & deploys");
+    for (const id of ["ci-status-polling", "ci-status-deployments", "ci-status-other-repos"]) {
+      expect(results).toContainEqual(expect.objectContaining({ id, to: "/settings/diffs" }));
+    }
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
