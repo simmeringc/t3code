@@ -159,23 +159,26 @@ function setup(
     Atom.make((get) => (get(connected) ? presentation : null)),
   );
   const read = Atom.make(true);
+  const write = Atom.make(options.write ?? true);
   vi.spyOn(ci, "canReadAtom").mockReturnValue(read);
-  vi.spyOn(ci, "canRerunAtom").mockReturnValue(Atom.make(options.write ?? true));
+  vi.spyOn(ci, "canRerunAtom").mockReturnValue(write);
   function query<A>(value: A) {
     const calls = vi.fn();
-    const atom = Atom.make((get) => {
-      get(ci.refreshTokenAtom(environmentId));
-      calls();
-      return AsyncResult.success(value);
-    }).pipe(Atom.setIdleTTL(0));
-    return { calls, atom };
+    const family = Atom.family((_key: string) =>
+      Atom.make((get) => {
+        get(ci.refreshTokenAtom(environmentId));
+        calls();
+        return AsyncResult.success(value);
+      }).pipe(Atom.setIdleTTL(0)),
+    );
+    return { calls, forTarget: (target: unknown) => family(JSON.stringify(target)) };
   }
   const active = query(data);
   const other = query(others);
   const details = query(jobs);
-  const request = vi.spyOn(ci, "repoStatus").mockReturnValue(active.atom);
-  vi.spyOn(ci, "allReposStatus").mockReturnValue(other.atom);
-  vi.spyOn(ci, "runJobs").mockReturnValue(details.atom);
+  const request = vi.spyOn(ci, "repoStatus").mockImplementation(active.forTarget);
+  const otherRequest = vi.spyOn(ci, "allReposStatus").mockImplementation(other.forTarget);
+  vi.spyOn(ci, "runJobs").mockImplementation(details.forTarget);
   const rerun = vi
     .spyOn(ci.rerunFailedJobs, "run")
     .mockReturnValue(Effect.succeed({ outcome: "accepted", message: "Accepted" }));
@@ -201,9 +204,11 @@ function setup(
     other,
     details,
     request,
+    otherRequest,
     registry,
     connected,
     read,
+    write,
     [Symbol.dispose]() {
       registry.dispose();
       vi.restoreAllMocks();
@@ -246,7 +251,7 @@ it("keeps manual reads available with both optional sections and polling disable
   await using screen = await render(f.panel());
   expect(f.request).toHaveBeenCalledWith({
     environmentId,
-    input: { projectId, worktreePath, includeDeployments: false, forceRefresh: true },
+    input: { projectId, worktreePath, includeDeployments: false, forceRefresh: false },
   });
   await expect.element(screen.getByText("Private staging")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Other repos")).not.toBeInTheDocument();
@@ -256,6 +261,10 @@ it("keeps manual reads available with both optional sections and polling disable
   expect(f.active.calls).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: "Refresh CI status" }).click();
   expect(f.active.calls).toHaveBeenCalledTimes(2);
+  expect(f.request).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { projectId, worktreePath, includeDeployments: false, forceRefresh: true },
+  });
   expect(f.other.calls).not.toHaveBeenCalled();
 });
 
@@ -289,7 +298,7 @@ it("loads jobs only on demand and confirms the exact attempt before rerunning", 
   await using screen = await render(f.panel());
   expect(f.request).toHaveBeenCalledWith({
     environmentId,
-    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: true },
+    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: false },
   });
   expect(f.details.calls).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: /Private workflow/ }).click();
@@ -350,6 +359,15 @@ it("masks private labels and URLs, preserves external targets and hides unauthor
       /private/i,
     );
   }
+  await act(() => f.registry.set(f.write, true));
+  await page.getByRole("button", { name: "Re-run failed" }).click();
+  await expect.element(page.getByText(/abcdef0/)).toBeVisible();
+  expect(document.body.innerText).not.toMatch(/private/i);
+  for (const node of document.querySelectorAll("[title],[aria-label]")) {
+    expect([node.getAttribute("title"), node.getAttribute("aria-label")].join(" ")).not.toMatch(
+      /private/i,
+    );
+  }
   await page.getByRole("button", { name: "Open run on GitHub" }).click();
   expect(f.open).toHaveBeenCalledWith(run.htmlUrl);
 });
@@ -391,5 +409,49 @@ it("separates active and rollup polling and stops both while hidden or disconnec
   await screen.rerender(f.panel(true));
   await advance(60_000);
   expect(f.active.calls).toHaveBeenCalledTimes(4);
+  expect(f.other.calls).toHaveBeenCalledTimes(2);
+});
+
+it("sends forceRefresh only on manual refresh without busting caches when polling toggles off", async () => {
+  using _timers = fakeTimers();
+  using f = setup(
+    { ...status, currentBranchRuns: [{ ...run, status: "in_progress", conclusion: null }] },
+    { poll: true },
+  );
+  localStorage.setItem(otherKey, "true");
+  await using screen = await render(f.panel());
+  await expect.element(screen.getByText("private/api")).toBeVisible();
+  expect(f.request).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: false },
+  });
+  expect(f.otherRequest).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { excludeProjectId: projectId, forceRefresh: false },
+  });
+  await screen.getByRole("button", { name: "Refresh CI status" }).click();
+  expect(f.active.calls).toHaveBeenCalledTimes(2);
+  expect(f.other.calls).toHaveBeenCalledTimes(2);
+  expect(f.request).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: true },
+  });
+  expect(f.otherRequest).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { excludeProjectId: projectId, forceRefresh: true },
+  });
+  await act(() => {
+    vi.advanceTimersByTime(20_000);
+  });
+  expect(f.active.calls).toHaveBeenCalledTimes(3);
+  expect(f.other.calls).toHaveBeenCalledTimes(2);
+  expect(f.request).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: false },
+  });
+  await act(() => {
+    __setClientSettingsForTests({ ...getClientSettings(), ciStatusPollingEnabled: false });
+  });
+  expect(f.active.calls).toHaveBeenCalledTimes(3);
   expect(f.other.calls).toHaveBeenCalledTimes(2);
 });
