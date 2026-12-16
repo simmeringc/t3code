@@ -92,7 +92,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+import { formatRelativeTime } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -751,13 +751,13 @@ export function resolveThreadStatusPresentation(
               ? gt({ context: "thread status: working on a goal" })`Goal`
               : gt({ context: "thread status" })`Working`,
         icon: "working" as const,
-        className: "text-info-foreground",
+        className: "text-working-foreground",
       }
     : input.status === "waiting"
       ? {
           label: gt({ context: "thread status" })`Waiting`,
           icon: "waiting" as const,
-          className: "text-muted-foreground",
+          className: "text-orange-600 dark:text-orange-400",
         }
       : input.status === "approval"
         ? {
@@ -873,6 +873,15 @@ export function ThreadTopStatusLabel(props: {
           <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
         </span>
       ) : null}
+    </span>
+  );
+}
+
+export function SidebarDoneStatusInline() {
+  return (
+    <span className={cn("whitespace-nowrap font-medium", SIDEBAR_DONE_STATUS_CLASS_NAME)}>
+      <TopStatusIcon icon="done" className="me-1 inline size-[1em] align-[calc((1cap-1em)/2)]" />
+      <T context="thread status">Done</T>
     </span>
   );
 }

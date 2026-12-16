@@ -149,6 +149,12 @@ describe("resolveThreadStatusPill", () => {
       expect(resolveThreadStatusPill({ thread })).toMatchObject({
         label,
         pulse: status === "working",
+        ...(status === "working"
+          ? {
+              colorClass: "text-working-foreground",
+              dotClass: "bg-working",
+            }
+          : {}),
       });
       expect(thread.runtime.status).toBe("running");
     },
@@ -248,7 +254,11 @@ describe("resolveThreadStatusPill", () => {
       blockedOnThreadWait: true,
     };
     expect(resolveThreadListStatus(blocked)).toBe("waiting");
-    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
+    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
+      label: "Waiting",
+      colorClass: "text-orange-600 dark:text-orange-400",
+      dotClass: "bg-orange-500 dark:bg-orange-400",
+    });
   });
 });
 
