@@ -10,7 +10,13 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  XIcon,
+  CircleAlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -46,6 +52,17 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { useUsageAnalytics } from "../../state/usageAnalytics";
+import { UsageActivityHeatmap } from "./UsageActivityHeatmap";
+import type { HeatmapRange } from "./UsageActivityHeatmap.logic";
+import { UsageForecastCockpit } from "./UsageForecastCockpit";
+import {
+  UsageAntigravitySplitCard,
+  UsageModelDeltaBadge,
+  UsageProjectBreakdownTable,
+  UsageSessionBreakdownTable,
+} from "./UsageAnalyticsSection";
+import { rankUsage, toggleProject, type DashboardAnalytics } from "./UsageAnalyticsSection.logic";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -215,6 +232,9 @@ export function UsagePage() {
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const [project, setProject] = useState<{ key: string; label: string } | null>(null);
+  const selectedProjectKey = project?.key ?? null;
+  const [heatmapRange, setHeatmapRange] = useState<HeatmapRange>("13w");
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
@@ -248,6 +268,16 @@ export function UsagePage() {
     })),
   );
 
+  const analyticsView = useUsageAnalytics(
+    window,
+    showingLimits || accessPrompts.length ? new Set<EnvironmentId>() : selectedEnvironmentIds,
+    hiddenProviders,
+    selectedProjectKey,
+    heatmapRange,
+  );
+  const onProject = (key: string, label: string) => {
+    setProject(toggleProject(selectedProjectKey, key) === null ? null : { key, label });
+  };
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
   );
@@ -302,6 +332,19 @@ export function UsagePage() {
     )
       return;
 
+    if (event.key === "Escape" && selectedProjectKey !== null) {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest(
+          '[role="dialog"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal])',
+        )
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      setProject(null);
+      return;
+    }
     const command = resolveUsageShortcut(event, keybindings);
     if (command === "usage.open") {
       event.preventDefault();
@@ -348,7 +391,9 @@ export function UsagePage() {
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
+    // Read the refreshed rates before recomputing cost and savings.
     void refresh(nextWindow).finally(() => {
+      analyticsView.refresh(nextWindow);
       refreshingRef.current = false;
       setIsRefreshing(false);
     });
@@ -421,6 +466,19 @@ export function UsagePage() {
           />
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {project && (
+        <div className="order-last col-span-full min-w-0 pt-1 @4xl/usage-header:order-none @4xl/usage-header:pt-0">
+          <Button
+            variant="secondary"
+            size="xs-pill"
+            aria-label={gt`Clear project filter ${{ project: project.label }}`}
+            onClick={() => setProject(null)}
+          >
+            <span className="max-w-40 truncate">{gt`Project: ${{ project: project.label }}`}</span>
+            <XIcon aria-hidden />
+          </Button>
+        </div>
+      )}
       {!showingLimits ? (
         <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
           {windowLabel}
@@ -555,11 +613,18 @@ export function UsagePage() {
                     : gt`Select an environment to see usage.`}
               </p>
             ) : showingLimits ? (
-              <UsageLimitsSection
-                selectedEnvironmentIds={selectedEnvironmentIds}
-                hiddenProviders={hiddenProviders}
-                now={limitsNow}
-              />
+              <>
+                <UsageForecastCockpit
+                  mode="full"
+                  selectedEnvironmentIds={selectedEnvironmentIds}
+                  hiddenProviders={hiddenProviders}
+                />
+                <UsageLimitsSection
+                  selectedEnvironmentIds={selectedEnvironmentIds}
+                  hiddenProviders={hiddenProviders}
+                  now={limitsNow}
+                />
+              </>
             ) : shown === null ? (
               <UsageSkeleton />
             ) : !canReadDiagnostics ? (
@@ -573,20 +638,53 @@ export function UsagePage() {
                 ))}
               </div>
             ) : (
-              <UsageOverview
-                merged={merged}
-                shownWindow={shownWindow}
-                hour12={hour12}
-                days={days}
-                hours={hours}
-                showingKept={showingKept}
-                metric={metric === "tokens" ? "tokens" : "cost"}
-                selectedEnvironments={selectedEnvironments}
-                hiddenProviders={hiddenProviders}
-                refreshingUsage={refreshingUsage}
-                showChatGptSharing={showChatGptSharing}
-                onSelectModel={selectUsageModel}
-              />
+              <>
+                <UsageForecastCockpit
+                  mode="compact"
+                  selectedEnvironmentIds={selectedEnvironmentIds}
+                  hiddenProviders={hiddenProviders}
+                  onOpen={() => selectMetric("limits")}
+                />
+                {merged.duplicateSources.length > 0 && analyticsView.analytics && (
+                  <p className="text-xs text-warning-foreground">{gt`Environments share usage files. Analytics count each environment separately, so totals may exceed the provider chart.`}</p>
+                )}
+                {analyticsView.error && (
+                  <p role="status" className="text-xs text-warning-foreground">
+                    {analyticsView.error}
+                  </p>
+                )}
+                {project && (
+                  <p className="text-xs text-muted-foreground">{gt`Insights, activity, models and sessions show ${{ project: project.label }}. Providers, totals, time breakdown and model details cover all projects.`}</p>
+                )}
+                <UsageActivityHeatmap
+                  analytics={analyticsView.analytics}
+                  metric={metric === "tokens" ? "tokens" : "cost"}
+                  range={heatmapRange}
+                  onRange={setHeatmapRange}
+                  onProject={onProject}
+                  pending={analyticsView.isPending}
+                  refreshing={analyticsView.isRefreshing}
+                />
+                {project && <h2 className="text-sm font-medium">{gt`All projects`}</h2>}
+                <UsageOverview
+                  analytics={analyticsView.analytics}
+                  selectedProjectKey={selectedProjectKey}
+                  onProject={onProject}
+                  analyticsPending={analyticsView.isPending}
+                  merged={merged}
+                  shownWindow={shownWindow}
+                  hour12={hour12}
+                  days={days}
+                  hours={hours}
+                  showingKept={showingKept}
+                  metric={metric === "tokens" ? "tokens" : "cost"}
+                  selectedEnvironments={selectedEnvironments}
+                  hiddenProviders={hiddenProviders}
+                  refreshingUsage={refreshingUsage}
+                  showChatGptSharing={showChatGptSharing}
+                  onSelectModel={selectUsageModel}
+                />
+              </>
             )}
           </WorkspacePageContainer>
         </ScrollArea>
@@ -622,6 +720,10 @@ export function UsagePage() {
 }
 
 function UsageOverview({
+  analytics,
+  selectedProjectKey,
+  onProject,
+  analyticsPending,
   merged,
   shownWindow,
   hour12,
@@ -635,6 +737,10 @@ function UsageOverview({
   showChatGptSharing,
   onSelectModel,
 }: {
+  readonly analytics: DashboardAnalytics | null;
+  readonly selectedProjectKey: string | null;
+  readonly onProject: (key: string, label: string) => void;
+  readonly analyticsPending: boolean;
   readonly merged: MergedUsage;
   readonly shownWindow: UsageSummaryInput;
   readonly hour12: boolean;
@@ -651,7 +757,7 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  const [breakdown, setBreakdown] = useState<"project" | "model" | "session" | "time">("project");
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -682,10 +788,16 @@ function UsageOverview({
   const breakdownPeriods: readonly (DailyTotals | HourlyTotals)[] = (
     shownHourly ? merged.hourly : merged.daily
   ).toReversed();
+  const overallModels = new Map(merged.models.map((row) => [`${row.provider}:${row.model}`, row]));
+  const modelTrends = new Map(
+    analytics?.models.map((row) => [`${row.provider}:${row.model}`, row]),
+  );
   const breakdownModels =
-    breakdown === "model" && metric === "tokens"
-      ? sortModelsByTokens(merged.models)
-      : merged.models;
+    selectedProjectKey !== null
+      ? rankUsage(analytics?.models ?? [], metric)
+      : breakdown === "model" && metric === "tokens"
+        ? sortModelsByTokens(merged.models)
+        : merged.models;
   const breakdownPeak = breakdownModels.reduce(
     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
     0,
@@ -914,7 +1026,7 @@ function UsageOverview({
       ) : null}
 
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>
           </h2>
@@ -924,12 +1036,20 @@ function UsageOverview({
             value={[breakdown]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
+              if (
+                value === "project" ||
+                value === "model" ||
+                value === "session" ||
+                value === "time"
+              )
+                setBreakdown(value);
             }}
           >
             {(
               [
+                { value: "project", label: gt`Project` },
                 { value: "model", label: gt`Model` },
+                { value: "session", label: gt`Session` },
                 { value: "time", label: shownHourly ? gt`Hour` : gt`Day` },
               ] as const
             ).map((option) => (
@@ -940,90 +1060,125 @@ function UsageOverview({
           </ToggleGroup>
         </div>
 
-        {breakdown === "model" ? (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-right text-xs text-muted-foreground">
-                <th className="py-2 pr-3 pl-2 text-left font-normal">#</th>
-                <th className="w-full py-2 text-left font-normal">
-                  <T>Model</T>
-                </th>
-                <th className="py-2 pl-6 font-normal">
-                  <T>Cost</T>
-                </th>
-                <th className="hidden py-2 pl-6 font-normal sm:table-cell">
-                  <T context="column heading, percentage share">Share</T>
-                </th>
-                <th className="py-2 pr-2 pl-6 font-normal">
-                  <T>Tokens</T>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {breakdownModels.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
-                    <T>No activity in this window.</T>
-                  </td>
-                </tr>
-              ) : (
-                breakdownModels.map((model, index) => {
-                  const key = `${model.provider}:${model.model}`;
-                  const value = metric === "tokens" ? model.totalTokens : model.costUsd;
-                  const hasBar = value > 0 && breakdownPeak > 0;
-                  const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
-                  const rowFigures = figureClass(loadingProviders.has(model.provider));
-                  return (
-                    <tr
-                      key={key}
-                      className="relative border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
-                    >
-                      <td className="py-2.5 pr-3 pl-2 text-left text-xs">{index + 1}</td>
-                      <td className="py-2.5 text-left whitespace-normal">
-                        <button
-                          type="button"
-                          onClick={() => onSelectModel(key)}
-                          className={cn(
-                            "flex items-center gap-2 text-left text-foreground outline-none after:absolute after:inset-0",
-                            !hasBar && "py-1",
-                          )}
-                        >
-                          <ProviderMark provider={model.provider} className="size-3.5" />
-                          {model.model}
-                        </button>
-                        {hasBar ? (
-                          <div aria-hidden className={cn("mt-1.5 h-0.5 max-w-48", rowFigures)}>
-                            <div
-                              className="h-full rounded-full"
-                              style={{
-                                width: `max(0.5rem, ${(value / breakdownPeak) * 100}%)`,
-                                backgroundColor: PROVIDER_PRESENTATION[model.provider].color,
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
-                        {isModelCostUnknown(model) ? (
-                          <span className="text-muted-foreground">
-                            <T>Unpriced</T>
-                          </span>
-                        ) : (
-                          formatUsd(model.costUsd, locale)
-                        )}
-                      </td>
-                      <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
-                        {share === null ? "" : formatPercent(share, undefined, locale)}
-                      </td>
-                      <td className={cn("py-2.5 pr-2 pl-6", rowFigures)}>
-                        {formatTokens(model.totalTokens, locale)}
+        {!analytics &&
+        (breakdown === "project" ||
+          breakdown === "session" ||
+          (breakdown === "model" && selectedProjectKey !== null)) ? (
+          analyticsPending ? (
+            <Skeleton shape="card" className="h-44" />
+          ) : (
+            <p className="text-sm text-muted-foreground">{gt`Analytics unavailable. Refresh to try again.`}</p>
+          )
+        ) : breakdown === "project" && analytics ? (
+          <UsageProjectBreakdownTable analytics={analytics} metric={metric} onProject={onProject} />
+        ) : breakdown === "session" && analytics ? (
+          <UsageSessionBreakdownTable
+            analytics={analytics}
+            metric={metric}
+            onProject={onProject}
+            hour12={hour12}
+          />
+        ) : breakdown === "model" ? (
+          <>
+            {analytics && <UsageAntigravitySplitCard analytics={analytics} metric={metric} />}
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-right text-xs text-muted-foreground">
+                    <th className="py-2 pr-3 pl-2 text-left font-normal">#</th>
+                    <th className="w-full py-2 text-left font-normal">
+                      <T>Model</T>
+                    </th>
+                    <th className="py-2 pl-6 font-normal">
+                      <T>Cost</T>
+                    </th>
+                    <th className="hidden py-2 pl-6 font-normal sm:table-cell">
+                      <T context="column heading, percentage share">Share</T>
+                    </th>
+                    <th className="py-2 pr-2 pl-6 font-normal">
+                      <T>Tokens</T>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {breakdownModels.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                        <T>No activity in this window.</T>
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                  ) : (
+                    breakdownModels.map((model, index) => {
+                      const key = `${model.provider}:${model.model}`;
+                      const value = metric === "tokens" ? model.totalTokens : model.costUsd;
+                      const hasBar = value > 0 && breakdownPeak > 0;
+                      const trend = modelTrends.get(key);
+                      const original = overallModels.get(key);
+                      const unpriced = original && isModelCostUnknown(original);
+                      const share =
+                        "records" in model
+                          ? modelShare(model, metric)
+                          : metric === "tokens"
+                            ? model.tokenShare
+                            : unpriced
+                              ? null
+                              : model.costShare;
+                      const rowFigures = figureClass(loadingProviders.has(model.provider));
+                      return (
+                        <tr
+                          key={key}
+                          className="relative border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
+                        >
+                          <td className="py-2.5 pr-3 pl-2 text-left text-xs">{index + 1}</td>
+                          <td className="py-2.5 text-left whitespace-normal">
+                            <button
+                              type="button"
+                              disabled={!original}
+                              onClick={() => onSelectModel(key)}
+                              className={cn(
+                                "flex items-center gap-2 text-left text-foreground outline-none after:absolute after:inset-0",
+                                !hasBar && "py-1",
+                              )}
+                            >
+                              <ProviderMark provider={model.provider} className="size-3.5" />
+                              <span className="wrap-anywhere">{model.model}</span>
+                              {trend && <UsageModelDeltaBadge model={trend} metric={metric} />}
+                            </button>
+                            {hasBar ? (
+                              <div aria-hidden className={cn("mt-1.5 h-0.5 max-w-48", rowFigures)}>
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `max(0.5rem, ${(value / breakdownPeak) * 100}%)`,
+                                    backgroundColor: PROVIDER_PRESENTATION[model.provider].color,
+                                  }}
+                                />
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
+                            {unpriced ? (
+                              <span className="text-muted-foreground">
+                                <T>Unpriced</T>
+                              </span>
+                            ) : (
+                              formatUsd(model.costUsd, locale)
+                            )}
+                          </td>
+                          <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
+                            {share === null ? "" : formatPercent(share, undefined, locale)}
+                          </td>
+                          <td className={cn("py-2.5 pr-2 pl-6", rowFigures)}>
+                            {formatTokens(model.totalTokens, locale)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <div
             className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
