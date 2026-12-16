@@ -82,9 +82,11 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
     messageId === null && requestId === null ? null : `${messageId ?? ""}:${requestId ?? ""}`;
 
   const cost = record["costUSD"];
+  const cwd = typeof record["cwd"] === "string" ? record["cwd"].trim() : "";
 
   const executor: UsageRecord = {
     provider: "claude",
+    ...(cwd ? { cwd } : {}),
     timestampMs,
     model,
     sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : "",
@@ -114,6 +116,7 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
       timestampMs,
       model: advisorModel,
       sessionId: executor.sessionId,
+      ...(cwd ? { cwd } : {}),
       totals: tokenTotals(advisor),
       ...cacheCreation1h(advisor),
       reportedCostUsd: null,
@@ -130,6 +133,7 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
     timestamp: true,
     requestId: true,
     sessionId: true,
+    cwd: true,
     costUSD: true,
     message: { id: true, model: true, usage: true },
   },

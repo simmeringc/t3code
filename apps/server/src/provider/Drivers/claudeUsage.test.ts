@@ -65,6 +65,7 @@ describe("Claude advisor iterations", () => {
     timestamp: "2026-10-22T01:31:11.984Z",
     sessionId: "5a128faa-8253-489e-b935-6c08e8e670c0",
     requestId: "req_1",
+    cwd: "/workspace/repo",
     message: {
       id: "msg_1",
       model: "claude-opus-5-5",
@@ -112,6 +113,7 @@ describe("Claude advisor iterations", () => {
       timestampMs: Date.parse("2026-10-22T01:31:11.984Z"),
       model: "claude-opus-5-5",
       sessionId: "5a128faa-8253-489e-b935-6c08e8e670c0",
+      cwd: "/workspace/repo",
       totals: {
         uncachedInputTokens: 4,
         cachedInputTokens: 118320,
