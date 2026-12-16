@@ -39,9 +39,11 @@ import { Textarea } from "../ui/textarea";
 import {
   actionsFor,
   filterItems,
-  recapBatches,
+  parseRecapQueryKey,
+  recapQueryKey,
   snoozeLabel,
   undoAction,
+  type Revision,
   type Undo,
   type Reversible,
 } from "./RecapTriageView.logic";
@@ -59,11 +61,10 @@ const notices = {
   settle: msg("Settled"),
   snooze: msg("Snoozed"),
 };
-function visibleRecaps(items: readonly Item[]) {
-  const batches = recapBatches(items);
-  const ids = new Set(items.map((i) => i.threadRef.environmentId));
+const visibleRecapsAtom = Atom.family((queryKey: string) => {
+  const { envIds, batches } = parseRecapQueryKey(queryKey);
   return Atom.make((get) => {
-    const operate = new Set([...ids].filter((id) => get(recapOperateAtom(id))));
+    const operate = new Set(envIds.filter((id) => get(recapOperateAtom(id))));
     const entries = new Map<string, ThreadRecapEntry>();
     for (const batch of batches) {
       const result = get(recapEnvironment.get(batch));
@@ -77,12 +78,12 @@ function visibleRecaps(items: readonly Item[]) {
     }
     return { operate, entries };
   }).pipe(Atom.setIdleTTL(0));
-}
+});
 
-function useHighlights(items: readonly Item[], tab: Tab) {
+function useHighlights(tabItems: readonly Item[], visibleItems: readonly Item[], tab: Tab) {
   const hydrated = useClientSettingsHydrated();
   const enabled = useClientSettings((s) => s.recapAiHighlightsEnabled) && hydrated;
-  const { entries, operate } = useAtomValue(visibleRecaps(items));
+  const { entries, operate } = useAtomValue(visibleRecapsAtom(recapQueryKey(tabItems)));
   const [results, setResults] = useState<ReadonlyMap<string, ThreadRecapEntry | null>>(
     () => new Map(),
   );
@@ -90,11 +91,16 @@ function useHighlights(items: readonly Item[], tab: Tab) {
   const refresh = useStableCallback(
     useAtomCommand(recapEnvironment.refresh, { reportFailure: false }),
   );
-  const canRefresh = (item: Item) =>
-    enabled &&
-    !!item.latestRunId &&
-    operate.has(item.threadRef.environmentId) &&
-    entries.get(item.threadKey)?.runId === item.latestRunId;
+  const canRefresh = (item: Item) => {
+    const entry = entries.get(item.threadKey);
+    return (
+      enabled &&
+      !!item.latestRunId &&
+      operate.has(item.threadRef.environmentId) &&
+      entry?.runId === item.latestRunId &&
+      (entry.source === "ai" || (entry.source === "excerpt" && entry.generationState !== "ready"))
+    );
+  };
   const keyFor = (item: Item) =>
     JSON.stringify([
       item.threadKey,
@@ -102,12 +108,12 @@ function useHighlights(items: readonly Item[], tab: Tab) {
       entries.get(item.threadKey)?.messageId,
       entries.get(item.threadKey)?.messageUpdatedAt,
     ]);
-  const requested = items.find((i) => canRefresh(i) && keyFor(i) === manual);
+  const requested = visibleItems.find((i) => canRefresh(i) && keyFor(i) === manual);
   if (manual !== null && !requested) setManual(null);
   const next =
     requested ??
     (tab === "needs-you" || tab === "unread-done"
-      ? items.find(
+      ? visibleItems.find(
           (item) =>
             canRefresh(item) &&
             entries.get(item.threadKey)?.source === "excerpt" &&
@@ -165,8 +171,17 @@ function readAction(thread: EnvironmentThreadShell | null, visited: string | und
     ? "visit"
     : "markUnread";
 }
-function revision(thread: EnvironmentThreadShell | null) {
-  return thread && { updatedAt: thread.updatedAt, latestRunId: thread.latestRun?.runId ?? null };
+function revision(thread: EnvironmentThreadShell | null): Revision | null {
+  return (
+    thread && {
+      updatedAt: thread.updatedAt,
+      latestRunId: thread.latestRun?.runId ?? null,
+      settledOverride: thread.settledOverride,
+      settledAt: thread.settledAt,
+      snoozedAt: thread.snoozedAt,
+      snoozedUntil: thread.snoozedUntil,
+    }
+  );
 }
 
 function useTriageActions() {
@@ -240,7 +255,14 @@ function useTriageActions() {
         .has(threadId);
       setUndo(
         current && !queued && current.latestRunId === item.latestRunId
-          ? { ...current, threadRef, action, expires: Date.now() + 6000 }
+          ? {
+              updatedAt: current.updatedAt,
+              latestRunId: current.latestRunId,
+              threadRef,
+              action,
+              ...(action === "snooze" ? { snoozedUntil: until } : {}),
+              expires: Date.now() + 6000,
+            }
           : null,
       );
       return true;
@@ -307,13 +329,16 @@ export function RecapTriageView({ ref, tab, context }: Props) {
   const m = useMessages();
   const gt = useGT();
   const { snapshot, projectFilter, searchQuery } = context;
-  const items = filterItems(snapshot.buckets[tab], projectFilter, searchQuery);
-  const data = useHighlights(items, tab);
+  const tabItems = snapshot.buckets[tab];
+  const items = filterItems(tabItems, projectFilter, searchQuery);
+  const data = useHighlights(tabItems, items, tab);
   const actions = useTriageActions();
   const [selection, select] = useState<string | null>(null);
   const [editor, edit] = useState<Reply | null>(null);
   const [menu, setMenu] = useState<SnoozeMenu | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const visibleEditor = editor && items.some((i) => i.threadKey === editor.key) ? editor : null;
+  const visibleMenu = menu && items.some((i) => i.threadKey === menu.key) ? menu : null;
   const current = items.find((i) => i.threadKey === selection) ?? items[0];
   const timestamp = useClientSettings((s) => s.timestampFormat);
   function move(index: number) {
@@ -357,11 +382,11 @@ export function RecapTriageView({ ref, tab, context }: Props) {
   }
   useImperativeHandle(ref, () => ({
     handle(key, repeat) {
-      if (key === "Escape" && menu) {
+      if (key === "Escape" && visibleMenu) {
         setMenu(null);
         return true;
       }
-      if (key === "Escape" && editor) {
+      if (key === "Escape" && visibleEditor) {
         edit(null);
         return true;
       }

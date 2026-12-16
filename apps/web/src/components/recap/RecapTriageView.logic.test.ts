@@ -6,7 +6,9 @@ import { buildTriageWorkspaceSnapshotV1 } from "../../state/triageWorkspace";
 import {
   actionsFor,
   filterItems,
+  parseRecapQueryKey,
   recapBatches,
+  recapQueryKey,
   snoozeLabel,
   undoAction,
 } from "./RecapTriageView.logic";
@@ -61,11 +63,54 @@ it("routes all asks to native prompts, queues active follow-ups and requires ope
     settle: false,
   });
 });
-it("only reverses an acknowledged action on the same revision before the deadline", () => {
+it("only reverses an acknowledged action on the same revision or matching server delta before the deadline", () => {
   const item = fixture(1);
-  const undo = { ...item, action: "snooze" as const, expires: 6000 };
+  const until = "2026-01-01T13:00:00.000Z";
+  const serverNow = "2026-01-01T12:00:01.000Z";
+  const laterMutation = "2026-01-01T12:00:05.000Z";
+  const undo = { ...item, action: "snooze" as const, snoozedUntil: until, expires: 6000 };
   expect(undoAction(undo, item, 5999)).toBe("unsnooze");
+  expect(
+    undoAction(
+      undo,
+      { ...item, updatedAt: serverNow, snoozedAt: serverNow, snoozedUntil: until },
+      5999,
+    ),
+  ).toBe("unsnooze");
+  expect(
+    undoAction(
+      undo,
+      { ...item, updatedAt: laterMutation, snoozedAt: serverNow, snoozedUntil: until },
+      5999,
+    ),
+  ).toBeNull();
+  expect(
+    undoAction(
+      undo,
+      {
+        ...item,
+        updatedAt: serverNow,
+        snoozedAt: serverNow,
+        snoozedUntil: "2026-01-01T14:00:00.000Z",
+      },
+      5999,
+    ),
+  ).toBeNull();
   expect(undoAction({ ...undo, action: "settle" }, item, 1)).toBe("unsettle");
+  expect(
+    undoAction(
+      { ...undo, action: "settle" },
+      { ...item, updatedAt: serverNow, settledOverride: "settled", settledAt: serverNow },
+      1,
+    ),
+  ).toBe("unsettle");
+  expect(
+    undoAction(
+      { ...undo, action: "settle" },
+      { ...item, updatedAt: laterMutation, settledOverride: "settled", settledAt: serverNow },
+      1,
+    ),
+  ).toBeNull();
   expect(undoAction({ ...undo, action: "visit" }, item, 1)).toBe("markUnread");
   expect(undoAction({ ...undo, action: "markUnread" }, item, 1)).toBe("visit");
   for (const changed of [
@@ -76,6 +121,16 @@ it("only reverses an acknowledged action on the same revision before the deadlin
     expect(undoAction(undo, changed, 1)).toBeNull();
   }
   expect(undoAction(undo, item, 6000)).toBeNull();
+});
+it("round-trips a stable query key for recap batches across environments", () => {
+  const a = fixture(1);
+  const b = fixture(2, "remote");
+  const key = recapQueryKey([a, b]);
+  expect(recapQueryKey([a, b])).toBe(key);
+  expect(parseRecapQueryKey(key)).toEqual({
+    envIds: [EnvironmentId.make("local"), EnvironmentId.make("remote")],
+    batches: recapBatches([a, b]),
+  });
 });
 it("shows the configured snooze duration and its wake time together", () => {
   const preset = resolveSnoozePresets(new Date(now), {
