@@ -1,15 +1,31 @@
+import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   type AuthSessionState,
   AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
   EnvironmentId,
   ProjectId,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { expect, it } from "vite-plus/test";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 import { createRepoCiEnvironmentAtoms } from "./repoCi.ts";
 
@@ -64,3 +80,112 @@ it("isolates CI queries and gates reruns separately from orchestration reads", (
     registry.dispose();
   }
 });
+
+it.effect("coalesces concurrent rerunFailedJobs calls for the same target via singleFlight", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("first");
+    const projectId = ProjectId.make("project");
+    const started = Latch.makeUnsafe();
+    const gate = yield* Deferred.make<void>();
+    let calls = 0;
+    const session = {
+      client: {
+        [WS_METHODS.ciRerunFailedJobs]: () =>
+          Effect.gen(function* () {
+            calls++;
+            started.openUnsafe();
+            yield* Deferred.await(gate);
+            return { outcome: "accepted" as const, message: "GitHub accepted the rerun." };
+          }),
+      },
+    } as unknown as RpcSession;
+    const connectionTarget = new PrimaryConnectionTarget({
+      environmentId,
+      label: "CI",
+      httpBaseUrl: "https://example.test",
+      wsBaseUrl: "wss://example.test",
+    });
+    const prepared: PreparedConnection = {
+      environmentId,
+      label: "CI",
+      httpBaseUrl: "https://example.test",
+      socketUrl: "wss://example.test",
+      httpAuthorization: null,
+      target: connectionTarget,
+    };
+    const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: connectionTarget,
+      state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "connected",
+        desired: true,
+        network: "online",
+      }),
+      session: yield* SubscriptionRef.make(Option.some(session)),
+      prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+        Option.some(prepared),
+      ),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    });
+    const authBody = JSON.stringify({
+      authenticated: true,
+      auth: {
+        policy: "remote-reachable",
+        bootstrapMethods: [],
+        sessionMethods: [],
+        sessionCookieName: "t3_session",
+      },
+      permissions: [AuthSourceControlWriteScope],
+    } satisfies AuthSessionState);
+    const runtime = Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+          run: (_, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(authBody, {
+                  status: 200,
+                  headers: { "content-type": "application/json" },
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    const atoms = createRepoCiEnvironmentAtoms(runtime);
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const command = {
+      environmentId,
+      input: {
+        projectId,
+        runId: 12,
+        runAttempt: 2,
+        headSha: "a".repeat(40),
+      },
+    };
+    const first = yield* Effect.forkChild(atoms.rerunFailedJobs.run(registry, command), {
+      startImmediately: true,
+    });
+    const second = yield* Effect.forkChild(atoms.rerunFailedJobs.run(registry, command), {
+      startImmediately: true,
+    });
+    yield* started.await;
+    yield* Deferred.succeed(gate, undefined);
+    const [r1, r2] = yield* Effect.all([Fiber.join(first), Fiber.join(second)]);
+    expect(calls).toBe(1);
+    expect(r1).toEqual({ outcome: "accepted", message: "GitHub accepted the rerun." });
+    expect(r2).toEqual(r1);
+  }),
+);

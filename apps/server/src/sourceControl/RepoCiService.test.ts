@@ -42,8 +42,18 @@ const harness = Effect.fn("RepoCiTest.harness")(function* () {
     return workspaceRoot;
   });
   const root = yield* add("root", "active");
+  let ghResolvedMissing = false;
   const execute = vi.fn<GitVcsDriver["Service"]["execute"]>(({ cwd, args }) => {
     expect(args[0]).toBe("--no-optional-locks");
+    if (args[1] === "config" && ghResolvedMissing) {
+      return Effect.succeed({
+        stdout: "",
+        stderr: "",
+        exitCode: ChildProcessSpawner.ExitCode(1),
+        stdoutTruncated: false,
+        stderrTruncated: false,
+      });
+    }
     const stdout =
       args[1] === "remote"
         ? (remotes.get(cwd) ?? "")
@@ -81,7 +91,8 @@ const harness = Effect.fn("RepoCiTest.harness")(function* () {
   );
   const ci: SourceControlCiReader = {
     resolveRepository: ({ remotes: name, resolved }) => {
-      expect(resolved).toBe("remote.origin.gh-resolved base");
+      if (!ghResolvedMissing) expect(resolved).toBe("remote.origin.gh-resolved base");
+      if (name === "non-github") return Effect.succeed(null);
       return Effect.succeed({
         name,
         owner: "org",
@@ -146,6 +157,9 @@ const harness = Effect.fn("RepoCiTest.harness")(function* () {
     rerun,
     summary,
     peak: () => peak,
+    setGhResolvedMissing: (value: boolean) => {
+      ghResolvedMissing = value;
+    },
   };
 });
 
@@ -192,7 +206,13 @@ it.effect(
       yield* h.add("first", "repo0");
       for (let i = 0; i < 16; i++) yield* h.add(`project${i}`, `repo${i}`);
       const read = () => h.service.listAllReposStatus({ excludeProjectId: projectId });
-      const [a, b] = yield* Effect.all([read(), read()], { concurrency: 2 });
+      const [a, b] = yield* Effect.all(
+        [
+          read(),
+          h.service.listAllReposStatus({ excludeProjectId: projectId, forceRefresh: false }),
+        ],
+        { concurrency: 2 },
+      );
       expect(a).toEqual(b);
       expect(a.capped).toBe(true);
       expect(a.repos.map(({ repository }) => repository.name)).toEqual(
@@ -211,4 +231,28 @@ it.effect(
         Array.from({ length: 15 }, () => 0),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("handles missing gh-resolved config (exit 1) and non-GitHub checkouts cleanly", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    h.setGhResolvedMissing(true);
+    expect(yield* h.service.getRepoStatus({ projectId })).toMatchObject({
+      state: "ok",
+      repository: { name: "active" },
+    });
+    const localId = ProjectId.make("local-only");
+    yield* h.add("local-only", "non-github");
+    expect(yield* h.service.getRepoStatus({ projectId: localId })).toMatchObject({
+      state: "not_github",
+      repository: null,
+      currentBranchRuns: [],
+      defaultBranchRuns: [],
+      deployments: [],
+    });
+    expect(yield* h.service.rerunFailedJobs({ ...target, projectId: localId })).toMatchObject({
+      outcome: "denied",
+    });
+    expect(h.rerun).not.toHaveBeenCalled();
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
