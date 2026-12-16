@@ -24,6 +24,8 @@ import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { XIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ThemeLibrary } from "./ThemeSettings";
@@ -408,11 +410,30 @@ export function AppearanceSettingsPanel() {
             ) : null
           }
           control={
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {settings.livePortsFavoritePorts.length > 0
-                ? settings.livePortsFavoritePorts.map((port) => `:${port}`).join(", ")
-                : gt`None`}
-            </span>
+            settings.livePortsFavoritePorts.length > 0 ? (
+              <div className="flex flex-wrap justify-end gap-1.5">
+                {settings.livePortsFavoritePorts.map((port) => (
+                  <Button
+                    key={port}
+                    size="xs-pill"
+                    variant="secondary"
+                    aria-label={gt`Unpin port ${{ port }}`}
+                    onClick={() =>
+                      updateSettings({
+                        livePortsFavoritePorts: settings.livePortsFavoritePorts.filter(
+                          (candidate) => candidate !== port,
+                        ),
+                      })
+                    }
+                  >
+                    <span className="tabular-nums">:{port}</span>
+                    <XIcon aria-hidden />
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-muted-foreground">{gt`None`}</span>
+            )
           }
         />
         <SidebarRowLayoutRow />

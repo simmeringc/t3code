@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
   type DiscoveredLocalServer,
@@ -99,7 +100,9 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   const hiddenThread = use(HiddenThreadContext);
   const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
-  const tcpPollingActive = tcpEnabled && otherOpen && documentVisible && !hiddenThread && connected;
+  const canReadTcp = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const tcpPollingActive =
+    tcpEnabled && otherOpen && documentVisible && !hiddenThread && connected && canReadTcp;
   const tcpResult = useAtomValue(
     tcpPollingActive
       ? previewEnvironment.localTcpPorts({ environmentId, input: {} })

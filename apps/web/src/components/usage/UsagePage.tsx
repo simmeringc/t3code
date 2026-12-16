@@ -10,11 +10,13 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import {
   XIcon,
   CircleAlertIcon,
   ChevronDownIcon,
   InfoIcon,
+  SettingsIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
@@ -209,6 +211,7 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
+  const navigate = useNavigate();
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
@@ -539,6 +542,15 @@ export function UsagePage() {
         >
           <RefreshIcon size="sm" refreshing={isRefreshing} />
         </Button>
+        <Button
+          onClick={() => void navigate({ to: "/settings/usage" })}
+          aria-label={gt`Usage settings`}
+          title={gt`Usage settings`}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <SettingsIcon className="size-4" aria-hidden />
+        </Button>
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
@@ -595,6 +607,15 @@ export function UsagePage() {
           variant="ghost"
         >
           <RefreshIcon size="sm" refreshing={isRefreshing} />
+        </Button>
+        <Button
+          onClick={() => void navigate({ to: "/settings/usage" })}
+          aria-label={gt`Usage settings`}
+          title={gt`Usage settings`}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <SettingsIcon className="size-4" aria-hidden />
         </Button>
       </div>
     </div>

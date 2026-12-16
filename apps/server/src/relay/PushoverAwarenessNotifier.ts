@@ -738,6 +738,10 @@ export const makeWithOptions = Effect.fn("PushoverAwarenessNotifier.makeWithOpti
       !isListedThreadLineage(threadShell.lineage)
     ) {
       completionConfirmDeadlines.delete(threadId);
+      if (threadShell === null || threadShell.archivedAt !== null) {
+        lastAlertKeyByThread.delete(threadId);
+        activeSinceStart.delete(threadId);
+      }
       return;
     }
 
