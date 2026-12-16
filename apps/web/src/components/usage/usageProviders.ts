@@ -13,7 +13,7 @@ type UsageProviderPresentation = {
 export const PROVIDER_PRESENTATION = {
   codex: {
     label: "Codex",
-    color: "var(--contrast-foreground)",
+    color: "#10a37f",
     driverKind: ProviderDriverKind.make("codex"),
   },
   claude: {
@@ -23,12 +23,12 @@ export const PROVIDER_PRESENTATION = {
   },
   grok: {
     label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("grok")] ?? "Grok",
-    color: "color-mix(in oklab, var(--contrast-foreground) 72%, var(--background))",
+    color: "var(--contrast-foreground)",
     driverKind: ProviderDriverKind.make("grok"),
   },
   cursor: {
     label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("cursor")] ?? "Grok Build",
-    color: "#8b8b8b",
+    color: "#c7cdd6",
     driverKind: ProviderDriverKind.make("cursor"),
   },
   opencode: {

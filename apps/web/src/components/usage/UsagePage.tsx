@@ -788,9 +788,11 @@ function UsageOverview({
   const providersWithData = new Set(providersWithUsage(merged.providers));
   // Only loading.providers excludes hidden providers without data. Filter a fresh array so the compiler can
   // cache independently.
-  const activeProviders = [...PROVIDER_ORDER].filter(
-    (provider) => providersWithData.has(provider) || loading.providers.has(provider),
-  );
+  const activeProviders = [...PROVIDER_ORDER]
+    .filter((provider) => providersWithData.has(provider) || loading.providers.has(provider))
+    .toSorted((left, right) =>
+      providerLabel(left).localeCompare(providerLabel(right), undefined, { sensitivity: "base" }),
+    );
   const chartLoadingProviders = new Set(
     activeProviders.filter((provider) => loadingProviders.has(provider)),
   );
@@ -819,6 +821,7 @@ function UsageOverview({
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const hasSpeedCost = metric === "cost" && merged.speedCost.fast + merged.speedCost.ultrafast > 0;
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -1013,7 +1016,11 @@ function UsageOverview({
 
       {merged.totalTokens > 0 ? (
         <section
-          className={cn("grid gap-x-12 gap-y-8 lg:grid-cols-2", figureClass(loadingPartial))}
+          className={cn(
+            "grid gap-x-12 gap-y-8",
+            hasSpeedCost && "lg:grid-cols-2",
+            figureClass(loadingPartial),
+          )}
         >
           {metric === "tokens" ? (
             <UsageShareBar
@@ -1028,7 +1035,7 @@ function UsageOverview({
                 segments={costTypeSegments(merged.categoryCost)}
                 format={(value: number) => formatUsd(value, locale)}
               />
-              {merged.speedCost.fast + merged.speedCost.ultrafast > 0 ? (
+              {hasSpeedCost ? (
                 <UsageShareBar
                   label={gt`Cost by speed`}
                   segments={speedCostSegments(merged.speedCost)}
