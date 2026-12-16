@@ -88,17 +88,20 @@ _(If `T3` is already quit, plain `./scripts/local-rebuild.sh` runs both stages i
 
 ## 5. Pulling Official Stable Releases (Rebase & Rollback Runbook)
 
-Only run after Conner reviews the daily patch notes and approves upgrading:
+Only run after Conner reviews the daily patch notes and approves upgrading (full runbook lives in the shared `update-t3` skill):
 
 ```sh
-# 1. Bookmark current custom branch for instant Git rollback
-git tag -f backup/custom-before-<NEW_TAG> custom
+STAMP=$(date +%Y%m%d-%H%M)
+TARGET=<NEW_TAG_OR_MAIN_LABEL>   # e.g. v0.1.17 or main
 
-# 2. Fetch and rebase onto the new stable tag (drop patches upstream replaced)
+# 1. Bookmark current custom branch with a non-overwriting timestamped tag
+git tag "backup/custom-before-${TARGET}-${STAMP}" custom
+
+# 2. Fetch and rebase onto the pinned target (drop patches upstream replaced)
 git fetch upstream --tags
-git rebase <NEW_TAG>
+git rebase --onto <TARGET_REF_OR_SHA> <OLD_BASE_REF> custom
 
-# 3. Refresh deps and run targeted checks
+# 3. Refresh deps, run tests + vp run check, and rehearse migrations on a /tmp copy
 PATH="/opt/homebrew/bin:$PATH" vp i
 PATH="/opt/homebrew/bin:$PATH" vp test run \
   apps/desktop/src/updates/DesktopUpdates.test.ts \
@@ -107,25 +110,39 @@ PATH="/opt/homebrew/bin:$PATH" vp test run \
   apps/web/src/keybindings.test.ts \
   apps/web/src/reactCompilerCoverage.test.ts \
   apps/server/src/provider/antigravityAuthSupport.test.ts \
-  apps/server/src/relay/PushoverAwarenessNotifier.test.ts
+  apps/server/src/relay/PushoverAwarenessNotifier.test.ts \
+  apps/server/src/persistence/Migrations.test.ts
 
 # 4. Pre-build & sign while app is still open
 ./scripts/local-rebuild.sh --build-only
 ```
 
-Then quit `T3` (`⌘Q`), run `./scripts/local-rebuild.sh --install-built`, and reopen from the Dock.
+Then quit `T3` (`⌘Q`), verify no T3 processes remain, create a pinned standalone SQLite `.backup` (required whenever migrations run, especially on same-version `upstream/main` snapshots where `local-rebuild.sh` does not see a version bump), install with `--backup-db`, and reopen from the Dock:
+
+```sh
+pgrep -lf '/Applications/T3\.app|statev2\.sqlite' || true
+mkdir -p ~/.t3/local-backups/pinned
+BACKUP="$HOME/.t3/local-backups/pinned/statev2-before-${TARGET}-${STAMP}.sqlite"
+sqlite3 ~/.t3/userdata/statev2.sqlite ".backup '$BACKUP'"
+sqlite3 "$BACKUP" "PRAGMA integrity_check; SELECT MAX(migration_id) FROM effect_sql_migrations;"
+./scripts/local-rebuild.sh --install-built --backup-db
+```
 
 ### Emergency Rollback (if a new release breaks)
 
 1. Quit `T3` (`⌘Q`) and confirm no T3 server/app processes remain (`pgrep -lf '/Applications/T3\.app|statev2\.sqlite' || true`).
-2. Reset Git, **quarantine** `statev2.sqlite` + its `-wal` and `-shm` sidecars (never copy over a live DB while leaving stale `-wal`/`-shm` behind!), and restore the pinned pre-upgrade `.backup`:
+2. Verify the pinned pre-upgrade backup exists, passes `integrity_check`, and contains `effect_sql_migrations` **before** moving anything; then reset Git, **quarantine** `statev2.sqlite` + its `-wal` and `-shm` sidecars (never copy over a live DB while leaving stale `-wal`/`-shm` behind!), and restore:
    ```sh
-   git reset --hard backup/custom-before-<TARGET>-<STAMP>
+   BACKUP="$HOME/.t3/local-backups/pinned/statev2-before-<TARGET>-<STAMP>.sqlite"
+   test -s "$BACKUP" && \
+     [ "$(sqlite3 "$BACKUP" "PRAGMA integrity_check;")" = "ok" ] && \
+     sqlite3 "$BACKUP" "SELECT MAX(migration_id) FROM effect_sql_migrations;"
+   git reset --hard "backup/custom-before-<TARGET>-<STAMP>"
    QUAR="$HOME/.t3/local-backups/quarantine-$(date +%Y%m%d-%H%M%S)"
    mkdir -p "$QUAR"
    mv ~/.t3/userdata/statev2.sqlite* "$QUAR/"
-   cp ~/.t3/local-backups/pinned/statev2-pre-<TARGET>-<STAMP>.sqlite ~/.t3/userdata/statev2.sqlite
-   sqlite3 ~/.t3/userdata/statev2.sqlite "PRAGMA integrity_check;"
+   cp "$BACKUP" ~/.t3/userdata/statev2.sqlite
+   sqlite3 ~/.t3/userdata/statev2.sqlite "PRAGMA integrity_check; SELECT MAX(migration_id) FROM effect_sql_migrations;"
    ```
 3. Rebuild and install the previous commit: `./scripts/local-rebuild.sh`.
 
