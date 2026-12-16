@@ -85,7 +85,11 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
-import { clearManualProjectOrder, useProjectOrderDirty } from "../sidebar/boringProjectOrder";
+import {
+  clearManualProjectOrder,
+  invalidateManualProjectOrderUndo,
+  useProjectOrderDirty,
+} from "../sidebar/boringProjectOrder";
 import type { ScopedSettingsPatch } from "./scopedSettings";
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import {
@@ -1074,6 +1078,7 @@ export function GeneralSettingsPanel() {
               value={settings.sidebarProjectSortOrder}
               onValueChange={(value) => {
                 if (isSidebarProjectSortOrder(value)) {
+                  invalidateManualProjectOrderUndo();
                   updateSettings({ sidebarProjectSortOrder: value });
                 }
               }}

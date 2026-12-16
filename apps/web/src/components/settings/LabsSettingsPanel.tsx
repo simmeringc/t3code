@@ -181,7 +181,9 @@ function BoringSidebarOrderingRows() {
         disabledCount === 0
           ? gt`Show groups in folders on machines with Thread groups enabled.`
           : disabledCount === targets.length
-            ? gt`The selected machines have Thread groups turned off. Enable it below to show groups in folders.`
+            ? targets.length === 1
+              ? gt`This machine has Thread groups turned off. Enable it below to show groups in folders.`
+              : gt`The selected machines have Thread groups turned off. Enable it below to show groups in folders.`
             : gt`Some selected machines have Thread groups turned off. Their folders show individual threads.`,
       disabled: false,
     },

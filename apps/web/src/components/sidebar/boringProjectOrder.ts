@@ -49,6 +49,18 @@ function section(group: ProjectOrderGroup) {
   return group.archived ? "archived" : group.pinned ? "pinned" : "open";
 }
 
+function sanitizeProjectOrder(order: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const key of order) {
+    const trimmed = key.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    clean.push(trimmed);
+  }
+  return clean;
+}
+
 function physicalOrder(groups: readonly ProjectOrderGroup[], savedOrder: readonly string[]) {
   const members = groups.flatMap((group) => group.memberProjects);
   const ordered = members.map((member) => member.physicalProjectKey);
@@ -59,11 +71,11 @@ function physicalOrder(groups: readonly ProjectOrderGroup[], savedOrder: readonl
       member.physicalProjectKey,
     ]),
   );
-  const saved = new Set(savedOrder.map((key) => byPath.get(key) ?? key));
+  const saved = new Set(sanitizeProjectOrder(savedOrder).map((key) => byPath.get(key) ?? key));
   const loaded = new Set(ordered);
   let index = 0;
   const result = Array.from(saved, (key) => (loaded.has(key) ? ordered[index++]! : key));
-  return result.concat(ordered.slice(index));
+  return sanitizeProjectOrder(result.concat(ordered.slice(index)));
 }
 
 export function dropProjectAtEdge(
@@ -139,12 +151,13 @@ export async function commitManualProjectOrder(
   order: readonly string[],
 ): Promise<ManualProjectOrderSnapshot> {
   if (!isClientSettingsHydrated()) await ensureClientSettingsHydrated();
+  const nextOrder = sanitizeProjectOrder(order);
   const snapshot = {
     previous: {
       sidebarProjectSortOrder: getClientSettings().sidebarProjectSortOrder,
-      sidebarManualProjectOrder: getEffectiveManualProjectOrder(),
+      sidebarManualProjectOrder: sanitizeProjectOrder(getEffectiveManualProjectOrder()),
     },
-    order: [...order],
+    order: nextOrder,
     previousGeneration: activeGeneration,
     generation: ++writeGeneration,
   };
@@ -156,6 +169,10 @@ export async function commitManualProjectOrder(
   mirrorOrder(snapshot.order);
   await persisted;
   return snapshot;
+}
+
+export function invalidateManualProjectOrderUndo() {
+  activeGeneration = ++writeGeneration;
 }
 
 export async function restoreManualProjectOrderSnapshot(snapshot: ManualProjectOrderSnapshot) {
