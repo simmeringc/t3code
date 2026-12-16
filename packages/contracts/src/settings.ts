@@ -443,6 +443,8 @@ export const ClientSettingsSchema = Schema.Struct({
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
+  privacyModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  privacyModeMaskPaths: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   zenModeScope: ZenModeScope.pipe(
     Schema.withDecodingDefault(Effect.succeed("sidebars-and-right-panel" as const)),
   ),

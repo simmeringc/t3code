@@ -344,6 +344,16 @@ it.each(["chatgpt", "openai"])(
   },
 );
 
+it("defaults privacy off with path masking ready and preserves independent choices", () => {
+  const defaults = { privacyModeEnabled: false, privacyModeMaskPaths: true };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  expect(decodeClientSettings({ privacyModeEnabled: true }).privacyModeMaskPaths).toBe(true);
+  const choices = { privacyModeEnabled: true, privacyModeMaskPaths: false };
+  expect(encodeClientSettings(decodeClientSettings(choices))).toMatchObject(choices);
+});
+
 it("defaults Zen preferences without persisting the session", () => {
   const defaults = { zenModeScope: "sidebars-and-right-panel", zenModeExpandChat: false };
   expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);

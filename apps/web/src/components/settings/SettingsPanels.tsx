@@ -502,6 +502,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
       ? [gt`Diff colors`]
       : []),
+    ...(settings.privacyModeEnabled !== DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled
+      ? [gt`Screen-share privacy mode`]
+      : []),
+    ...(settings.privacyModeMaskPaths !== DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths
+      ? [gt`Mask local paths & repo URLs`]
+      : []),
     ...(settings.zenModeScope !== DEFAULT_UNIFIED_SETTINGS.zenModeScope
       ? [gt`Zen mode scope`]
       : []),
@@ -756,6 +762,8 @@ export function useSettingsRestore(onRestored?: () => void) {
     updateSettings({
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
+      privacyModeEnabled: DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled,
+      privacyModeMaskPaths: DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths,
       zenModeScope: DEFAULT_UNIFIED_SETTINGS.zenModeScope,
       zenModeExpandChat: DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
@@ -1276,6 +1284,61 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("privacy-mode")}
+          description={gt`Masks project names, repo slugs, branches, and thread titles in app chrome, window titles, and notifications.`}
+          status={
+            <T>
+              Privacy mode does not redact chat transcripts, tool or terminal output, raw code or
+              diffs, Preview pages, or server-side Pushover alerts.
+            </T>
+          }
+          resetAction={
+            settings.privacyModeEnabled !== DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset screen-share privacy mode to default`}
+                onClick={() =>
+                  updateSettings({
+                    privacyModeEnabled: DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.privacyModeEnabled}
+              onCheckedChange={(checked) => updateSettings({ privacyModeEnabled: checked })}
+              aria-label={gt`Screen-share privacy mode`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("privacy-mode-mask-paths")}
+          description={gt`Also mask workspace and worktree paths, repo URLs, and links to pull requests and deployments.`}
+          resetAction={
+            settings.privacyModeMaskPaths !== DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset local path and repo URL masking to default`}
+                onClick={() =>
+                  updateSettings({
+                    privacyModeMaskPaths: DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              disabled={!settings.privacyModeEnabled}
+              checked={settings.privacyModeMaskPaths}
+              onCheckedChange={(checked) => updateSettings({ privacyModeMaskPaths: checked })}
+              aria-label={gt`Mask local paths & repo URLs`}
+            />
           }
         />
         <SettingsRow

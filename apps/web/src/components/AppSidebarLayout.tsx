@@ -18,6 +18,7 @@ import {
   effectiveTerminalOpen,
   useZenModeStore,
 } from "../zenModeStore";
+import { registerPrivacyShellCommands } from "./privacyShortcuts";
 import { registerZenShellCommands } from "./zenShortcuts";
 import { registerRecapShellCommands, useRecapQuietPrewarm } from "./recap/recapShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -331,6 +332,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
     "expanded";
   const disposers = [
+    registerPrivacyShellCommands(),
     registerZenShellCommands(),
     registerRecapShellCommands(),
     registerThreadUndoCommands(router, readSidebarVisible),

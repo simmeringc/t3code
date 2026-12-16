@@ -76,6 +76,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  ShieldIcon,
   FocusIcon,
   InboxIcon,
   FolderTreeIcon,
@@ -2042,6 +2043,18 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "workspace.toggleZen",
     run: async () => {
       dispatchMenuAction("workspace.toggleZen");
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-privacy",
+    title: gt`Toggle screen-share privacy mode`,
+    searchTerms: ["privacy", "screen sharing", "mask names", "hide paths"],
+    icon: <ShieldIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "privacy.toggle",
+    run: async () => {
+      dispatchMenuAction("privacy.toggle");
     },
   });
 

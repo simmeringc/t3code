@@ -67,6 +67,7 @@ import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
 import {
+  resolveShortcutCommand,
   isZenModeToggleShortcut,
   isRecapToggleShortcut,
   isBoringSidebarToggleShortcut,
@@ -1204,6 +1205,8 @@ function TerminalSessionViewport({
           isTerminalNewShortcut(event, currentKeybindings, options) ||
           isTerminalCycleShortcut(event, currentKeybindings, options) ||
           isDiffToggleShortcut(event, currentKeybindings, options) ||
+          (event.key !== "Escape" &&
+            resolveShortcutCommand(event, currentKeybindings, options) === "privacy.toggle") ||
           isZenModeToggleShortcut(event, currentKeybindings, options) ||
           isRecapToggleShortcut(event, currentKeybindings, options) ||
           isBoringSidebarToggleShortcut(event, currentKeybindings, options) ||

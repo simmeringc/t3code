@@ -207,6 +207,15 @@ describe("searchSettings", () => {
     }
   });
 
+  it("routes both screen-share privacy settings to General", () => {
+    for (const [query, id] of [
+      ["screen-share privacy mode", "privacy-mode"],
+      ["mask local paths", "privacy-mode-mask-paths"],
+    ] as const) {
+      expect(searchSettings(query)[0]).toMatchObject({ id, to: "/settings/general" });
+    }
+  });
+
   it("finds the session switch and both Zen preferences in Appearance", () => {
     for (const [query, id] of [
       ["focus mode", "zen-mode"],
