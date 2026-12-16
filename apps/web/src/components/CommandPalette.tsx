@@ -3104,8 +3104,9 @@ function OpenCommandPaletteDialog(props: {
                     ? mask.repo(
                         getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview),
                       )
-                    : (newProjectPublishTarget.owner ??
-                      gt`Your ${{ host: newProjectPublishTarget.definition.label }} account`),
+                    : !mask.enabled && newProjectPublishTarget.owner
+                      ? newProjectPublishTarget.owner
+                      : gt`Your ${{ host: newProjectPublishTarget.definition.label }} account`,
                 icon: sourceControlHostIcon(newProjectPublishTarget.definition, ITEM_ICON_CLASS),
                 titleTrailingContent: (
                   <span className="ms-auto flex items-center gap-2">

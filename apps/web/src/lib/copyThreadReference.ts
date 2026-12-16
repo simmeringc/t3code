@@ -2,6 +2,7 @@ import type { PrivacyMasker } from "@t3tools/shared/privacyMask";
 import { getPrivacyMasker } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
@@ -67,8 +68,16 @@ export function privacyCopyDescription(
     case "file":
     case "folder":
       return mask.path(target.description);
-    case "thread":
-      return mask.thread(target.description);
+    case "thread": {
+      const source = target.fragment?.source;
+      return mask.thread(
+        target.description,
+        source?.threadId
+          ? threadKey({ environmentId: source.environmentId, threadId: source.threadId })
+          : undefined,
+      );
+    }
+    case "browser-url":
     case "pull-request":
     case "issue":
       return mask.url(target.description);
