@@ -433,6 +433,24 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "recap-sidebar-badge",
+    title: msg("Recap sidebar badge"),
+    to: "/settings/general",
+    searchTerms: [msg("command center attention count needs you")],
+  },
+  {
+    id: "recap-ai-highlights",
+    title: msg("AI highlights in Recap"),
+    to: "/settings/threads",
+    searchTerms: [msg("recap and plans text generation model summary privacy excerpts")],
+  },
+  {
+    id: "recap-prewarm",
+    title: msg("Prewarm Recap highlights"),
+    to: "/settings/threads",
+    searchTerms: [msg("recap and plans background pre-warm unread completion")],
+  },
+  {
     id: "live-ports-tcp-discovery",
     title: msg("API & DB TCP port discovery"),
     to: "/settings/appearance",
