@@ -8,7 +8,8 @@ import {
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
-import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import { useEffectiveManualProjectOrder } from "../components/sidebar/boringProjectOrder";
+import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
 
 export function useSidebarProjectGroups() {
@@ -17,7 +18,7 @@ export function useSidebarProjectGroups() {
   // real change; reading every tick re-rendered the whole sidebar with it.
   const threads = useQuietThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
-  const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const projectOrder = useEffectiveManualProjectOrder();
   const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const environments = useEnvironmentIdentities();

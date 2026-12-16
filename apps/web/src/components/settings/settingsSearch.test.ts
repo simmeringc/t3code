@@ -45,6 +45,27 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds folder controls through their always-visible parent and sidebar actions in General", () => {
+    for (const [query, id] of [
+      ["boring thread groups", "boring-sidebar-thread-groups"],
+      ["boring manual thread order", "boring-sidebar-manual-order"],
+      ["boring float", "boring-sidebar-float-on-state-change"],
+    ] as const) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ id, to: "/settings/labs", targetId: "boring-sidebar" }),
+      );
+    }
+    expect(searchSettings("sidebar undo")).toContainEqual(
+      expect.objectContaining({ id: "sidebar-persistent-movement-undo", to: "/settings/general" }),
+    );
+    expect(searchSettings("drag projects")).toContainEqual(
+      expect.objectContaining({ id: "project-order", to: "/settings/general" }),
+    );
+    expect(searchSettings("boring tint")).toContainEqual(
+      expect.objectContaining({ id: "thread-group-tint", to: "/settings/labs" }),
+    );
+  });
+
   it("finds all CI controls under Diffs & pull requests", () => {
     const results = searchSettings("CI & deploys");
     for (const id of ["ci-status-polling", "ci-status-deployments", "ci-status-other-repos"]) {
