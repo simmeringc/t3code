@@ -1,0 +1,347 @@
+import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
+import { resolveBoringFolderEffectiveSortKey } from "@t3tools/client-runtime/state/boring-folder-order";
+import { DEFAULT_CLIENT_SETTINGS, ThreadId, type ThreadGroup } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  updateClientSettings,
+} from "../../hooks/useSettings";
+import * as announcements from "../../lib/announce";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import * as entities from "../../state/entities";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { environmentSummaries } from "../../state/presentation";
+import * as session from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import * as waits from "../../state/waitForAtomValue";
+import { makeThreadFixture } from "../../test-fixtures";
+import { useUiStateStore } from "../../uiStateStore";
+import { toastManager } from "../ui/toast";
+import { commitManualProjectOrder, invalidateManualProjectOrderUndo } from "./boringProjectOrder";
+import {
+  captureShelfMovement,
+  clearSidebarMovements,
+  createSidebarMovement,
+  latestMovementSequence,
+  recordProjectMovement,
+  recordGroupMovement,
+  undoSidebarMovement,
+} from "./sidebarMovementUndo";
+
+const thread: Thread = makeThreadFixture({ title: "Confidential" });
+const time = "2099-06-01T12:00:00.000Z";
+const success = AsyncResult.success(undefined);
+const receipt = () => Effect.succeed({ sequence: 1 });
+const connected = environmentSummaries.connectedEnvironmentIdsAtom;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", {
+    desktopBridge: { setClientSettings: vi.fn().mockResolvedValue(undefined) },
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    sidebarManualProjectOrder: ["a", "b"],
+    privacyModeEnabled: true,
+  });
+  appAtomRegistry.ensureNode(connected).setInitialValue([thread.environmentId]);
+  vi.spyOn(session, "readEnvironmentScope").mockReturnValue(true);
+  vi.spyOn(entities, "readEnvironmentThreadGroupsEnabled").mockReturnValue(true);
+  vi.spyOn(entities, "readThreadShells").mockReturnValue([]);
+  vi.spyOn(entities, "readThreadShell").mockReturnValue(thread);
+  vi.spyOn(announcements, "announce").mockImplementation(() => {});
+  vi.spyOn(toastManager, "add").mockReturnValue("toast");
+});
+afterEach(() => {
+  clearSidebarMovements();
+  appAtomRegistry.refresh(connected);
+  useUiStateStore.setState({ projectOrder: [] });
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function move(from: string | null, to: string, key?: string) {
+  const frame = createSidebarMovement("Moved");
+  frame.add({ ...thread, activeOrderKey: from }, { activeOrderKey: to }, key);
+  frame.commit();
+}
+
+it("evicts only the oldest movement at 201, even after the footer has faded", async () => {
+  for (let i = 0; i < 201; i++) move("key" + i, "current");
+  await vi.advanceTimersByTimeAsync(5001);
+  expect(useThreadUndoNotice.getState().movement).toBeNull();
+  appAtomRegistry.ensureNode(connected).setInitialValue([thread.environmentId]);
+  vi.mocked(entities.readThreadShell).mockReturnValue({ ...thread, activeOrderKey: "current" });
+  const write = vi.spyOn(threadEnvironment.reorderActive, "run").mockImplementation(receipt);
+  for (let i = 0; i < 200; i++) await undoSidebarMovement();
+  expect(write).toHaveBeenCalledTimes(200);
+  expect(write.mock.calls[0]![1].input.orderKey).toBe("key200");
+  expect(write.mock.calls.at(-1)![1].input.orderKey).toBe("key1");
+  expect(undoSidebarMovement()).toBeUndefined();
+});
+
+it("clears the session on opt-out and expires new movements after five seconds", async () => {
+  move("a", "b");
+  await updateClientSettings({ sidebarPersistentMovementUndo: false });
+  expect(latestMovementSequence()).toBe(0);
+  move("b", "c");
+  vi.advanceTimersByTime(4999);
+  expect(latestMovementSequence()).toBeGreaterThan(0);
+  vi.advanceTimersByTime(1);
+  expect(undoSidebarMovement()).toBeUndefined();
+});
+
+it("serializes rapid taps, including an implied-key move after a group change, without recording the inverse", async () => {
+  const group = { id: "g", name: "Private group" };
+  const grouped = { ...thread, group };
+  const effective = resolveBoringFolderEffectiveSortKey(thread, {
+    now: Date.parse(time),
+    floatOnStateChange: false,
+    groupEnabled: true,
+  });
+  const batch = createSidebarMovement("Grouped");
+  batch.add(thread, { group });
+  batch.commit();
+  const move = createSidebarMovement("Moved");
+  move.add(grouped, { activeOrderKey: "f" }, effective);
+  move.commit();
+  vi.mocked(entities.readThreadShell).mockReturnValue({ ...grouped, activeOrderKey: "f" });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  vi.spyOn(threadEnvironment.reorderActive, "run").mockImplementation((_, { input }) =>
+    Effect.promise(async () => {
+      started.resolve();
+      await release.promise;
+      expect(input.orderKey).toBe(effective);
+      vi.mocked(entities.readThreadShell).mockReturnValue({
+        ...grouped,
+        activeOrderKey: input.orderKey,
+      });
+      return { sequence: 1 };
+    }),
+  );
+  vi.spyOn(waits, "waitForAtomValue").mockResolvedValue(true);
+  const setGroup = vi.spyOn(threadEnvironment.setGroup, "run").mockImplementation(receipt);
+  const one = undoSidebarMovement(),
+    two = undoSidebarMovement();
+  await started.promise;
+  expect(setGroup).not.toHaveBeenCalled();
+  release.resolve();
+  await Promise.all([one, two]);
+  expect(setGroup.mock.calls[0]?.[1].input).toMatchObject({ group: null, expectedGroup: group });
+  expect(latestMovementSequence()).toBe(0);
+  expect(toastManager.add).not.toHaveBeenCalled();
+  expect(announcements.announce).toHaveBeenCalledWith(
+    expect.stringContaining("Undid"),
+    "thread-undo-notice",
+  );
+  expect(JSON.stringify(vi.mocked(announcements.announce).mock.calls)).not.toMatch(
+    /Private group|Confidential/,
+  );
+  vi.advanceTimersByTime(3000);
+  expect(useThreadUndoNotice.getState().movement).toBeNull();
+});
+
+it("reserves order keys from other folders before restoring a null active key", async () => {
+  vi.mocked(entities.readThreadShell).mockReturnValue({ ...thread, activeOrderKey: "h" });
+  vi.mocked(entities.readThreadShells).mockReturnValue(
+    ["b", "c"].map((activeOrderKey) => ({
+      ...thread,
+      id: ThreadId.make(activeOrderKey),
+      activeOrderKey,
+    })),
+  );
+  const write = vi.spyOn(threadEnvironment.reorderActive, "run").mockImplementation(receipt);
+  move(null, "h", "b");
+  await undoSidebarMovement();
+  const actual = write.mock.calls[0]![1].input.orderKey;
+  expect(actual > "b" && actual < "c").toBe(true);
+});
+
+it("restores both project settings in order and refuses a newer generation", async () => {
+  const original = getClientSettings();
+  recordProjectMovement(await commitManualProjectOrder(["b", "a"]));
+  recordProjectMovement(await commitManualProjectOrder(["a", "b"]));
+  await undoSidebarMovement();
+  expect(getClientSettings().sidebarManualProjectOrder).toEqual(["b", "a"]);
+  await undoSidebarMovement();
+  expect(getClientSettings()).toMatchObject({
+    sidebarProjectSortOrder: original.sidebarProjectSortOrder,
+    sidebarManualProjectOrder: ["a", "b"],
+  });
+  recordProjectMovement(await commitManualProjectOrder(["b", "a"]));
+  invalidateManualProjectOrderUndo();
+  await undoSidebarMovement();
+  expect(getClientSettings().sidebarManualProjectOrder).toEqual(["b", "a"]);
+  expect(toastManager.add).toHaveBeenCalledOnce();
+});
+
+it("reverses group add, move, edit and ungroup in one checked frame per submission", async () => {
+  const a: ThreadGroup = {
+    id: "a",
+    name: "First",
+    icon: { kind: "lucide", name: "flag", color: "rose" },
+  };
+  const b = { id: "b", name: "Second" };
+  const edited: ThreadGroup = {
+    ...b,
+    name: "New",
+    icon: { kind: "monogram", text: "N", color: "teal" },
+  };
+  const setGroup = vi.spyOn(threadEnvironment.setGroup, "run").mockImplementation(receipt);
+  vi.spyOn(waits, "waitForAtomValue").mockResolvedValue(true);
+  const states = [null, a, b, edited, null];
+  for (const [i, group] of states.slice(1).entries()) {
+    const previous = states[i]!;
+    const targets = [thread, { ...thread, id: ThreadId.make("second") }].map((t) => ({
+      ...t,
+      group: previous,
+    }));
+    recordGroupMovement(
+      targets.map((t) => ({ thread: t, group })),
+      [success, success],
+      createSidebarMovement(group === edited ? "Edited" : "Grouped"),
+    );
+    vi.mocked(entities.readThreadShell).mockImplementation((ref) => ({
+      ...thread,
+      id: ref.threadId,
+      group,
+    }));
+    await undoSidebarMovement();
+    if (group === edited) {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(announcements.announce).toHaveBeenCalledWith(
+        expect.stringMatching(/^Undid edit to Group [0-9]+$/),
+        "thread-undo-notice",
+      );
+    }
+    expect(setGroup).toHaveBeenCalledTimes(2);
+    expect(setGroup.mock.calls.map((call) => call[1].input)).toEqual(
+      targets.map((t) => ({ threadId: t.id, group: previous, expectedGroup: group })),
+    );
+    expect(latestMovementSequence()).toBe(0);
+    setGroup.mockClear();
+  }
+});
+
+it("restores pin, unpin, settle, reopen, snooze and wake, including dependent placement writes", async () => {
+  const pinned = { ...thread, pinnedAt: thread.createdAt, pinOrderKey: "d" };
+  const snoozed = { ...thread, snoozedUntil: time };
+  const settled = { ...thread, settledOverride: "settled" as const };
+  const writes: string[] = [];
+  for (const action of [
+    "pin",
+    "unpin",
+    "settle",
+    "unsettle",
+    "snooze",
+    "unsnooze",
+    "reorderActive",
+    "reorderPin",
+  ] as const)
+    vi.spyOn(threadEnvironment[action], "run").mockImplementation(() => {
+      writes.push(action);
+      return receipt();
+    });
+  const cases = [
+    ["Pinned", thread, pinned, ["unpin"], "d"],
+    ["Unpinned", pinned, thread, ["pin"]],
+    [
+      "Settled",
+      { ...pinned, activeOrderKey: "a", snoozedUntil: time },
+      settled,
+      ["unsettle", "reorderActive", "pin", "snooze"],
+    ],
+    ["Reopened", settled, thread, ["settle"]],
+    ["Snoozed", thread, snoozed, ["unsnooze"], time],
+    ["Woke", snoozed, thread, ["snooze"]],
+  ] as const;
+  for (const [action, before, live, expected, value] of cases) {
+    vi.mocked(entities.readThreadShell).mockReturnValue(live);
+    captureShelfMovement(before, action, undefined, value)(success);
+    await undoSidebarMovement();
+    expect(writes.splice(0)).toEqual(expected);
+  }
+  const movement = createSidebarMovement("Moved");
+  movement.add({ ...pinned, pinOrderKey: "a" }, { pinOrderKey: "d" });
+  movement.commit();
+  vi.mocked(entities.readThreadShell).mockReturnValue(pinned);
+  await undoSidebarMovement();
+  expect(writes).toEqual(["reorderPin"]);
+  expect(vi.mocked(threadEnvironment.reorderPin.run).mock.calls[0]![1].input.orderKey).toBe("a");
+});
+
+it("rechecks the archive snapshot before undoing an archive and can reverse unarchive", async () => {
+  const archived = makeThreadFixture({ archivedAt: thread.createdAt });
+  vi.spyOn(orchestrationEnvironment, "archivedShellSnapshot").mockReturnValue(
+    Atom.make(
+      AsyncResult.success({
+        threads: [archived.source],
+        projects: [],
+        schemaVersion: 1,
+        snapshotSequence: 1,
+      }),
+    ),
+  );
+  vi.spyOn(entities, "waitForThreadShell").mockResolvedValue(true);
+  const unarchive = vi.spyOn(threadEnvironment.unarchive, "run").mockImplementation(receipt);
+  const archive = vi.spyOn(threadEnvironment.archive, "run").mockImplementation(receipt);
+  captureShelfMovement(thread, "Archived")(success);
+  await undoSidebarMovement();
+  expect(unarchive).toHaveBeenCalledOnce();
+  captureShelfMovement(archived, "Unarchived")(success);
+  await undoSidebarMovement();
+  expect(archive).toHaveBeenCalledOnce();
+});
+
+it("skips expired wakes, deletion, changed groups, lost permission and offline members while restoring valid rows", async () => {
+  const write = vi.spyOn(threadEnvironment.unpin, "run").mockImplementation(receipt);
+  const snooze = vi.spyOn(threadEnvironment.snooze, "run").mockImplementation(receipt);
+  const batch = createSidebarMovement("Pinned");
+  for (const id of ["deleted", "other", "valid"])
+    captureShelfMovement({ ...thread, id: ThreadId.make(id) }, "Pinned", batch)(success);
+  batch.commit();
+  vi.mocked(entities.readThreadShell).mockImplementation((ref) => ({
+    ...thread,
+    id: ref.threadId,
+    pinnedAt: thread.createdAt,
+    deletedAt: ref.threadId === "deleted" ? time : null,
+    group: ref.threadId === "other" ? { id: "new", name: "Other" } : null,
+  }));
+  await undoSidebarMovement();
+  expect(write).toHaveBeenCalledOnce();
+  expect(write.mock.calls[0]![1].input.threadId).toBe("valid");
+  vi.mocked(entities.readThreadShell).mockReturnValue(thread);
+  captureShelfMovement({ ...thread, snoozedUntil: "2020-01-01T00:00:00.000Z" }, "Woke")(success);
+  await undoSidebarMovement();
+  vi.mocked(session.readEnvironmentScope).mockReturnValue(false);
+  captureShelfMovement({ ...thread, snoozedUntil: time }, "Woke")(success);
+  await undoSidebarMovement();
+  vi.mocked(session.readEnvironmentScope).mockReturnValue(true);
+  appAtomRegistry.ensureNode(connected).setInitialValue([]);
+  captureShelfMovement({ ...thread, snoozedUntil: time }, "Woke")(success);
+  await undoSidebarMovement();
+  expect(snooze).not.toHaveBeenCalled();
+  expect(toastManager.add).toHaveBeenCalledTimes(4);
+});
+
+it("ignores read and visit metadata when recording and validating moves", async () => {
+  const batch = createSidebarMovement("Moved");
+  batch.add({ ...thread, lastVisitedAt: time }, {});
+  batch.commit();
+  expect(latestMovementSequence()).toBe(0);
+  const write = vi.spyOn(threadEnvironment.reorderActive, "run").mockImplementation(receipt);
+  move("b", "c");
+  vi.mocked(entities.readThreadShell).mockReturnValue({
+    ...thread,
+    activeOrderKey: "c",
+    lastVisitedAt: time,
+  });
+  await undoSidebarMovement();
+  expect(write).toHaveBeenCalledOnce();
+});

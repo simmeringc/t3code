@@ -1,0 +1,542 @@
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  threadRuntimeCanArchive,
+  type EnvironmentThreadShell as Thread,
+} from "@t3tools/client-runtime/state/models";
+import {
+  executeAtomQuery,
+  runAtomCommand,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  activeThreadSortKey,
+  activeSortKeys,
+  pinOrderKeyBetween,
+} from "@t3tools/client-runtime/state/thread-sort";
+import {
+  isExpiredSnoozeRestoreFailure,
+  nextSequence,
+  planThreadUndo,
+} from "@t3tools/client-runtime/state/thread-undo";
+import {
+  AuthOrchestrationOperateScope,
+  sameThreadGroup,
+  type ScopedThreadRef,
+  type ThreadGroup,
+} from "@t3tools/contracts";
+import { getMessages, msg } from "gt-react";
+import { getClientSettings, subscribeClientSettings } from "../../hooks/useSettings";
+import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsState";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import {
+  readEnvironmentThreadGroupsEnabled,
+  readThreadShell,
+  readThreadShells,
+  waitForThreadShell,
+} from "../../state/entities";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { environmentSummaries } from "../../state/presentation";
+import { readEnvironmentScope } from "../../state/session";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
+import { waitForAtomValue } from "../../state/waitForAtomValue";
+import { toastManager } from "../ui/toast";
+import {
+  restoreManualProjectOrderSnapshot,
+  type ManualProjectOrderSnapshot,
+} from "./boringProjectOrder";
+import { reservedBoringOrderKeys } from "./boringSidebarDrag";
+
+type Placement = {
+  group: ThreadGroup | null;
+  activeOrderKey: string | null;
+  pinOrderKey: string | null;
+  pinned: boolean;
+  settled: boolean;
+  archived: boolean;
+  snoozedUntil: string | null;
+};
+type Member = {
+  ref: ScopedThreadRef;
+  projectId: Thread["projectId"];
+  before: Placement;
+  after: Placement;
+  effectiveKey: string | undefined;
+  unsettledAt: string | null;
+  pinnedAt: string | null;
+};
+type Shelf =
+  | "Pinned"
+  | "Unpinned"
+  | "Settled"
+  | "Reopened"
+  | "Snoozed"
+  | "Woke"
+  | "Archived"
+  | "Unarchived";
+type Action = Shelf | "Moved" | "Grouped" | "Ungrouped" | "Edited";
+type Frame = { sequence: number } & (
+  | { action: Action; members: Member[] }
+  | { action: "Project"; snapshot: ManualProjectOrderSnapshot }
+);
+export type MovementNotice = {
+  sequence: number;
+  action: Frame["action"];
+  count: number;
+  confirmation: boolean;
+  editedGroup?: ThreadGroup | null | undefined;
+};
+
+function placement(thread: Thread): Placement {
+  return {
+    group: thread.group ?? null,
+    pinned: thread.pinnedAt != null,
+    pinOrderKey: thread.pinOrderKey ?? null,
+    activeOrderKey: thread.activeOrderKey ?? null,
+    settled: thread.settledOverride === "settled",
+    archived: thread.archivedAt != null,
+    snoozedUntil: thread.snoozedUntil ?? null,
+  };
+}
+
+function matches(a: Placement, b: Placement) {
+  return (
+    sameThreadGroup(a.group, b.group) &&
+    a.pinned === b.pinned &&
+    a.settled === b.settled &&
+    a.archived === b.archived &&
+    a.pinOrderKey === b.pinOrderKey &&
+    a.activeOrderKey === b.activeOrderKey &&
+    a.snoozedUntil === b.snoozedUntil
+  );
+}
+
+const history: Frame[] = [];
+const pending: Frame[] = [];
+let queue = Promise.resolve();
+let listener: ((notice: MovementNotice | null) => void) | undefined;
+let unsubscribe: (() => void) | undefined;
+let expiry: ReturnType<typeof setTimeout> | undefined;
+
+export function onMovementNotice(callback: (notice: MovementNotice | null) => void) {
+  listener = callback;
+}
+
+export function clearSidebarMovements() {
+  history.length = 0;
+  clearTimeout(expiry);
+  expiry = undefined;
+  unsubscribe?.();
+  unsubscribe = undefined;
+  listener?.(null);
+}
+
+function summary(frame: Frame, confirmation: boolean): MovementNotice {
+  return {
+    sequence: frame.sequence,
+    action: frame.action,
+    count: frame.action === "Project" ? 1 : frame.members.length,
+    confirmation,
+    editedGroup: frame.action === "Edited" ? frame.members[0]?.before.group : undefined,
+  };
+}
+
+function push(frame: Frame) {
+  const persistent = getClientSettings().sidebarPersistentMovementUndo;
+  if (persistent && !unsubscribe) {
+    if (expiry !== undefined) clearSidebarMovements();
+    unsubscribe = subscribeClientSettings(() => {
+      if (!getClientSettings().sidebarPersistentMovementUndo) clearSidebarMovements();
+    });
+  }
+  if (!persistent) {
+    if ((history.at(-1)?.sequence ?? 0) > frame.sequence) return;
+    history.length = 0;
+    clearTimeout(expiry);
+    expiry = setTimeout(clearSidebarMovements, 5000);
+  }
+  const newer = history.findIndex((entry) => entry.sequence > frame.sequence);
+  history.splice(newer < 0 ? history.length : newer, 0, frame);
+  if (history.length > 200) history.shift();
+  if (history.at(-1) === frame) listener?.(summary(frame, false));
+}
+
+export function recordProjectMovement(
+  snapshot: ManualProjectOrderSnapshot,
+  sequence = nextSequence(),
+) {
+  push({ action: "Project", sequence, snapshot });
+}
+
+// Only successful writes enter a frame. Never retain render closures, shells or draft data.
+export function createSidebarMovement(action: Action) {
+  const sequence = nextSequence();
+  const members = new Map<string, Member>();
+  return {
+    add(thread: Thread, change: Partial<Placement>, effectiveKey?: string) {
+      const ref = scopeThreadRef(thread.environmentId, thread.id);
+      const key = scopedThreadKey(ref);
+      const before = placement(thread);
+      const member = members.get(key) ?? {
+        ref,
+        before,
+        after: before,
+        projectId: thread.projectId,
+        effectiveKey,
+        unsettledAt: thread.unsettledAt ?? null,
+        pinnedAt: thread.pinnedAt ?? null,
+      };
+      member.after = { ...member.after, ...change };
+      if (change.activeOrderKey != null)
+        member.effectiveKey ??= effectiveKey ?? activeThreadSortKey(thread);
+      members.set(key, member);
+    },
+    commit() {
+      const changed = [...members.values()].filter(
+        (member) => !matches(member.before, member.after),
+      );
+      members.clear();
+      if (changed.length) push({ action, sequence, members: changed });
+    },
+  };
+}
+export type SidebarMovement = ReturnType<typeof createSidebarMovement>;
+
+export function recordGroupMovement(
+  changes: readonly { thread: Thread; group: ThreadGroup | null }[],
+  results: readonly AtomCommandResult<unknown, unknown>[],
+  movement: SidebarMovement,
+) {
+  changes.forEach(({ thread, group }, index) => {
+    if (results[index]?._tag === "Success") movement.add(thread, { group });
+  });
+  movement.commit();
+}
+
+export function captureShelfMovement(
+  thread: Thread | null | undefined,
+  action: Shelf,
+  batch?: SidebarMovement,
+  value?: string,
+) {
+  const movement = batch ?? createSidebarMovement(action);
+  const changes = {
+    Pinned: { pinned: true, pinOrderKey: value ?? null, settled: false, snoozedUntil: null },
+    Unpinned: { pinned: false, pinOrderKey: null },
+    Settled: {
+      settled: true,
+      pinned: false,
+      pinOrderKey: null,
+      activeOrderKey: null,
+      snoozedUntil: null,
+    },
+    Reopened: { settled: false },
+    Snoozed: { snoozedUntil: value ?? null },
+    Woke: { snoozedUntil: null },
+    Archived: { archived: true },
+    Unarchived: { archived: false },
+  };
+  return <A extends AtomCommandResult<unknown, unknown>>(result: A) => {
+    if (thread && result._tag === "Success") {
+      movement.add(thread, changes[action]);
+      if (!batch) movement.commit();
+    }
+    return result;
+  };
+}
+
+function writable(ref: ScopedThreadRef) {
+  return (
+    appAtomRegistry
+      .get(environmentSummaries.connectedEnvironmentIdsAtom)
+      .includes(ref.environmentId) &&
+    readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
+  );
+}
+
+async function currentThread(member: Member) {
+  const { ref, after } = member;
+  if (!after.archived) {
+    const live = readThreadShell(ref);
+    // Group and unarchive RPCs can resolve before their shell deltas arrive.
+    if (!live && member.before.archived) {
+      return (await waitForThreadShell(ref)) ? readThreadShell(ref) : null;
+    }
+    if (
+      live &&
+      !sameThreadGroup(member.before.group, after.group) &&
+      sameThreadGroup(live.group, member.before.group)
+    ) {
+      await waitForAtomValue({
+        registry: appAtomRegistry,
+        atom: environmentThreadShells.threadShellAtom(ref),
+        predicate: (t) => !t || !sameThreadGroup(t.group, member.before.group),
+        timeoutMs: 5000,
+      });
+      return readThreadShell(ref);
+    }
+    return live;
+  }
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    orchestrationEnvironment.archivedShellSnapshot({
+      environmentId: ref.environmentId,
+      input: {},
+    }),
+    { refresh: true, reportFailure: false },
+  );
+  if (result._tag !== "Success") return null;
+  const archived = result.value.threads.find((t) => t.id === ref.threadId);
+  return archived ? presentThreadShell(ref.environmentId, archived) : null;
+}
+
+function restoreKey(member: Member, reservedKeys: Set<string>) {
+  const original = member.effectiveKey;
+  if (!original) return null;
+  let key: string | null = original;
+  if (reservedKeys.has(original)) {
+    let upper: string | null = null;
+    for (const other of reservedKeys) {
+      if (other > original && (upper === null || other < upper)) upper = other;
+    }
+    key = pinOrderKeyBetween(original, upper);
+  }
+  if (key) reservedKeys.add(key);
+  return key;
+}
+
+function reservedKeysForUndo() {
+  const all = readThreadShells();
+  return reservedBoringOrderKeys(
+    all,
+    new Map(
+      [...activeSortKeys(all)].map(([t, key]) => [
+        scopedThreadKey(scopeThreadRef(t.environmentId, t.id)),
+        key,
+      ]),
+    ),
+    {
+      now: Date.now(),
+      floatOnStateChange: getClientSettings().boringSidebarFloatOnStateChange,
+    },
+  );
+}
+
+type Step =
+  | ReturnType<typeof planThreadUndo>[number]
+  | { action: "settle" | "unpin" | "archive" | "unarchive" }
+  | { action: "reorderPin"; orderKey: string }
+  | { action: "group"; group: ThreadGroup | null; expectedGroup: ThreadGroup | null };
+
+function restoreSteps(member: Member, activeKey: string | null): Step[] {
+  const { before, after, unsettledAt } = member;
+  if (after.archived !== before.archived)
+    return [{ action: after.archived ? "unarchive" : "archive" }];
+  const steps: Step[] = [];
+  const source = { ...before, pinnedAt: before.pinned ? member.pinnedAt : null, unsettledAt };
+  if (after.settled && !before.settled) {
+    steps.push(...planThreadUndo("settle", source));
+  } else if (before.settled && !after.settled) {
+    steps.push({ action: "settle" });
+  } else {
+    const resetPin =
+      before.pinned && after.pinned && before.pinOrderKey === null && after.pinOrderKey !== null;
+    if (after.pinned && (!before.pinned || resetPin)) steps.push({ action: "unpin" });
+    if (before.activeOrderKey !== after.activeOrderKey && activeKey !== null)
+      steps.push({ action: "reorderActive", orderKey: activeKey });
+    if (before.pinned && (!after.pinned || resetPin)) {
+      steps.push(...planThreadUndo("unpin", source));
+    } else if (before.pinOrderKey !== after.pinOrderKey && before.pinOrderKey !== null) {
+      steps.push({ action: "reorderPin", orderKey: before.pinOrderKey });
+    }
+    if (
+      before.snoozedUntil !== after.snoozedUntil &&
+      !steps.some((step) => step.action === "snooze")
+    )
+      steps.push(...planThreadUndo("snooze", source));
+  }
+  if (!sameThreadGroup(before.group, after.group))
+    steps.push({ action: "group", group: before.group, expectedGroup: after.group });
+  return steps;
+}
+
+// Dispatch directly through the same authorized atom commands, bypassing all recording hooks.
+async function dispatch(ref: ScopedThreadRef, step: Step) {
+  if (!writable(ref)) return false;
+  const { environmentId, threadId } = ref;
+  const target = { environmentId, input: { threadId } };
+  const options = { reportFailure: false };
+  const result = await (() => {
+    switch (step.action) {
+      case "group":
+        return runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.setGroup,
+          {
+            environmentId,
+            input: { threadId, group: step.group, expectedGroup: step.expectedGroup },
+          },
+          options,
+        );
+      case "pin":
+        return runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.pin,
+          {
+            environmentId,
+            input: { threadId, ...(step.orderKey != null ? { orderKey: step.orderKey } : {}) },
+          },
+          options,
+        );
+      case "unsettle":
+        return runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.unsettle,
+          {
+            environmentId,
+            input: {
+              threadId,
+              reason: "user",
+              restoreUnsettledAt: step.restoreUnsettledAt ?? null,
+            },
+          },
+          options,
+        );
+      case "snooze":
+        return runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.snooze,
+          { environmentId, input: { threadId, snoozedUntil: step.snoozedUntil } },
+          options,
+        );
+      case "unsnooze":
+        return runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.unsnooze,
+          { environmentId, input: { threadId, reason: "user" } },
+          options,
+        );
+      case "reorderActive":
+      case "reorderPin":
+        return runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment[step.action],
+          { environmentId, input: { threadId, orderKey: step.orderKey } },
+          options,
+        );
+      case "settle":
+      case "unpin":
+      case "archive":
+      case "unarchive":
+        return runAtomCommand(appAtomRegistry, threadEnvironment[step.action], target, options);
+    }
+  })();
+  if (result._tag !== "Success") return false;
+  if (step.action === "archive" || step.action === "unarchive") {
+    refreshArchivedThreadsForEnvironment(environmentId);
+    if (step.action === "unarchive") return waitForThreadShell(ref);
+  }
+  if (step.action === "group") {
+    return waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentThreadShells.threadShellAtom(ref),
+      predicate: (t) => t != null && sameThreadGroup(t.group, step.group),
+      timeoutMs: 5000,
+    });
+  }
+  return true;
+}
+
+async function restoreMember(member: Member, sequence: number, reserved: () => Set<string>) {
+  const { ref, before, after } = member;
+  if (!writable(ref)) return false;
+  const live = await currentThread(member);
+  if (
+    !live ||
+    live.deletedAt != null ||
+    live.projectId !== member.projectId ||
+    !matches(placement(live), after) ||
+    (before.archived && !threadRuntimeCanArchive(live.runtime)) ||
+    (!sameThreadGroup(before.group, after.group) &&
+      !readEnvironmentThreadGroupsEnabled(ref.environmentId)) ||
+    (before.snoozedUntil !== after.snoozedUntil &&
+      [before.snoozedUntil, after.snoozedUntil].some(
+        (time) => time && isExpiredSnoozeRestoreFailure(null, time),
+      ))
+  )
+    return false;
+  const reorder =
+    before.activeOrderKey !== after.activeOrderKey && !after.settled && !before.settled;
+  const key = reorder ? (before.activeOrderKey ?? restoreKey(member, reserved())) : null;
+  if (reorder && !key) return false;
+  for (const step of restoreSteps(member, key)) {
+    if (!(await dispatch(ref, step))) return false;
+  }
+  // Restoring a previously implied position necessarily materializes a key on the server.
+  if (key && before.activeOrderKey === null) {
+    let expected = before;
+    for (const frame of [...pending, ...history.toReversed()]) {
+      if (frame.action === "Project" || frame.sequence >= sequence) continue;
+      const previous = frame.members.find((m) => scopedThreadKey(m.ref) === scopedThreadKey(ref));
+      if (!previous) continue;
+      if (!matches(previous.after, expected)) break;
+      previous.after.activeOrderKey = key;
+      if (previous.before.activeOrderKey !== null || previous.before.settled) break;
+      expected = { ...previous.before };
+      previous.before.activeOrderKey = key;
+    }
+  }
+  return true;
+}
+
+async function restore(frame: Frame) {
+  if (frame.action === "Project") return restoreManualProjectOrderSnapshot(frame.snapshot);
+  let reserved: Set<string> | undefined;
+  let complete = true;
+  for (const member of frame.members) {
+    try {
+      if (
+        !(await restoreMember(member, frame.sequence, () => (reserved ??= reservedKeysForUndo())))
+      )
+        complete = false;
+    } catch {
+      complete = false;
+    }
+  }
+  return complete;
+}
+
+export function latestMovementSequence() {
+  return history.at(-1)?.sequence ?? 0;
+}
+
+export function undoSidebarMovement(): Promise<void> | undefined {
+  const frame = history.pop();
+  if (!frame) return;
+  clearTimeout(expiry);
+  expiry = undefined;
+  pending.push(frame);
+  listener?.(null);
+  queue = queue.then(async () => {
+    pending.shift();
+    if (await restore(frame).catch(() => false)) {
+      listener?.(summary(frame, true));
+    } else {
+      const m = await getMessages();
+      toastManager.add({
+        type: "info",
+        title: m(msg("Could not undo all changes. Check the sidebar and your connection.")),
+      });
+    }
+  });
+  return queue;
+}
+
+export function runSidebarBatch<T>(
+  action: Shelf,
+  targets: readonly T[],
+  apply: (target: T, movement: SidebarMovement) => Promise<void> | undefined,
+) {
+  const movement = createSidebarMovement(action);
+  void Promise.allSettled(targets.map((t) => apply(t, movement))).then(movement.commit);
+}

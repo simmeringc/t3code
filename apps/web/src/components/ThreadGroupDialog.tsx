@@ -1,3 +1,4 @@
+import { createSidebarMovement, recordGroupMovement } from "./sidebar/sidebarMovementUndo";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { randomUUID } from "../lib/utils";
@@ -92,6 +93,13 @@ export function useSetThreadGroups() {
   const m = useMessages();
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
   return async (changes: readonly GroupChange[]) => {
+    const movement = createSidebarMovement(
+      changes.every(({ group }) => group === null)
+        ? "Ungrouped"
+        : changes.every(({ thread, group }) => group?.id === thread.group?.id)
+          ? "Edited"
+          : "Grouped",
+    );
     const results = await Promise.all(
       changes.map(({ thread, group }) =>
         setGroup({
@@ -100,6 +108,7 @@ export function useSetThreadGroups() {
         }),
       ),
     );
+    recordGroupMovement(changes, results, movement);
     const failed = results.find((result) => result._tag === "Failure");
     if (failed) {
       toastManager.add({
