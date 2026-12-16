@@ -236,7 +236,8 @@ export function summarize(
       scan.priceOverrides,
     );
     const amount = { costUsd, cacheSavingsUsd, totalTokens: totalTokens(record.totals) };
-    const family = /claude|gpt/i.test(entry.record.model) ? "claudeGpt" : "gemini";
+    const family =
+      /claude|gpt/i.test(model) || /claude|gpt/i.test(entry.record.model) ? "claudeGpt" : "gemini";
     if (current) {
       const row = group(projects, projectKey, () => projectStats(project));
       count(row, amount, record, id);
@@ -429,7 +430,7 @@ const make = Effect.gen(function* () {
       provider: scan.instanceProviders.get(thread.providerInstanceId),
       updatedAtMs: DateTime.toEpochMillis(thread.updatedAt),
       createdAtMs: DateTime.toEpochMillis(thread.createdAt),
-      working: ["working", "running", "starting"].includes(
+      working: ["preparing", "starting", "running"].includes(
         thread.activityRunStatus ?? thread.status,
       ),
     }));

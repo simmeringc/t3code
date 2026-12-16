@@ -1335,7 +1335,7 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
 const WsUsageGetAnalyticsRpc = Rpc.make(WS_METHODS.usageGetAnalytics, {
   payload: UsageAnalyticsInput,
   success: UsageAnalyticsSummary,
-  error: UsageReadError,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {

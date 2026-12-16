@@ -28,20 +28,44 @@ interface Metadata {
   parent?: string | undefined;
 }
 
-function cachedReader<A>(limit: number, read: (path: string) => Promise<A> | A) {
-  const cache = new Map<string, { mtimeMs: number; size: number; value: A }>();
+function cachedReader<A>(
+  limit: number,
+  read: (path: string) => Promise<A> | A,
+  includeWal = false,
+) {
+  const cache = new Map<
+    string,
+    {
+      mtimeMs: number;
+      size: number;
+      walMtimeMs: number | null;
+      walSize: number | null;
+      value: A;
+    }
+  >();
   return async (path: string) => {
     try {
       const stat = await NodeFSP.lstat(path);
       if (!stat.isFile()) return undefined;
+      const wal = includeWal
+        ? await NodeFSP.lstat(`${path}-wal`).catch(() => undefined)
+        : undefined;
+      const walMtimeMs = wal?.isFile() ? wal.mtimeMs : null;
+      const walSize = wal?.isFile() ? wal.size : null;
       const previous = cache.get(path);
-      if (previous && previous.mtimeMs === stat.mtimeMs && previous.size === stat.size) {
+      if (
+        previous &&
+        previous.mtimeMs === stat.mtimeMs &&
+        previous.size === stat.size &&
+        previous.walMtimeMs === walMtimeMs &&
+        previous.walSize === walSize
+      ) {
         cache.delete(path);
         cache.set(path, previous);
         return previous.value;
       }
       const value = await read(path);
-      cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+      cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, walMtimeMs, walSize, value });
       if (cache.size > limit) cache.delete(cache.keys().next().value!);
       return value;
     } catch {
@@ -170,7 +194,7 @@ async function forEachPath(paths: Iterable<string>, read: (path: string) => Prom
 }
 
 export function makeAttributionReader() {
-  const index = cachedReader(64, readIndex);
+  const index = cachedReader(64, readIndex, true);
   const header = cachedReader(4096, readHeader);
   const pointer = cachedReader(4096, async (file) => (await prefix(file, 4096)).trim());
 
