@@ -15,6 +15,8 @@ const WORKING_EXIT_GRACE_MS = 2_000;
 const threadKey = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const timestamp = (at: string | null | undefined) => toSortableTimestamp(at ?? undefined) ?? 0;
+const anchorTimestamp = (thread: EnvironmentThreadShell) =>
+  Math.max(timestamp(thread.createdAt), timestamp(thread.unsettledAt));
 
 export function resolveDurableStateFloatTimestamp(
   thread: EnvironmentThreadShell,
@@ -31,7 +33,7 @@ export function resolveDurableStateFloatTimestamp(
     quiet ? 0 : timestamp(thread.latestRun?.requestedAt),
     quiet || deferCompletion ? 0 : timestamp(thread.latestRun?.completedAt),
     timestamp(thread.pendingUserInputAt),
-    request ? DateTime.toEpochMillis(request.createdAt) : 0,
+    request && request.kind !== "auth_refresh" ? DateTime.toEpochMillis(request.createdAt) : 0,
     thread.snoozedUntil ? timestamp(threadWokeAt(thread, { now: iso(now) })) : 0,
   );
 }
@@ -50,20 +52,33 @@ export interface BoringFolderOrderOptions extends ObservationOptions {
   readonly folderKey?: (thread: EnvironmentThreadShell) => string;
 }
 
+function clampedOrderKey(thread: EnvironmentThreadShell, floatOnStateChange: boolean) {
+  const key = thread.activeOrderKey;
+  if (key == null) return null;
+  if (!floatOnStateChange) return key;
+  const moved = toSortableTimestamp(thread.activeOrderAt ?? undefined);
+  if (moved === null) return null;
+  const top = activeOrderKeyAt(moved + ORDER_CLOCK_SKEW_MS);
+  return key < top ? top : key;
+}
+
 export function resolveBoringFolderEffectiveSortKey(
   thread: EnvironmentThreadShell,
   options: BoringFolderOrderOptions,
 ) {
   const key = thread.activeOrderKey;
-  if (!options.floatOnStateChange || options.isOptimisticallyHeld?.(thread)) {
-    return key ?? activeOrderKeyAt(resolveDurableStateFloatTimestamp(thread, options.now));
+  if (!options.floatOnStateChange) {
+    return key ?? activeOrderKeyAt(anchorTimestamp(thread));
   }
-  const observed = options.observedFloatAt?.(thread);
   const durable = resolveDurableStateFloatTimestamp(
     thread,
     options.now,
     options.deferCompletion?.(thread),
   );
+  if (options.isOptimisticallyHeld?.(thread)) {
+    return key ?? activeOrderKeyAt(durable);
+  }
+  const observed = options.observedFloatAt?.(thread);
   const moved = toSortableTimestamp(thread.activeOrderAt ?? undefined);
   // A surviving observation followed the move, even if the server clock is ahead.
   if (observed !== undefined || key == null || moved === null || durable > moved) {
@@ -80,7 +95,7 @@ function compare(left: string, right: string) {
 type Placement = { readonly key: string; readonly thread: EnvironmentThreadShell };
 
 function compareIdentity(left: EnvironmentThreadShell, right: EnvironmentThreadShell) {
-  return compare(left.id, right.id) || compare(left.environmentId, right.environmentId);
+  return left.id.localeCompare(right.id) || left.environmentId.localeCompare(right.environmentId);
 }
 
 function comparePlacement(left: Placement, right: Placement) {
@@ -108,27 +123,49 @@ function sectionOf(thread: EnvironmentThreadShell, now: string) {
   });
 }
 
-// A header move writes a contiguous run. Keep its leading surviving key even when
-// settlement cleared the origin's key. Unarranged groups stay at their oldest creation.
-function blockAnchor(members: readonly EnvironmentThreadShell[]) {
-  let origin = members[0]!;
-  let arranged: Placement | undefined;
-  for (const thread of members) {
+// Keep an active unarranged origin anchored at max(createdAt, unsettledAt) so joining a
+// previously-ordered member never hijacks the group block; use the leading surviving
+// clamped key when the group itself was moved (even after settling clears origin's key).
+function blockAnchor(
+  activeMembers: readonly EnvironmentThreadShell[],
+  inactiveAnchors: readonly EnvironmentThreadShell[],
+  floatOnStateChange: boolean,
+) {
+  const allMembers = [...activeMembers, ...inactiveAnchors];
+  const activeKeys = new Set(activeMembers.map(threadKey));
+  let origin = allMembers[0]!;
+  for (const thread of allMembers) {
     const age = timestamp(thread.createdAt) - timestamp(origin.createdAt);
     if (age < 0 || (age === 0 && compareIdentity(thread, origin) < 0)) origin = thread;
-    if (thread.activeOrderKey != null) {
-      const placement = { thread, key: thread.activeOrderKey };
+  }
+  if (activeKeys.has(threadKey(origin)) && clampedOrderKey(origin, floatOnStateChange) === null) {
+    return { thread: origin, key: activeOrderKeyAt(anchorTimestamp(origin)) };
+  }
+  let arranged: Placement | undefined;
+  for (const thread of allMembers) {
+    const key = clampedOrderKey(thread, floatOnStateChange);
+    if (key != null) {
+      const placement = { thread, key };
       if (!arranged || comparePlacement(placement, arranged) < 0) arranged = placement;
     }
   }
-  return arranged ?? { thread: origin, key: activeOrderKeyAt(timestamp(origin.createdAt)) };
+  return arranged ?? { thread: origin, key: activeOrderKeyAt(anchorTimestamp(origin)) };
+}
+
+export interface BoringFolderGroupBlock<T extends EnvironmentThreadShell> {
+  readonly groupId: string;
+  readonly anchorKey: string;
+  readonly members: T[];
 }
 
 export function orderBoringFolderBlocks<T extends EnvironmentThreadShell>(
   active: readonly T[],
   options: BoringFolderOrderOptions,
   context: readonly EnvironmentThreadShell[] = [],
-) {
+): {
+  readonly groups: BoringFolderGroupBlock<T>[];
+  readonly ungrouped: T[];
+} {
   const groups = options.groupEnabled ? threadGroups(active) : new Map<string, T[]>();
   if (!groups.size) return { groups: [], ungrouped: boringFolderUngroupedOrder(active, options) };
 
@@ -154,12 +191,17 @@ export function orderBoringFolderBlocks<T extends EnvironmentThreadShell>(
     if (extra) extra.push(thread);
     else anchors.set(thread.group.id, [thread]);
   }
-  const blocks = Array.from(groups, ([id, members]) => ({
-    ...blockAnchor([...members, ...(anchors.get(id) ?? [])]),
+  const blocks = Array.from(groups, ([groupId, members]) => ({
+    groupId,
+    ...blockAnchor(members, anchors.get(groupId) ?? [], options.floatOnStateChange),
     members,
   })).sort(comparePlacement);
   return {
-    groups: blocks.map((block) => block.members),
+    groups: blocks.map((block) => ({
+      groupId: block.groupId,
+      anchorKey: block.key,
+      members: boringFolderMemberOrder(block.members, options),
+    })),
     ungrouped: boringFolderUngroupedOrder(
       active.filter((thread) => !thread.group),
       options,
@@ -173,7 +215,7 @@ export function orderBoringFolderThreads<T extends EnvironmentThreadShell>(
   context?: readonly EnvironmentThreadShell[],
 ): T[] {
   const { groups, ungrouped } = orderBoringFolderBlocks(active, options, context);
-  return groups.flatMap((group) => boringFolderMemberOrder(group, options)).concat(ungrouped);
+  return groups.flatMap((group) => group.members).concat(ungrouped);
 }
 
 function stateOf(thread: EnvironmentThreadShell, now: string) {
@@ -196,6 +238,7 @@ interface Observation extends State {
   readonly observedAt: number | undefined;
   readonly beforeRunAt: number | undefined;
   readonly deadline: number | undefined;
+  readonly graceCompletedAt: number | undefined;
 }
 
 function disconnected(status: ThreadListStatus) {
@@ -206,9 +249,15 @@ function transition(previous: Observation, next: State, now: number): Observatio
   const { listStatus: status, section } = next;
   const changed = status !== previous.listStatus;
   const newRun = next.runId !== undefined && next.runId !== previous.runId;
-  const beforeRunAt = newRun ? previous.observedAt : previous.beforeRunAt;
+  const starting = changed && (status === "preparing" || status === "working");
+  const beforeRunAt =
+    (starting && previous.listStatus !== "preparing" && previous.listStatus !== "working") ||
+    (newRun && previous.listStatus !== "preparing")
+      ? previous.observedAt
+      : previous.beforeRunAt;
   const returned =
-    section === "active" && (previous.section === "snoozed" || previous.section === "settled");
+    (section === "active" || section === "working") &&
+    (previous.section === "snoozed" || previous.section === "settled");
   const attention =
     (next.actionablePlan && !previous.actionablePlan) ||
     (next.pendingGuestCount && !previous.pendingGuestCount) ||
@@ -218,9 +267,9 @@ function transition(previous: Observation, next: State, now: number): Observatio
     (changed && (status === "limited" || status === "failed")) ||
     (next.runStatus === "failed" &&
       (previous.runStatus !== "failed" || next.runError !== previous.runError));
-  const starting = changed && (status === "preparing" || status === "working");
   let observedAt = previous.observedAt;
   let deadline: number | undefined;
+  let graceCompletedAt: number | undefined;
   if (returned || attention) {
     observedAt = now;
   } else if (next.quiet) {
@@ -234,15 +283,23 @@ function transition(previous: Observation, next: State, now: number): Observatio
       previous.listStatus === "waiting" ||
       previous.deadline !== undefined)
   ) {
+    const nextCompletedMs = toSortableTimestamp(next.completedAt ?? undefined);
+    const prevCompletedMs = toSortableTimestamp(previous.completedAt ?? undefined);
+    const candidateCompletedAt =
+      nextCompletedMs !== null && nextCompletedMs !== prevCompletedMs
+        ? nextCompletedMs
+        : previous.graceCompletedAt;
     deadline = previous.deadline ?? now + WORKING_EXIT_GRACE_MS;
     if (deadline <= now) {
-      observedAt = deadline;
+      observedAt = candidateCompletedAt ?? deadline;
       deadline = undefined;
+    } else {
+      graceCompletedAt = candidateCompletedAt;
     }
   }
   // Background work can outlive an already visible completion. Hold only a new one.
   const completedAt = deadline === undefined ? next.completedAt : previous.completedAt;
-  return { ...next, completedAt, observedAt, beforeRunAt, deadline };
+  return { ...next, completedAt, observedAt, beforeRunAt, deadline, graceCompletedAt };
 }
 
 /**
@@ -275,7 +332,13 @@ export function createBoringStateFloatTracker() {
           disconnected(previous.listStatus) ||
           disconnected(next.listStatus);
         const current = reset
-          ? { ...next, observedAt: undefined, beforeRunAt: undefined, deadline: undefined }
+          ? {
+              ...next,
+              observedAt: undefined,
+              beforeRunAt: undefined,
+              deadline: undefined,
+              graceCompletedAt: undefined,
+            }
           : transition(previous, next, options.now);
         snapshot.set(key, current);
         if (current.deadline !== undefined) {

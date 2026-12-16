@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   createBoringStateFloatTracker,
+  orderBoringFolderBlocks,
   orderBoringFolderThreads,
   resolveBoringFolderEffectiveSortKey,
   resolveDurableStateFloatTimestamp,
@@ -145,17 +146,70 @@ describe("Boring folder placement", () => {
     ).toEqual([earlier, sibling]);
   });
 
-  it("ignores hidden groups and orders equal keys by plain ID then environment", () => {
-    const flat = row("A", { createdAt: child.createdAt });
-    const local = { ...child, id: ThreadId.make("a") };
-    const remote = { ...local, environmentId: EnvironmentId.make("remote") };
-    const rows = [remote, origin, local, flat];
+  it("ignores hidden groups and orders equal keys with localeCompare matching threadSort", () => {
+    const upper = row("A", { createdAt: child.createdAt });
+    const lower = { ...child, id: ThreadId.make("a") };
+    const remote = { ...lower, environmentId: EnvironmentId.make("remote") };
+    const rows = [remote, origin, lower, upper];
+    const expectedEqualOrder = [lower, remote, upper].sort(
+      (left, right) =>
+        left.id.localeCompare(right.id) || left.environmentId.localeCompare(right.environmentId),
+    );
     expect(orderBoringFolderThreads(rows, { ...options, groupEnabled: false })).toEqual([
-      flat,
-      local,
-      remote,
+      ...expectedEqualOrder,
       origin,
     ]);
+  });
+
+  it("keeps an active unarranged group anchored on origin max(createdAt, unsettledAt) and clamps Stage 1 keys", () => {
+    const parkedJoiner = row("joiner", {
+      group,
+      createdAt: at(-1000),
+      activeOrderKey: "t",
+      activeOrderAt: at(-500),
+    });
+    const newerOther = row("newer-other", {
+      group: { id: "h", name: "Other" },
+      createdAt: at(-3000),
+    });
+    // Joining a previously parked thread must not drag an unarranged group below older groups,
+    // nor promote it when a future/leading key joins.
+    const olderGroup = row("older-group", {
+      group: { id: "old", name: "Old" },
+      createdAt: at(-8000),
+    });
+    expect(
+      orderBoringFolderThreads([parkedJoiner, origin, newerOther, olderGroup], options),
+    ).toEqual([newerOther, origin, parkedJoiner, olderGroup]);
+
+    // Reopening a settled unarranged group anchors at origin.unsettledAt.
+    const reopenedOrigin = { ...origin, unsettledAt: at(-1000) };
+    expect(orderBoringFolderThreads([reopenedOrigin, newerOther], options)).toEqual([
+      reopenedOrigin,
+      newerOther,
+    ]);
+
+    // Stage 1 clamps future-drifted keys in float mode so brand-new groups beat stale future keys.
+    const driftedGroup = {
+      ...origin,
+      activeOrderKey: keyAt(1_000_000),
+      activeOrderAt: at(0),
+    };
+    const brandNewGroup = row("fresh-group", {
+      group: { id: "fresh", name: "Fresh" },
+      createdAt: at(120_000),
+    });
+    const floatedChild = {
+      ...child,
+      latestRun: { ...run("r-float", "completed"), completedAt: at(90_000) },
+    };
+    const blocks = orderBoringFolderBlocks([driftedGroup, floatedChild, brandNewGroup], {
+      ...options,
+      now: now + 120_000,
+    });
+    expect(blocks.groups.map((block) => block.groupId)).toEqual(["fresh", "g"]);
+    expect(blocks.groups[1]?.anchorKey).toBe(keyAt(60_000));
+    expect(blocks.groups[1]?.members).toEqual([floatedChild, driftedGroup]);
   });
 });
 
@@ -188,6 +242,14 @@ describe("durable float and manual placement", () => {
           updatedAt: at(0),
           snoozedUntil: at(1),
           latestRun: { ...run("a", "running"), startedAt: at(0) },
+          source: {
+            ...base.source,
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("refresh"),
+              kind: "auth_refresh",
+              createdAt: DateTime.makeUnsafe(now),
+            },
+          },
         }),
         now,
       ),
@@ -208,11 +270,14 @@ describe("durable float and manual placement", () => {
     );
   });
 
-  it("uses the unsettle time in either mode once settlement erased the manual key", () => {
+  it("uses the unsettle time in either mode once settlement erased the manual key, and keeps keyless rows anchored in sticky mode", () => {
     const moved = { ...ready, ...manual };
     const sticky = { ...options, floatOnStateChange: false, observedFloatAt: () => now + 2 };
     expect(resolveBoringFolderEffectiveSortKey(moved, sticky)).toBe("n");
     expect(resolveBoringFolderEffectiveSortKey(moved, options)).toBe(keyAt(0));
+    // Keyless thread with a newer run stays anchored at max(createdAt, unsettledAt) in sticky mode.
+    expect(resolveBoringFolderEffectiveSortKey(ready, sticky)).toBe(keyAt(-5000));
+    expect(resolveBoringFolderEffectiveSortKey(ready, options)).toBe(keyAt(0));
     const returned = { ...moved, activeOrderKey: null, activeOrderAt: null, unsettledAt: at(1) };
     for (const mode of [options, sticky]) {
       expect(resolveBoringFolderEffectiveSortKey(returned, mode)).toBe(keyAt(1));
@@ -285,12 +350,10 @@ describe("Boring session transitions", () => {
     tracker.observe([done], { now: now + 1600 });
     expect(tracker.observe([done], { now: now + 3599 }).observedFloatAt(done)).toBeUndefined();
     const released = tracker.observe([done], { now: now + 3600 });
-    expect(released.observedFloatAt(done)).toBe(now + 3600);
+    expect(released.observedFloatAt(done)).toBe(now);
     expect(released.nextDeadline).toBeNull();
     expect(held.observedFloatAt(done)).toBeUndefined();
-    expect(resolveBoringFolderEffectiveSortKey(done, { ...options, ...released })).toBe(
-      keyAt(3600),
-    );
+    expect(resolveBoringFolderEffectiveSortKey(done, { ...options, ...released })).toBe(keyAt(0));
   });
 
   it("keeps a completion already visible while waiting when background work ends", () => {
@@ -325,6 +388,16 @@ describe("Boring session transitions", () => {
     expect(second.observedFloatAt(local)).toBe(now + 1);
     expect(second.observedFloatAt(remote)).toBe(now + 2);
     expect(second.observedFloatAt(pinned)).toBeUndefined();
+
+    // Waking directly from snoozed/settled into an already-running thread still floats.
+    const snoozedBusy = { ...working, snoozedUntil: at(500) };
+    const settledBusy = { ...working, id: ThreadId.make("b"), settledOverride: "settled" as const };
+    tracker.observe([snoozedBusy, settledBusy], { now });
+    const wokeBusy = tracker.observe([working, { ...settledBusy, settledOverride: null }], {
+      now: now + 10,
+    });
+    expect(wokeBusy.observedFloatAt(working)).toBe(now + 10);
+    expect(wokeBusy.observedFloatAt(settledBusy)).toBe(now + 10);
   });
 
   it("baselines hydration, reconnects, pruned rows and Hyper+B re-entry per sidebar", () => {
@@ -395,5 +468,13 @@ describe("Boring session transitions", () => {
       expect(result.nextDeadline).toBeNull();
       expect(result.observedFloatAt(quiet)).toBeUndefined();
     }
+    // preparing (before runId attaches) -> working (new runId) -> ready (quiet) reverts cleanly.
+    const tracker = createBoringStateFloatTracker();
+    tracker.observe([row("a")], { now });
+    tracker.observe([row("a", { runtime: runtime("preparing") })], { now: now + 1 });
+    tracker.observe([working], { now: now + 2 });
+    const quietAfterPrep = tracker.observe([quiet], { now: now + 3 });
+    expect(quietAfterPrep.nextDeadline).toBeNull();
+    expect(quietAfterPrep.observedFloatAt(quiet)).toBeUndefined();
   });
 });
