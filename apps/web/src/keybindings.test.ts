@@ -14,6 +14,7 @@ import {
 import {
   findStepFromShortcut,
   formatShortcutLabel,
+  isRecapToggleShortcut,
   isRichTextBoldShortcut,
   isRichTextFormattingShortcut,
   isSidebarToggleShortcut,
@@ -869,6 +870,32 @@ describe("composer and pull request shortcuts", () => {
       }),
       "⌃⌥⇧⌘V",
     );
+  });
+
+  it("matches Hyper+I by glyph or physical key only on macOS", () => {
+    for (const [key, code] of [
+      ["ˆ", "KeyI"],
+      ["Dead", "KeyI"],
+      ["I", "KeyI"],
+    ] as const) {
+      const chord = event({
+        key,
+        code,
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
+      assert.isTrue(
+        isRecapToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context: { terminalFocus: true },
+        }),
+      );
+      assert.isFalse(
+        isRecapToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux x86_64" }),
+      );
+    }
   });
 
   it("matches macOS Hyper+B (Option and Option+Shift glyphs) to sidebar.toggleBoring", () => {

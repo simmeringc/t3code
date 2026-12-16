@@ -570,6 +570,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.recent.next": msg("Recent Threads: Next"),
   "thread.recent.previous": msg("Recent Threads: Previous"),
   "sidebar.toggle": msg("Sidebar: Toggle"),
+  "recap.toggle": msg("Toggle Recap Command Center"),
   "sidebar.toggleBoring": msg("Sidebar: Toggle Boring Sidebar"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),

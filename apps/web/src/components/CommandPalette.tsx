@@ -76,6 +76,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  InboxIcon,
   FolderTreeIcon,
   MessageSquareDashedIcon,
   LinkIcon,
@@ -2052,6 +2053,18 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-recap",
+    title: gt`Toggle Recap Command Center`,
+    searchTerms: ["recap", "triage", "needs you", "unread done"],
+    icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "recap.toggle",
+    run: async () => {
+      dispatchMenuAction("recap.toggle");
+    },
+  });
 
   actionItems.push(themeEditorItem);
 

@@ -109,6 +109,14 @@ function startPopoutWindow(view: Window): () => void {
       {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
+        "recap.toggle": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat || event.isComposing) return;
+          void Promise.resolve(window.desktopBridge?.revealWindow())
+            .catch(() => undefined)
+            .then(() => dispatchMenuAction("recap.toggle"));
+        },
         "project.addLocal": (event) => {
           const bridge = window.desktopBridge;
           if (bridge?.pickFolder === undefined) return false;
