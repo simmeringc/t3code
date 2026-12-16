@@ -162,16 +162,55 @@ function setup(
   const write = Atom.make(options.write ?? true);
   vi.spyOn(ci, "canReadAtom").mockReturnValue(read);
   vi.spyOn(ci, "canRerunAtom").mockReturnValue(write);
+  const forcedAtoms = new WeakSet<Atom.Atom<unknown>>();
   function query<A>(value: A) {
-    const calls = vi.fn();
-    const family = Atom.family((_key: string) =>
-      Atom.make((get) => {
+    const calls = vi.fn<(forced: boolean) => void>();
+    const pendingByKey = new Map<string, () => void>();
+    let deferNext = false;
+    const family = Atom.family((key: string) => {
+      const settleAtom = Atom.make(0);
+      let hasSettledOnce = false;
+      let settling = false;
+      const atom = Atom.make((get) => {
         get(ci.refreshTokenAtom(environmentId));
-        calls();
+        get(settleAtom);
+        if (settling) {
+          settling = false;
+          hasSettledOnce = true;
+          return AsyncResult.success(value);
+        }
+        const forced = forcedAtoms.has(atom);
+        forcedAtoms.delete(atom);
+        calls(forced);
+        if (deferNext) {
+          deferNext = false;
+          const waiting = hasSettledOnce
+            ? AsyncResult.success(value, { waiting: true })
+            : AsyncResult.initial<A, never>(true);
+          pendingByKey.set(key, () => {
+            settling = true;
+            registry.update(settleAtom, (n) => n + 1);
+          });
+          return waiting;
+        }
+        hasSettledOnce = true;
         return AsyncResult.success(value);
-      }).pipe(Atom.setIdleTTL(0)),
-    );
-    return { calls, forTarget: (target: unknown) => family(JSON.stringify(target)) };
+      }).pipe(Atom.setIdleTTL(0));
+      return atom;
+    });
+    return {
+      calls,
+      forTarget: (target: unknown) => family(JSON.stringify(target)),
+      deferNextCall: () => {
+        deferNext = true;
+      },
+      resolvePending: () => {
+        for (const [key, resolve] of pendingByKey) {
+          pendingByKey.delete(key);
+          resolve();
+        }
+      },
+    };
   }
   const active = query(data);
   const other = query(others);
@@ -179,6 +218,10 @@ function setup(
   const request = vi.spyOn(ci, "repoStatus").mockImplementation(active.forTarget);
   const otherRequest = vi.spyOn(ci, "allReposStatus").mockImplementation(other.forTarget);
   vi.spyOn(ci, "runJobs").mockImplementation(details.forTarget);
+  const forceRefresh = vi.spyOn(ci, "forceRefresh").mockImplementation((reg, atom) => {
+    forcedAtoms.add(atom);
+    reg.refresh(atom);
+  });
   const rerun = vi
     .spyOn(ci.rerunFailedJobs, "run")
     .mockReturnValue(Effect.succeed({ outcome: "accepted", message: "Accepted" }));
@@ -205,6 +248,7 @@ function setup(
     details,
     request,
     otherRequest,
+    forceRefresh,
     registry,
     connected,
     read,
@@ -251,8 +295,9 @@ it("keeps manual reads available with both optional sections and polling disable
   await using screen = await render(f.panel());
   expect(f.request).toHaveBeenCalledWith({
     environmentId,
-    input: { projectId, worktreePath, includeDeployments: false, forceRefresh: false },
+    input: { projectId, worktreePath, includeDeployments: false },
   });
+  expect(f.active.calls).toHaveBeenLastCalledWith(false);
   await expect.element(screen.getByText("Private staging")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Other repos")).not.toBeInTheDocument();
   await act(() => {
@@ -261,10 +306,7 @@ it("keeps manual reads available with both optional sections and polling disable
   expect(f.active.calls).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: "Refresh CI status" }).click();
   expect(f.active.calls).toHaveBeenCalledTimes(2);
-  expect(f.request).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { projectId, worktreePath, includeDeployments: false, forceRefresh: true },
-  });
+  expect(f.active.calls).toHaveBeenLastCalledWith(true);
   expect(f.other.calls).not.toHaveBeenCalled();
 });
 
@@ -298,8 +340,9 @@ it("loads jobs only on demand and confirms the exact attempt before rerunning", 
   await using screen = await render(f.panel());
   expect(f.request).toHaveBeenCalledWith({
     environmentId,
-    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: false },
+    input: { projectId, worktreePath, includeDeployments: true },
   });
+  expect(f.active.calls).toHaveBeenLastCalledWith(false);
   expect(f.details.calls).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: /Private workflow/ }).click();
   await expect.element(page.getByText("Private step")).toBeVisible();
@@ -310,13 +353,17 @@ it("loads jobs only on demand and confirms the exact attempt before rerunning", 
   await expect.element(page.getByText("private/site · Private workflow #42")).toBeVisible();
   await expect.element(page.getByText(/private\/branch · abcdef0/)).toBeVisible();
   await expect.element(page.getByText(/may trigger deployments/)).toBeVisible();
+  f.active.deferNextCall();
   await page.getByRole("button", { name: "Confirm rerun" }).click();
+  await expect.element(page.getByText("GitHub accepted the rerun.")).toBeVisible();
+  expect(f.active.calls).toHaveBeenCalledTimes(2);
+  expect(f.active.calls).toHaveBeenLastCalledWith(true);
+  await act(() => f.active.resolvePending());
   await expect.element(page.getByText("GitHub accepted the rerun.")).toBeVisible();
   expect(f.rerun).toHaveBeenCalledExactlyOnceWith(f.registry, {
     environmentId,
     input: { projectId, worktreePath, runId: 1, runAttempt: 2, headSha: run.headSha },
   });
-  expect(f.active.calls).toHaveBeenCalledTimes(2);
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByText("Private step")).not.toBeInTheDocument();
   f.details.calls.mockClear();
@@ -412,7 +459,7 @@ it("separates active and rollup polling and stops both while hidden or disconnec
   expect(f.other.calls).toHaveBeenCalledTimes(2);
 });
 
-it("sends forceRefresh only on manual refresh without busting caches when polling toggles off", async () => {
+it("sends forceRefresh only on manual refresh in place without unmounting or busting caches on polls or toggle-off", async () => {
   using _timers = fakeTimers();
   using f = setup(
     { ...status, currentBranchRuns: [{ ...run, status: "in_progress", conclusion: null }] },
@@ -421,34 +468,25 @@ it("sends forceRefresh only on manual refresh without busting caches when pollin
   localStorage.setItem(otherKey, "true");
   await using screen = await render(f.panel());
   await expect.element(screen.getByText("private/api")).toBeVisible();
-  expect(f.request).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: false },
-  });
-  expect(f.otherRequest).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { excludeProjectId: projectId, forceRefresh: false },
-  });
+  expect(f.active.calls).toHaveBeenLastCalledWith(false);
+  expect(f.other.calls).toHaveBeenLastCalledWith(false);
+  f.active.deferNextCall();
   await screen.getByRole("button", { name: "Refresh CI status" }).click();
   expect(f.active.calls).toHaveBeenCalledTimes(2);
   expect(f.other.calls).toHaveBeenCalledTimes(2);
-  expect(f.request).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: true },
-  });
-  expect(f.otherRequest).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { excludeProjectId: projectId, forceRefresh: true },
-  });
+  expect(f.active.calls).toHaveBeenLastCalledWith(true);
+  expect(f.other.calls).toHaveBeenLastCalledWith(true);
+  await expect.element(screen.getByText("private/api")).toBeVisible();
+  await act(() => f.active.resolvePending());
+  f.active.deferNextCall();
   await act(() => {
     vi.advanceTimersByTime(20_000);
   });
   expect(f.active.calls).toHaveBeenCalledTimes(3);
+  expect(f.active.calls).toHaveBeenLastCalledWith(false);
   expect(f.other.calls).toHaveBeenCalledTimes(2);
-  expect(f.request).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { projectId, worktreePath, includeDeployments: true, forceRefresh: false },
-  });
+  await expect.element(screen.getByText("private/api")).toBeVisible();
+  await act(() => f.active.resolvePending());
   await act(() => {
     __setClientSettingsForTests({ ...getClientSettings(), ciStatusPollingEnabled: false });
   });

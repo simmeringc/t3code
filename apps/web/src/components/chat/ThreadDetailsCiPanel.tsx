@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { projectKey } from "@t3tools/client-runtime/state/entities";
 import type {
   CiGetRepoStatusResult,
@@ -148,6 +148,7 @@ export function ThreadDetailsCiPanel(checkout: Checkout) {
 function RepoStatus({ checkout }: { checkout: Checkout }) {
   const gt = useGT();
   const router = useRouter();
+  const registry = use(RegistryContext);
   const { environmentId } = checkout;
   const polling = useClientSettings((s) => s.ciStatusPollingEnabled);
   const includeDeployments = useClientSettings((s) => s.ciStatusShowDeployments);
@@ -157,46 +158,25 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
     false,
     Schema.Boolean,
   );
-  const [forceActive, setForceActive] = useState(false);
-  const [forceOther, setForceOther] = useState(false);
-  const otherRefreshRef = useRef<{ refresh: () => void } | null>(null);
-  const query = useEnvironmentQuery(
-    repoCiEnvironment.repoStatus({
-      environmentId,
-      input: { ...checkoutInput(checkout), includeDeployments, forceRefresh: forceActive },
-    }),
-  );
+  const otherRefreshRef = useRef<{ forceRefresh: () => void } | null>(null);
+  const repoStatusAtom = repoCiEnvironment.repoStatus({
+    environmentId,
+    input: { ...checkoutInput(checkout), includeDeployments },
+  });
+  const query = useEnvironmentQuery(repoStatusAtom);
   const status = query.data;
   const repository = status?.repository;
   const hiddenRepo =
     status?.state === "not_github" || (status?.state === "ok" && !repository && !query.error);
-  const pollActive = () => {
-    if (forceActive) {
-      setForceActive(false);
-    } else {
-      query.refresh();
-    }
-  };
-  useCiPolling(polling && !hiddenRepo && !query.isPending, ciInterval(status), pollActive);
+  useCiPolling(polling && !hiddenRepo && !query.isPending, ciInterval(status), query.refresh);
   const open = useOpenCiLink();
   if (hiddenRepo) return null;
 
-  const toggleExpanded = () => {
-    setExpanded(!expanded);
-    setForceOther(false);
-  };
+  const toggleExpanded = () => setExpanded(!expanded);
   const refresh = () => {
-    if (forceActive) {
-      query.refresh();
-    } else {
-      setForceActive(true);
-    }
+    repoCiEnvironment.forceRefresh(registry, repoStatusAtom);
     if (showOthers && repository && expanded) {
-      if (forceOther) {
-        otherRefreshRef.current?.refresh();
-      } else {
-        setForceOther(true);
-      }
+      otherRefreshRef.current?.forceRefresh();
     }
   };
   const empty =
@@ -286,13 +266,7 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
           </ThreadDetailsControl>
         )}
         {showOthers && repository && expanded && (
-          <OtherRepos
-            checkout={checkout}
-            polling={polling}
-            forceRefresh={forceOther}
-            onResetForce={() => setForceOther(false)}
-            refreshRef={otherRefreshRef}
-          />
+          <OtherRepos checkout={checkout} polling={polling} refreshRef={otherRefreshRef} />
         )}
       </div>
     </div>
@@ -373,34 +347,25 @@ function ThisRepo({
 function OtherRepos({
   checkout: { environmentId, projectId },
   polling,
-  forceRefresh,
-  onResetForce,
   refreshRef,
 }: {
   checkout: Checkout;
   polling: boolean;
-  forceRefresh: boolean;
-  onResetForce: () => void;
-  refreshRef: Ref<{ refresh: () => void }>;
+  refreshRef: Ref<{ forceRefresh: () => void }>;
 }) {
   const gt = useGT();
   const mask = usePrivacyMask();
   const open = useOpenCiLink();
-  const query = useEnvironmentQuery(
-    repoCiEnvironment.allReposStatus({
-      environmentId,
-      input: { excludeProjectId: projectId, forceRefresh },
-    }),
-  );
-  useImperativeHandle(refreshRef, () => ({ refresh: query.refresh }));
-  const pollOther = () => {
-    if (forceRefresh) {
-      onResetForce();
-    } else {
-      query.refresh();
-    }
-  };
-  useCiPolling(polling && !query.isPending, CI_IDLE_MS, pollOther);
+  const registry = use(RegistryContext);
+  const allReposAtom = repoCiEnvironment.allReposStatus({
+    environmentId,
+    input: { excludeProjectId: projectId },
+  });
+  const query = useEnvironmentQuery(allReposAtom);
+  useImperativeHandle(refreshRef, () => ({
+    forceRefresh: () => repoCiEnvironment.forceRefresh(registry, allReposAtom),
+  }));
+  useCiPolling(polling && !query.isPending, CI_IDLE_MS, query.refresh);
   if (query.error) return <Hint>{gt`Could not load other repos.`}</Hint>;
   if (!query.data) return <Hint>{gt`Loading…`}</Hint>;
   if (!query.data.repos.length) return <Hint>{gt`No other GitHub repos.`}</Hint>;
