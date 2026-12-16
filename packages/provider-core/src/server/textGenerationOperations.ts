@@ -12,12 +12,14 @@ import {
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildThreadRecapPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
   sanitizeCommitSubject,
   sanitizePrTitle,
   sanitizeThreadTitle,
+  sliceWholeGraphemes,
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
@@ -117,6 +119,9 @@ export const generatedThreadTitle = (raw: string) => {
       )
     : Effect.succeed(title);
 };
+
+const recapLine = (text: string, limit: number) =>
+  sliceWholeGraphemes(text.trim().replace(/\s+/g, " "), limit).trimEnd();
 
 export function fromRunner(
   name: string,
@@ -219,6 +224,37 @@ export function fromRunner(
     };
   });
 
+  const generateThreadRecap: ProviderTextGeneration["generateThreadRecap"] = Effect.fn(
+    `${name}.generateThreadRecap`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateThreadRecap",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      ...buildThreadRecapPrompt({ assistantReply: input.assistantReply }),
+    });
+    const headline = recapLine(generated.headline, 110);
+    if (!headline) {
+      return yield* new TextGenerationError({
+        operation: "generateThreadRecap",
+        detail: "The model returned an empty recap headline.",
+      });
+    }
+    const highlights: string[] = [];
+    for (const item of generated.highlights) {
+      const highlight = recapLine(item, 90);
+      if (highlight) highlights.push(highlight);
+      if (highlights.length === 3) break;
+    }
+    return {
+      headline,
+      highlights,
+      askSummary: recapLine(generated.askSummary ?? "", 160) || null,
+      needsDecision: Boolean(generated.needsDecision),
+    };
+  });
+
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
@@ -249,6 +285,7 @@ export function fromRunner(
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateThreadRecap,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
