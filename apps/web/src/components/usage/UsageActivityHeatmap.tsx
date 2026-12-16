@@ -170,7 +170,7 @@ function ActivityChart({
   if (view === "weekly") {
     const max = Math.max(1e-9, ...weeks.map((week) => week.value));
     return (
-      <div className="overflow-x-auto" ref={showRecent}>
+      <div key={weeks.length} className="overflow-x-auto" ref={showRecent}>
         <div style={{ minWidth: weeks.length * 16 }}>
           <div className="flex h-36 items-end gap-1 border-b">
             {weeks.map((week) => {
