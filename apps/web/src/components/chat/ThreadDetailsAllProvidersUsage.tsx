@@ -59,12 +59,12 @@ function WindowGauge({
   reading,
   showUsed,
   now,
-  calmColor,
+  providerColor,
 }: {
   reading: Reading;
   showUsed: boolean;
   now: number;
-  calmColor: string;
+  providerColor: string;
 }) {
   const { window, forecast } = reading;
   const { tone, remainingPercent, elapsedPercent } = forecast;
@@ -76,13 +76,13 @@ function WindowGauge({
     <>
       <span
         aria-hidden
-        className="relative h-[3px] min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
+        className="relative block h-[3px] w-full min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
       >
-        <UsageForecastFill forecast={forecast} showUsed={showUsed} calmColor={calmColor} />
+        <UsageForecastFill forecast={forecast} showUsed={showUsed} providerColor={providerColor} />
         {tick !== null && (
           <span
-            className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/80"
-            style={{ insetInlineStart: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
+            className="pointer-events-none absolute -top-[3px] h-[9px] w-[1.5px] -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background"
+            style={{ insetInlineStart: `clamp(1px, ${tick}%, calc(100% - 1px))` }}
           />
         )}
       </span>
@@ -93,7 +93,7 @@ function WindowGauge({
             ? "text-error-foreground"
             : tone === "amber"
               ? "text-warning-foreground"
-              : "text-foreground/80",
+              : "text-foreground/75",
         )}
       >
         {Math.round(fill)}%
@@ -141,8 +141,8 @@ function PoolReading({
   const active = pool.active ? gt`Current thread` : null;
   const description = [pool.label, label, value, active].filter(Boolean).join(", ");
   const rowClassName = isPrimaryRow
-    ? "col-span-5 grid h-6 cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 text-start text-xs font-medium text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] pointer-coarse:h-8 dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
-    : "col-span-5 grid h-[22px] cursor-pointer grid-cols-subgrid items-center rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]";
+    ? "col-span-5 grid h-6 w-full cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 text-start text-xs font-medium text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] pointer-coarse:h-8 dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
+    : "col-span-5 grid h-[22px] w-full cursor-pointer grid-cols-subgrid items-center rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -187,7 +187,7 @@ function PoolReading({
           reading={reading}
           showUsed={showUsed}
           now={now}
-          calmColor={barColor(pool.driver)}
+          providerColor={barColor(pool.driver)}
         />
         {onToggle ? (
           <ChevronDownIcon
@@ -271,6 +271,8 @@ export function ThreadDetailsAllProvidersUsage(
   const formatTime = (at: number) => formatter.format(at);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const showSubPools = useClientSettings((settings) => settings.threadDetailsUsageShowSubPools);
+  const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
+  const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
   const minute = Date.parse(`${useNowMinute()}:00Z`);
   const m = useMessages();
   const pools = collectAllProviderLimitPools({ ...props, showSubPools }, minute, m);
@@ -282,7 +284,10 @@ export function ThreadDetailsAllProvidersUsage(
   }, minute);
   useAmbientUsageLimitsPolling(props.environmentId, readings, now);
   const samples = useUsageBurstSamples();
-  const rows = forecastLimitPools(pools, now, samples);
+  const rows = forecastLimitPools(pools, now, samples, undefined, {
+    startHour: activeHoursStart,
+    endHour: activeHoursEnd,
+  });
   if (!rows.length && !props.access) return null;
   return (
     <ThreadDetailsSection

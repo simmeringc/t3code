@@ -365,6 +365,56 @@ export function AppearanceSettingsPanel() {
           }
         />
         <ThreadDetailsItemsRow />
+        <SettingsRow
+          {...searchableSetting("live-ports-tcp-discovery")}
+          description={gt`Also scan local macOS TCP listeners (databases, APIs, and external servers) when Other local ports is expanded in thread details.`}
+          resetAction={
+            settings.livePortsTcpDiscoveryEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset API and DB TCP port discovery to default`}
+                onClick={() =>
+                  updateSettings({
+                    livePortsTcpDiscoveryEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.livePortsTcpDiscoveryEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ livePortsTcpDiscoveryEnabled: Boolean(checked) })
+              }
+              aria-label={gt`API & DB TCP port discovery`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("live-ports-favorites")}
+          description={gt`Starred ports float to the top of Other local ports in thread details.`}
+          resetAction={
+            settings.livePortsFavoritePorts.length > 0 ? (
+              <SettingResetButton
+                ariaLabel={gt`Clear pinned local ports`}
+                onClick={() =>
+                  updateSettings({
+                    livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {settings.livePortsFavoritePorts.length > 0
+                ? settings.livePortsFavoritePorts.map((port) => `:${port}`).join(", ")
+                : gt`None`}
+            </span>
+          }
+        />
         <SidebarRowLayoutRow />
         <SettingsRow
           {...searchableSetting("effort-display")}

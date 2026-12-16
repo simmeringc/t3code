@@ -451,6 +451,21 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   usageLimitsShowUsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  usageHeatmapRange: Schema.Literals(["13w", "53w"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("13w" as const)),
+  ),
+  usageActiveHoursStart: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(8)),
+  ),
+  usageActiveHoursEnd: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(24)),
+  ),
+  livePortsTcpDiscoveryEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  livePortsFavoritePorts: Schema.Array(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed("label" as const))),
   loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),

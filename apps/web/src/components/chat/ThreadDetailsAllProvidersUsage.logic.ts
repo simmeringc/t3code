@@ -7,7 +7,11 @@ import {
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
-import { forecastUsage, type UsageSample } from "@t3tools/shared/usageForecast";
+import {
+  forecastUsage,
+  type UsageActiveHours,
+  type UsageSample,
+} from "@t3tools/shared/usageForecast";
 import { sortUsageWindows } from "@t3tools/shared/usageLimits";
 import { type M, mSource, msg } from "gt-react";
 
@@ -238,10 +242,17 @@ export function forecastLimitPools(
   now: number,
   samples: ReadonlyMap<string, readonly UsageSample[]>,
   timeZone?: string,
+  activeHours?: UsageActiveHours,
 ) {
   return pools.map((pool) => {
     const windows = pool.windows.map((window) => {
-      const forecast = forecastUsage(window, now, timeZone, samples.get(window.sampleKey));
+      const forecast = forecastUsage(
+        window,
+        now,
+        timeZone,
+        samples.get(window.sampleKey),
+        activeHours,
+      );
       const burstAt = forecast.burst.active ? forecast.burst.runsOutAtMs : null;
       const paceAt = forecast.projectedRunOutAtMs;
       const runsOutAt =

@@ -26,6 +26,7 @@ import {
 } from "../../browser/browserTargetResolver";
 import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { readLocalApi } from "../../localApi";
@@ -62,7 +63,6 @@ import {
 } from "./ThreadServersPanel.logic";
 
 const SERVER_PAGE_COUNT = 4;
-const FavoritePorts = Schema.Array(Schema.Int);
 const IDLE_LOCAL_TCP_PORTS_ATOM = Atom.make(AsyncResult.initial<LocalTcpPortsSnapshot, never>());
 
 interface ThreadServersPanelProps {
@@ -88,21 +88,13 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   const { servers } = useDiscoveredPortsState(environmentId);
   const threads = useQuietThreadShells();
   const projects = useProjects();
-  const [favoritePorts, setFavoritePorts] = useLocalStorage(
-    "t3code:live-ports:favorites:v1",
-    [],
-    FavoritePorts,
-  );
+  const favoritePorts = useClientSettings((settings) => settings.livePortsFavoritePorts);
   const [otherOpen, setOtherOpen] = useLocalStorage(
     "t3code:live-ports:other-open:v1",
     false,
     Schema.Boolean,
   );
-  const [tcpEnabled, setTcpEnabled] = useLocalStorage(
-    "t3code:live-ports:tcp-enabled:v1",
-    false,
-    Schema.Boolean,
-  );
+  const tcpEnabled = useClientSettings((settings) => settings.livePortsTcpDiscoveryEnabled);
   const documentVisible = useDocumentVisible();
   const hiddenThread = use(HiddenThreadContext);
   const environment = useEnvironment(environmentId);
@@ -308,7 +300,11 @@ function ThreadServersList(props: ThreadServersPanelProps) {
           );
         }}
         onCopy={() => copy(row.url ?? `localhost:${row.port}`)}
-        onStar={() => setFavoritePorts((ports) => toggleFavoritePort(ports, row.port))}
+        onStar={() =>
+          void updateClientSettings({
+            livePortsFavoritePorts: toggleFavoritePort(favoritePorts, row.port),
+          })
+        }
         onJump={
           destination && !current
             ? () => {
@@ -369,7 +365,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
         open={otherOpen}
         onOpenChange={setOtherOpen}
         tcpEnabled={tcpEnabled}
-        onToggleTcp={() => setTcpEnabled(!tcpEnabled)}
+        onToggleTcp={() => void updateClientSettings({ livePortsTcpDiscoveryEnabled: !tcpEnabled })}
         status={tcpStatus}
       />
     </ThreadDetailsSection>

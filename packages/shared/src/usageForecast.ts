@@ -62,17 +62,52 @@ type WindowReading = Pick<
   "usedPercent" | "kind" | "windowDurationMins" | "resetsAt"
 >;
 
-function activeSpans(start: number, end: number, timeZone?: string) {
+export interface UsageActiveHours {
+  readonly startHour: number;
+  readonly endHour: number;
+}
+
+export const DEFAULT_USAGE_ACTIVE_HOURS: UsageActiveHours = {
+  startHour: 8,
+  endHour: 24,
+};
+
+export function resolveUsageActiveHours(activeHours?: UsageActiveHours): UsageActiveHours {
+  if (!activeHours) return DEFAULT_USAGE_ACTIVE_HOURS;
+  const { startHour, endHour } = activeHours;
+  if (
+    !Number.isInteger(startHour) ||
+    !Number.isInteger(endHour) ||
+    startHour < 0 ||
+    startHour > 23 ||
+    endHour < 1 ||
+    endHour > 24 ||
+    startHour >= endHour
+  ) {
+    return DEFAULT_USAGE_ACTIVE_HOURS;
+  }
+  return { startHour, endHour };
+}
+
+function activeSpans(
+  start: number,
+  end: number,
+  timeZone?: string,
+  activeHours: UsageActiveHours = DEFAULT_USAGE_ACTIVE_HOURS,
+) {
   const spans: [number, number][] = [];
   const zoned = DateTime.makeZoned(start, { timeZone: timeZone ?? DateTime.zoneMakeLocal() });
   if (Option.isNone(zoned)) return spans;
   let day = DateTime.startOf(zoned.value, "day");
   // Advance calendar dates so the overnight break absorbs clock changes.
   while (DateTime.toEpochMillis(day) < end) {
-    const morning = DateTime.setParts(day, { hour: 8 });
     const tomorrow = DateTime.startOf(DateTime.add(day, { days: 1 }), "day");
-    const from = Math.max(start, DateTime.toEpochMillis(morning));
-    const to = Math.min(end, DateTime.toEpochMillis(tomorrow));
+    const spanStart =
+      activeHours.startHour === 0 ? day : DateTime.setParts(day, { hour: activeHours.startHour });
+    const spanEnd =
+      activeHours.endHour === 24 ? tomorrow : DateTime.setParts(day, { hour: activeHours.endHour });
+    const from = Math.max(start, DateTime.toEpochMillis(spanStart));
+    const to = Math.min(end, DateTime.toEpochMillis(spanEnd));
     if (from < to) spans.push([from, to]);
     day = tomorrow;
   }
@@ -106,7 +141,10 @@ export function forecastUsage(
   now: number,
   timeZone?: string,
   samples: readonly UsageSample[] = [],
+  activeHours?: UsageActiveHours,
 ): UsageForecast {
+  const resolvedHours = resolveUsageActiveHours(activeHours);
+  const usableDayMs = (resolvedHours.endHour - resolvedHours.startHour) * HOUR_MS;
   const usedPercent = Math.min(100, Math.max(0, window.usedPercent));
   const remainingPercent = 100 - usedPercent;
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : null;
@@ -125,7 +163,7 @@ export function forecastUsage(
     duration <= 33 * 24 * HOUR_MS &&
     reset - duration <= now
   ) {
-    const spans = activeSpans(reset - duration, reset, timeZone);
+    const spans = activeSpans(reset - duration, reset, timeZone, resolvedHours);
     let elapsed = 0;
     let total = 0;
     for (const [start, end] of spans) {
@@ -134,7 +172,7 @@ export function forecastUsage(
     }
     if (total > 0) {
       elapsedPercent = (100 * elapsed) / total;
-      const floor = duration >= 24 * HOUR_MS ? USABLE_DAY_MS : Math.max(HOUR_MS, duration / 4);
+      const floor = duration >= 24 * HOUR_MS ? usableDayMs : Math.max(HOUR_MS, duration / 4);
       const effective = Math.min(total, Math.max(elapsed, floor));
       projectedPercent = (usedPercent * total) / effective;
       if (usedPercent < 100 && projectedPercent > 100) {

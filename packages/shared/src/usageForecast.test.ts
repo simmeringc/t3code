@@ -125,4 +125,24 @@ describe("recent usage", () => {
     expect(history.live.at(-1)).toEqual(untouched);
     expect(history.weeklyPeaks).toEqual(live.slice(-12));
   });
+
+  it("honors custom active hours including 24-hour schedules and falls back on invalid bounds", () => {
+    const start = Date.parse("2026-06-01T00:00:00Z");
+    const midday = start + 3.5 * 24 * hour;
+    const weekly = {
+      kind: "weekly" as const,
+      usedPercent: 50,
+      resetsAt: "2026-06-08T00:00:00Z",
+    };
+    const fullDay = forecastUsage(weekly, midday, "UTC", [], { startHour: 0, endHour: 24 });
+    expect(fullDay.elapsedPercent).toBeCloseTo(50, 5);
+    const custom = forecastUsage(weekly, start + 10 * hour, "UTC", [], {
+      startHour: 6,
+      endHour: 22,
+    });
+    expect(custom.elapsedPercent).toBeCloseTo((4 / (7 * 16)) * 100, 5);
+    const invalid = forecastUsage(weekly, midday, "UTC", [], { startHour: 22, endHour: 8 });
+    const fallback = forecastUsage(weekly, midday, "UTC", []);
+    expect(invalid.elapsedPercent).toBe(fallback.elapsedPercent);
+  });
 });

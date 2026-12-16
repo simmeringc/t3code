@@ -25,6 +25,7 @@ export type SettingsPath =
   | "/settings/appearance"
   | "/settings/chat"
   | "/settings/diffs"
+  | "/settings/usage"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -108,6 +109,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
+  "/settings/usage": msg("Usage"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
@@ -151,6 +153,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/appearance",
       "/settings/chat",
       "/settings/diffs",
+      "/settings/usage",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
@@ -428,6 +431,20 @@ const SETTINGS_SEARCH_ITEMS = [
         "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
       ),
     ],
+  },
+  {
+    id: "live-ports-tcp-discovery",
+    title: msg("API & DB TCP port discovery"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("servers live ports local tcp lsof postgres redis database api discovery thread details"),
+    ],
+  },
+  {
+    id: "live-ports-favorites",
+    title: msg("Pinned local ports"),
+    to: "/settings/appearance",
+    searchTerms: [msg("servers live ports favorite star pinned ports thread details")],
   },
   {
     id: "sidebar-row-layout",
@@ -896,20 +913,45 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "usage-limits-show-used",
     title: msg("Show usage consumed"),
-    to: "/settings/general",
+    to: "/settings/usage",
     searchTerms: [msg("usage limits bars direction used remaining quota percent")],
   },
   {
     id: "thread-details-usage-all-providers",
     title: msg("Show all providers in thread details"),
-    to: "/settings/general",
+    to: "/settings/usage",
     searchTerms: [msg("usage limits sidebar right panel all providers quota")],
   },
   {
     id: "thread-details-usage-sub-pools",
     title: msg("Show model pools in thread details"),
-    to: "/settings/general",
+    to: "/settings/usage",
     searchTerms: [msg("usage limits sidebar submodels sub-pools antigravity gemini claude gpt")],
+  },
+  {
+    id: "usage-active-hours",
+    title: msg("Active pace hours"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage forecast pace working hours schedule run out active hours")],
+  },
+  {
+    id: "usage-heatmap-range",
+    title: msg("Activity heatmap range"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage activity calendar heatmap 13 weeks 53 weeks range")],
+  },
+  {
+    id: "usage-history-retention",
+    title: msg("Usage history retention"),
+    to: "/settings/usage",
+    scope: "environment-defaults",
+    searchTerms: [msg("usage history retention days cache unlimited server settings")],
+  },
+  {
+    id: "usage-external-sources",
+    title: msg("External quota sources"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage limit sources cli proxy http quota providers")],
   },
   {
     id: "time-format",
@@ -1763,6 +1805,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/appearance": null,
   "/settings/chat": null,
   "/settings/diffs": null,
+  "/settings/usage": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,

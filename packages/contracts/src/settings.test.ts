@@ -403,3 +403,36 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("usage and live ports client settings", () => {
+  it("provides defaults and round-trips usage and live port preferences", () => {
+    expect(decodeClientSettings({})).toMatchObject({
+      threadDetailsUsageShowAllProviders: true,
+      threadDetailsUsageShowSubPools: false,
+      usageLimitsShowUsed: false,
+      usageHeatmapRange: "13w",
+      usageActiveHoursStart: 8,
+      usageActiveHoursEnd: 24,
+      livePortsTcpDiscoveryEnabled: false,
+      livePortsFavoritePorts: [],
+    });
+    const custom = decodeClientSettings({
+      threadDetailsUsageShowAllProviders: false,
+      threadDetailsUsageShowSubPools: true,
+      usageHeatmapRange: "53w",
+      usageActiveHoursStart: 6,
+      usageActiveHoursEnd: 22,
+      livePortsTcpDiscoveryEnabled: true,
+      livePortsFavoritePorts: [3000, 5173],
+    });
+    expect(encodeClientSettings(custom)).toMatchObject({
+      threadDetailsUsageShowAllProviders: false,
+      threadDetailsUsageShowSubPools: true,
+      usageHeatmapRange: "53w",
+      usageActiveHoursStart: 6,
+      usageActiveHoursEnd: 22,
+      livePortsTcpDiscoveryEnabled: true,
+      livePortsFavoritePorts: [3000, 5173],
+    });
+  });
+});

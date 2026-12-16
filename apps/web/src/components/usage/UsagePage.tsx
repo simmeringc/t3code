@@ -43,7 +43,11 @@ import {
   useSetEnvironmentPinned,
 } from "../../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
-import { usePrimarySettings } from "../../hooks/useSettings";
+import {
+  updateClientSettings,
+  useClientSettings,
+  usePrimarySettings,
+} from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
@@ -238,7 +242,9 @@ export function UsagePage() {
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const [project, setProject] = useState<{ key: string; label: string } | null>(null);
   const selectedProjectKey = project?.key ?? null;
-  const [heatmapRange, setHeatmapRange] = useState<HeatmapRange>("13w");
+  const heatmapRange = useClientSettings((settings) => settings.usageHeatmapRange);
+  const setHeatmapRange = (next: HeatmapRange) =>
+    void updateClientSettings({ usageHeatmapRange: next });
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;

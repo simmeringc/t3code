@@ -73,6 +73,7 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
 }));
 
 import { act, render } from "../../../test/render";
+import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { previewEnvironment } from "../../state/preview";
 import { toastManager } from "../ui/toast";
@@ -81,8 +82,6 @@ import "~/index.css";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 
 const otherKey = "t3code:live-ports:other-open:v1";
-const tcpKey = "t3code:live-ports:tcp-enabled:v1";
-const favoritesKey = "t3code:live-ports:favorites:v1";
 const listener: LocalTcpListener = {
   port: 5432,
   pid: 123,
@@ -120,7 +119,8 @@ function mockTcp(listeners: LocalTcpListener[]) {
 }
 
 function resetPreferences() {
-  for (const key of [otherKey, tcpKey, favoritesKey]) localStorage.removeItem(key);
+  localStorage.removeItem(otherKey);
+  updateClientSettings({ livePortsTcpDiscoveryEnabled: false, livePortsFavoritePorts: [] });
 }
 
 function setup() {
@@ -177,7 +177,7 @@ it("pins another thread's server above the other threads, persists it, and jumps
   await row5173.hover();
   await star5173.click();
   await expect.element(screen.getByText("Pinned")).toBeVisible();
-  expect(localStorage.getItem(favoritesKey)).toBe("[5173]");
+  expect(getClientSettings().livePortsFavoritePorts).toEqual([5173]);
   expect(localStorage.getItem(otherKey)).toBe("true");
   expect(
     screen
@@ -216,7 +216,7 @@ it("keeps discovery available in an empty thread, opts into TCP, copies addresse
   await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
   expect(query).not.toHaveBeenCalled();
   await toggle.click();
-  expect(localStorage.getItem(tcpKey)).toBe("true");
+  expect(getClientSettings().livePortsTcpDiscoveryEnabled).toBe(true);
   await expect.element(screen.getByText("Other checkouts")).toBeVisible();
   await expect.element(screen.getByText("TCP", { exact: true })).toBeVisible();
   await screen.getByText("localhost:5432", { exact: true }).click();
@@ -235,7 +235,7 @@ it("requires separate SIGTERM and SIGKILL confirmations with the exact TCP ident
   state.servers = [];
   mockTcp([{ ...listener, threadId: ThreadId.make("a") }]);
   localStorage.setItem(otherKey, "true");
-  localStorage.setItem(tcpKey, "true");
+  updateClientSettings({ livePortsTcpDiscoveryEnabled: true });
   using toast = vi.spyOn(toastManager, "add");
   state.stopTcp
     .mockResolvedValueOnce(
@@ -278,7 +278,7 @@ it("requires separate SIGTERM and SIGKILL confirmations with the exact TCP ident
 
 it("does not subscribe to TCP for a closed section, hidden thread, background window or disconnected host", async () => {
   using _setup = setup();
-  localStorage.setItem(tcpKey, "true");
+  updateClientSettings({ livePortsTcpDiscoveryEnabled: true });
   const query = mockTcp([listener]);
   await using screen = await render(panel("a"));
   localStorage.setItem(otherKey, "true");
@@ -299,7 +299,7 @@ it("discards escalation when a PID is reused and never downgrades protected rows
   using _setup = setup();
   state.servers = [{ ...web(5432, "a"), pid: listener.pid }];
   localStorage.setItem(otherKey, "true");
-  localStorage.setItem(tcpKey, "true");
+  updateClientSettings({ livePortsTcpDiscoveryEnabled: true });
   const snapshot = (tcp: LocalTcpListener) =>
     AsyncResult.success<LocalTcpPortsSnapshot>({
       supported: true,
@@ -375,7 +375,7 @@ it("opens an HTTPS API from a checkout in the current thread and copies its URL"
   const url = "https://localhost:8443";
   mockTcp([{ ...listener, url, port: 8443, protocol: "https", processName: "node" }]);
   localStorage.setItem(otherKey, "true");
-  localStorage.setItem(tcpKey, "true");
+  updateClientSettings({ livePortsTcpDiscoveryEnabled: true });
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await using screen = await render(panel("a"));
   await expect.element(screen.getByText("HTTPS", { exact: true })).toBeVisible();
