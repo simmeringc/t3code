@@ -148,21 +148,37 @@ function summarizeRequest(
 }
 
 function signals(thread: SidebarThreadSummary, projectTitle: string) {
+  const awarenessThread =
+    !isListedThreadLineage(thread.source.lineage) || thread.source.delegatedFrom != null
+      ? {
+          ...thread.source,
+          lineage: {
+            rootThreadId: thread.source.id,
+            parentThreadId: null,
+            relationshipToParent: null,
+          },
+          delegatedFrom: undefined,
+        }
+      : thread.source;
   const awarenessPhase =
     projectThreadAwarenessV2({
       environmentId: thread.environmentId,
       project: { title: projectTitle },
-      thread: thread.source,
+      thread: awarenessThread,
     })?.phase ?? null;
+  const liveRequest = resolveThreadRequest(thread);
   const kind = pendingKind(thread);
   const errorSummary = preview(thread.source.lastError ?? thread.runtime?.lastError);
   const hasError = errorSummary !== null;
+  const isSettled = thread.settledOverride === "settled";
   return {
     awarenessPhase,
     kind,
     hasError,
     errorSummary,
-    needsYou: kind !== null || awarenessPhase === "failed" || hasError,
+    needsYou: isSettled
+      ? liveRequest !== null
+      : kind !== null || awarenessPhase === "failed" || hasError,
   };
 }
 
@@ -245,11 +261,12 @@ export function buildTriageWorkspaceSnapshotV1(input: WorkspaceInput): TriageWor
     const pendingRequest = summarizeRequest(thread, kind, detail);
     const isUnreadDone = doneOrder.has(threadKey);
     const isSnoozed = snoozed.has(threadKey);
+    const isSettled = thread.settledOverride === "settled";
     let tab: TriageWorkspaceTabId | null = null;
     if (listed.has(threadKey) && !isSnoozed) {
       if (needsYou) tab = "needs-you";
       else if (isUnreadDone) tab = "unread-done";
-      else if (hasDraft || (queuedCount ?? 0) > 0) tab = "drafts-queued";
+      else if ((!isSettled && hasDraft) || (queuedCount ?? 0) > 0) tab = "drafts-queued";
       else if (awarenessPhase === "starting" || awarenessPhase === "running") tab = "working";
     }
     const requestAt = thread.source.pendingRuntimeRequest?.createdAt;
