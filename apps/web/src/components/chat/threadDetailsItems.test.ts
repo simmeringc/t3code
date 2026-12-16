@@ -31,6 +31,7 @@ describe("thread details items", () => {
     });
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
+    expect(visibility.projectPlan).toBe(false);
     expect(visibility.servers).toBe(true);
     expect(visibility.gitActions).toBe(false);
     expect(visibility.branch).toBe(true);
@@ -73,6 +74,7 @@ describe("thread details items", () => {
       "repositories",
       "servers",
       "automations",
+      "projectPlan",
     ]);
   });
 

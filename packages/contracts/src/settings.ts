@@ -462,6 +462,8 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   recapSidebarBadgeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   recapAiHighlightsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  planBoardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  planBoardInferWorktrees: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   recapPrewarmEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   livePortsTcpDiscoveryEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),

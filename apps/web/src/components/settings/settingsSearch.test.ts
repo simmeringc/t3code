@@ -211,6 +211,9 @@ describe("searchSettings", () => {
     for (const [query, id, section] of [
       ["recap sidebar badge", "recap-sidebar-badge", "general"],
       ["recap text generation", "recap-ai-highlights", "threads"],
+      ["plan board", "plan-board-enabled", "threads"],
+      ["infer worktrees", "plan-board-infer-worktrees", "threads"],
+      ["project plan autopilot slices", "thread-details-items", "appearance"],
       ["prewarm recap", "recap-prewarm", "threads"],
     ] as const) {
       expect(searchSettings(query)[0]).toMatchObject({ id, to: `/settings/${section}` });

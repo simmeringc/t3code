@@ -1,10 +1,12 @@
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { type Msg, msg, T, useGT, useMessages } from "gt-react";
 import { SettingsIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useProjects } from "../../state/entities";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { useRightPanelStore } from "../../rightPanelStore";
 import {
@@ -17,6 +19,7 @@ import { revealThreadPopout } from "../../threadPopoutStore";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { AutopilotPlanBoardView } from "./AutopilotPlanBoardView";
 import { RecapTriageView, type TriageKeys } from "./RecapTriageView";
 
 const tabs = [
@@ -25,15 +28,23 @@ const tabs = [
   { id: "drafts-queued", label: msg("Drafts & Queued") },
   { id: "working", label: msg("Working") },
 ] as const;
-const empty: readonly CommandCenterTabExtension[] = [];
+const plans: readonly CommandCenterTabExtension[] = [
+  {
+    id: "plans",
+    label: msg({ context: "Command Center tab" })`Plans` as Msg,
+    enabled: true,
+    render: (context) => <AutopilotPlanBoardView context={context} />,
+  },
+];
 export function CommandCenterOverlay({
-  extensions = empty,
+  extensions,
 }: {
   readonly extensions?: readonly CommandCenterTabExtension[];
 }) {
   const open = useRecapOverlayStore((s) => s.open);
   const selected = useRecapOverlayStore((s) => s.activeTab);
-  const enabled = extensions.filter((tab) => tab.enabled);
+  const planBoardEnabled = useClientSettings((s) => s.planBoardEnabled);
+  const enabled = (extensions ?? (planBoardEnabled ? plans : [])).filter((tab) => tab.enabled);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reconcile the shared overlay controller with the installed extensions, including while closed.
   useEffect(() => {
     if (selected === "plans")
@@ -64,6 +75,7 @@ function Center({ extensions }: { extensions: readonly CommandCenterTabExtension
   } = useRecapOverlayStore();
   const [searchQuery, setQuery] = useState("");
   const snapshot = useTriageWorkspaceSnapshot();
+  const projects = useProjects();
   const project =
     projectFilter &&
     snapshot.items.find((i) => scopedProjectKey(i.projectRef) === scopedProjectKey(projectFilter));
@@ -112,7 +124,7 @@ function Center({ extensions }: { extensions: readonly CommandCenterTabExtension
     if (key === "Tab") {
       const stops = Array.from(
         dialog.querySelectorAll<HTMLElement>(
-          'button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],[tabindex="0"]',
+          'button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],summary,[tabindex="0"]',
         ),
       ).filter((node) => node.tabIndex >= 0 && node.getClientRects().length);
       if (target === dialog || target === (event.shiftKey ? stops[0] : stops.at(-1))) {
@@ -169,7 +181,13 @@ function Center({ extensions }: { extensions: readonly CommandCenterTabExtension
               aria-label={gt`Clear project filter`}
             >
               <span className="max-w-32 truncate">
-                {project?.projectTitle ?? projectFilter.projectId}
+                {project?.projectTitle ??
+                  projects.find(
+                    (p) =>
+                      p.environmentId === projectFilter.environmentId &&
+                      p.id === projectFilter.projectId,
+                  )?.title ??
+                  projectFilter.projectId}
               </span>
               <XIcon />
             </Button>
@@ -180,7 +198,11 @@ function Center({ extensions }: { extensions: readonly CommandCenterTabExtension
               nativeInput
               type="search"
               aria-label={gt`Search Recap`}
-              placeholder={gt`Search threads or projects…`}
+              placeholder={
+                activeTab === "plans"
+                  ? gt`Search plans, branches or threads…`
+                  : gt`Search threads or projects…`
+              }
               value={searchQuery}
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
@@ -205,7 +227,7 @@ function Center({ extensions }: { extensions: readonly CommandCenterTabExtension
         </header>
         <nav
           aria-label={gt`Recap views`}
-          className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 pb-3"
+          className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 pb-3 [@media(min-height:540px)]:flex-wrap"
         >
           {allTabs.map((t) => (
             <Button
