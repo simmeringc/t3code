@@ -239,7 +239,7 @@ function PoolRow(props: {
       />
       {expanded &&
         props.pool.windows.map((reading) => (
-          <PoolReading {...props} key={reading.window.sampleKey} reading={reading} />
+          <PoolReading {...props} key={reading.window.windowKey} reading={reading} />
         ))}
     </>
   );
