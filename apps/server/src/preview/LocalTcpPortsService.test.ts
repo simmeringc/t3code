@@ -33,10 +33,10 @@ const input = {
   processName: "/opt/Dev Tools/node",
   startedAt: "Tue Dec  8 20:10:05 2026",
 };
-const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
+const output = (stdout: string, code: number | null = 0): ProcessRunner.ProcessRunOutput => ({
   stdout,
   stderr: "",
-  code: ChildProcessSpawner.ExitCode(code),
+  code: code === null ? null : ChildProcessSpawner.ExitCode(code),
   timedOut: false,
   stdoutTruncated: false,
   stderrTruncated: false,
@@ -61,7 +61,9 @@ function fixture() {
     cwds: "",
     cwdExitCode: 0,
     identities: row(101),
+    identityExitCode: undefined as number | null | undefined,
     table: tree + "\n101 1 101 501 " + input.processName,
+    tableExitCode: 0 as number | null,
     git: new Map<string, string>(),
     missing: false,
     scanFailed: false,
@@ -97,8 +99,15 @@ function fixture() {
       if (command === "ps")
         return Effect.succeed(
           args.includes("-A")
-            ? output(state.table)
-            : output(state.identities, state.identities ? 0 : 1),
+            ? output(state.table, state.tableExitCode)
+            : output(
+                state.identities,
+                state.identityExitCode !== undefined
+                  ? state.identityExitCode
+                  : state.identities
+                    ? 0
+                    : 1,
+              ),
         );
       if (command === "git" && cwd) {
         const root = state.git.get(cwd);
@@ -159,7 +168,7 @@ it.effect(
       expect(calls.filter((c) => c.command === "ps").map((c) => c.args)).toEqual(
         expect.arrayContaining([
           ["-ww", "-o", "pid=,uid=,lstart=,comm=", "-p", "101,102,104"],
-          ["-A", "-o", "pid=,ppid=,pgid=,uid=,comm="],
+          ["-A", "-ww", "-o", "pid=,ppid=,pgid=,uid=,comm="],
         ]),
       );
       expect(result.listeners.map((l) => [l.pid, l.port, l.bindAddress, l.protocol])).toEqual([
@@ -381,7 +390,17 @@ it.live(
           socket.end("220 Example server\r\n");
         }),
       );
-      state.listeners = `p101\nn127.0.0.1:${web}\nn*:${tcp}\n`;
+      let resetConnections = 0;
+      const resetTcp = yield* listen(
+        NodeNet.createServer((socket) => {
+          resetConnections += 1;
+          socket.on("error", () => {});
+          socket.once("data", () => {
+            socket.resetAndDestroy();
+          });
+        }),
+      );
+      state.listeners = `p101\nn127.0.0.1:${web}\nn*:${tcp}\nn127.0.0.1:${resetTcp}\n`;
       yield* Effect.gen(function* () {
         const service = yield* Ports.LocalTcpPortsService;
         const { listeners } = yield* service.listPorts();
@@ -390,6 +409,11 @@ it.live(
           url: `http://localhost:${web}`,
         });
         expect(listeners.find((l) => l.port === tcp)).toMatchObject({ protocol: "tcp", url: null });
+        expect(listeners.find((l) => l.port === resetTcp)).toMatchObject({
+          protocol: "tcp",
+          url: null,
+        });
+        expect(resetConnections).toBe(2);
         yield* service.listPorts();
         expect(requests).toEqual(["HEAD / localhost"]);
       }).pipe(Effect.provide(layer(true)));
@@ -479,9 +503,20 @@ it.effect(
         "/opt/bin/agy",
         "grok",
         "herdr-core",
+        "Herdr Helper (GPU)",
         "T3",
+        "T3 Code",
+        "T3 Code Helper (Renderer)",
+        "t3-resource-monitor",
         "/Applications/T3 Helper",
         "Electron Helper (Renderer)",
+        "Tailscale",
+        "IPNExtension",
+        "antigravity-acp",
+        "codex-code-mode-host",
+        "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "/usr/libexec/rapportd",
+        "/usr/sbin/mDNSResponder",
         "launchd",
         "sshd",
       ]) {
@@ -493,6 +528,18 @@ it.effect(
             .reason,
         ).toBe("protected-process");
       }
+      // User-invoked runtimes under /usr/bin remain stoppable.
+      state.identities = row(101, "/usr/bin/python3");
+      state.table = tree + "\n101 1 101 501 /usr/bin/python3";
+      expect((yield* service.listPorts()).listeners[0]?.stoppable).toBe(true);
+      // Signal-killed ps -A (exit code null) fails closed.
+      state.tableExitCode = null;
+      expect((yield* service.listPorts().pipe(Effect.flip)).reason).toBe("scan-failed");
+      expect(
+        (yield* service
+          .stopProcess({ ...input, processName: "/usr/bin/python3" })
+          .pipe(Effect.flip)).reason,
+      ).toBe("signal-failed");
       expect(signaler).not.toHaveBeenCalled();
     }).pipe(Effect.provide(layer()));
   },
@@ -538,7 +585,8 @@ it.effect(
         freedPorts: [],
         remainingPorts: [4567, 7654],
       });
-      expect(calls.filter((c) => c.args.includes("-ww"))).toHaveLength(15);
+      expect(calls.filter((c) => c.args.includes("-ww") && c.args.includes("-p"))).toHaveLength(15);
+      expect(calls.some((c) => c.args.includes("-A") && c.args.includes("-ww"))).toBe(true);
       expect(signaler.mock.calls).toEqual([[101, "SIGTERM"]]);
       const force = { ...input, force: true };
       state.identities = row(101).replace("2026", "2025");
@@ -590,5 +638,37 @@ it.effect("handles signal races and keeps raw system errors out of messages", ()
         expect(error.message).not.toContain(cause.message);
       }
     }
+  }).pipe(Effect.provide(layer()));
+});
+
+it.effect("recovers from transient ps errors while waiting after sending a signal", () => {
+  const { state, signaler, layer } = fixture();
+  return Effect.gen(function* () {
+    const service = yield* Ports.LocalTcpPortsService;
+    signaler.mockImplementationOnce(() => {
+      state.identityExitCode = 2;
+    });
+    const stop = yield* service.stopProcess(input).pipe(Effect.forkChild);
+    yield* TestClock.adjust(250);
+    state.identityExitCode = undefined;
+    state.identities = "";
+    yield* TestClock.adjust(250);
+    expect(yield* Fiber.join(stop)).toEqual({
+      status: "stopped",
+      freedPorts: [4567, 7654],
+      remainingPorts: [],
+    });
+
+    state.identities = row(101);
+    signaler.mockImplementationOnce(() => {
+      state.identityExitCode = 2;
+    });
+    const stuck = yield* service.stopProcess(input).pipe(Effect.forkChild);
+    yield* TestClock.adjust(3500);
+    expect(yield* Fiber.join(stuck)).toEqual({
+      status: "still-alive",
+      freedPorts: [],
+      remainingPorts: [4567, 7654],
+    });
   }).pipe(Effect.provide(layer()));
 });
