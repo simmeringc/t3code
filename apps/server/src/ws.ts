@@ -267,6 +267,7 @@ import {
 } from "./attachmentStore.ts";
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
+import * as LocalTcpPortsService from "./preview/LocalTcpPortsService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -3406,6 +3407,7 @@ const layerWsRpc = (
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
+        const localTcpPorts = yield* LocalTcpPortsService.LocalTcpPortsService;
         const portDiscovery = yield* PortScanner.PortDiscovery;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -4940,6 +4942,8 @@ const layerWsRpc = (
           [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
           [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
           [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+          [WS_METHODS.previewListLocalTcpPorts]: () => localTcpPorts.listPorts(),
+          [WS_METHODS.previewStopLocalTcpProcess]: (input) => localTcpPorts.stopProcess(input),
           [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
           [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
             Stream.callback<DiscoveredLocalServerList>((queue) =>

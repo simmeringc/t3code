@@ -81,9 +81,16 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.terminalClear,
       WS_METHODS.terminalClose,
       WS_METHODS.previewStopLocalServer,
+      WS_METHODS.previewStopLocalTcpProcess,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
     }
+  });
+
+  it("lets readers list local TCP ports", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.previewListLocalTcpPorts)).toBe(
+      AuthOrchestrationReadScope,
+    );
   });
 
   it("still lets readers load settings the way installed Swift clients ask", () => {
