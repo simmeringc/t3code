@@ -1428,8 +1428,8 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Working"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      colorClass: "text-working-foreground",
+      dotClass: "bg-working",
       pulse: true,
     };
   }
@@ -1441,16 +1441,16 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Connecting"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      colorClass: "text-working-foreground",
+      dotClass: "bg-working",
       pulse: true,
     };
   }
 
   const waiting = {
     label: msg("Waiting"),
-    colorClass: "text-sidebar-muted-foreground",
-    dotClass: "bg-sidebar-muted-foreground",
+    colorClass: "text-orange-600 dark:text-orange-400",
+    dotClass: "bg-orange-500 dark:bg-orange-400",
     pulse: false,
   };
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
