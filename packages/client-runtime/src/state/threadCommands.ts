@@ -1,11 +1,14 @@
 import { CommandId, type ModelSelection, type RunId, type ThreadId } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import {
   WS_METHODS,
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
@@ -85,6 +88,77 @@ export type LoadEarlierThreadHistoryInput = {
   readonly throughStart?: boolean;
   readonly runId?: RunId | null;
 };
+
+function applySettle(
+  thread: OrchestrationV2ThreadShell,
+  now: DateTime.Utc,
+  accepted: boolean,
+): OrchestrationV2ThreadShell {
+  return !accepted &&
+    (thread.pendingRuntimeRequest !== null ||
+      ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
+    ? thread
+    : {
+        ...thread,
+        pendingRuntimeRequest: null,
+        settledOverride: "settled",
+        settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
+        unsettledAt: thread.activeOrderKey == null ? thread.unsettledAt : null,
+        activeOrderKey: null,
+        activeOrderAt: null,
+        pinnedAt: null,
+        pinOrderKey: null,
+        snoozedAt: null,
+        snoozedUntil: null,
+      };
+}
+
+function applySnooze(
+  thread: OrchestrationV2ThreadShell,
+  snoozedUntil: string,
+  now: DateTime.Utc,
+  accepted: boolean,
+): OrchestrationV2ThreadShell {
+  return (!accepted &&
+    ((thread.pendingRuntimeRequest !== null &&
+      thread.pendingRuntimeRequest.kind !== "user_input") ||
+      ["preparing", "queued", "starting"].includes(thread.status))) ||
+    !(Date.parse(snoozedUntil) > DateTime.toEpochMillis(now))
+    ? thread
+    : {
+        ...thread,
+        snoozedUntil: DateTime.makeUnsafe(snoozedUntil),
+        snoozedAt: now,
+      };
+}
+
+function applyVisit(
+  thread: OrchestrationV2ThreadShell,
+  visitedAtInput: string,
+): OrchestrationV2ThreadShell {
+  if (thread.lastVisitedAt === undefined) return thread;
+  const visitedAt = DateTime.make(visitedAtInput);
+  if (Option.isNone(visitedAt)) return thread;
+  const movesForward =
+    thread.lastVisitedAt === null ||
+    DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
+  return movesForward ? { ...thread, lastVisitedAt: visitedAt.value } : thread;
+}
+
+function applyMarkUnread(
+  thread: OrchestrationV2ThreadShell,
+  now: DateTime.Utc,
+): OrchestrationV2ThreadShell {
+  if (thread.latestRunCompletedAt == null) return thread;
+  const snoozeExpired =
+    thread.snoozedUntil != null &&
+    DateTime.toEpochMillis(thread.snoozedUntil) <= DateTime.toEpochMillis(now);
+  return {
+    ...thread,
+    lastVisitedAt: DateTime.subtract(thread.latestRunCompletedAt, { milliseconds: 1 }),
+    ...(snoozeExpired ? { snoozedUntil: null, snoozedAt: null } : {}),
+  };
+}
 
 export function createThreadEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
@@ -243,6 +317,13 @@ export function createThreadEnvironmentAtoms<R, E>(
     input: { readonly threadId: ThreadId; readonly server: string; readonly noticeAt: number },
   ) =>
     mcpNoticeSignedInFamily(JSON.stringify([mcpSignInKey(environmentId, input), input.noticeAt]));
+  const withShellReceipt =
+    <I, A, E, R2>(execute: (input: I) => Effect.Effect<A, E, R2>) =>
+    (input: I, registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+      withCommandDispatch(execute(input), (session) => ({
+        session,
+        history: registry.get(commandHistoryAtom(environmentId)),
+      }));
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
@@ -261,8 +342,8 @@ export function createThreadEnvironmentAtoms<R, E>(
     reorderPin: threadCommand("reorder-pin", reorderPinnedThread),
     setAutoSettle: threadCommand("set-auto-settle", setThreadAutoSettle),
     reorderActive: threadCommand("reorder-active", reorderActiveThread),
-    visit: threadCommand("visit", visitThread),
-    markUnread: threadCommand("mark-unread", markThreadUnread),
+    visit: threadCommand("visit", withShellReceipt(visitThread)),
+    markUnread: threadCommand("mark-unread", withShellReceipt(markThreadUnread)),
     updateMetadata: threadCommand("update-metadata", updateThreadMetadata),
     linkPullRequest: threadCommand("link-pull-request", linkThreadPullRequest),
     unlinkPullRequest: threadCommand("unlink-pull-request", unlinkThreadPullRequest),
@@ -431,6 +512,10 @@ export function createThreadEnvironmentAtoms<R, E>(
     setModelSelection: optimistic.wrap(
       commands.setModelSelection,
       ThreadShellUpdates.setModelSelection,
+    ),
+    visit: optimistic.wrap(commands.visit, (thread, input) => applyVisit(thread, input.visitedAt)),
+    markUnread: optimistic.wrap(commands.markUnread, (thread, _input, now) =>
+      applyMarkUnread(thread, now),
     ),
   };
 }

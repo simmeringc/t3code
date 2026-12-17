@@ -527,3 +527,60 @@ it("bypasses throttling for unvisited wakes even when wokeAt equals updatedAt, a
     expect(t.localVisits).toEqual([at(10), at(15), at(20)]);
   }
 });
+
+it("does not accept an optimistic visit before confirmation and retries after rollback", async () => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 1) });
+  try {
+    const threadId = ThreadId.make("thread-optimistic-visit-retry");
+    const ref = { environmentId, threadId };
+    const shellAtom = Atom.make<Shell | null>({
+      environmentId,
+      id: threadId,
+      updatedAt: at(10),
+      lastVisitedAt: at(0),
+      latestRun: null,
+    });
+    const sessionGenerationAtom = Atom.make(1);
+    const attempts: Array<VisitThreadInput> = [];
+    let failNext = true;
+    const tracker = createThreadVisitTracker({
+      threadShellAtom: () => shellAtom,
+      sessionGenerationAtom: () => sessionGenerationAtom,
+      visit: {
+        label: "test-optimistic-visit",
+        run: (registry, value) =>
+          Effect.suspend(() => {
+            attempts.push(value.input);
+            const prev = registry.get(shellAtom);
+            if (prev) registry.set(shellAtom, { ...prev, lastVisitedAt: value.input.visitedAt });
+            if (failNext) {
+              failNext = false;
+              return Effect.fail("disconnected").pipe(
+                Effect.onExit(() =>
+                  Effect.sync(() => {
+                    if (prev) registry.set(shellAtom, prev);
+                  }),
+                ),
+              );
+            }
+            return Effect.void;
+          }),
+      },
+    });
+    const registry = AtomRegistry.make();
+    registry.mount(tracker(ref));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toHaveLength(1);
+    expect(registry.get(shellAtom)?.lastVisitedAt).toBe(at(0));
+
+    registry.set(sessionGenerationAtom, 2);
+    await vi.advanceTimersByTimeAsync(VISIT_RETRY_THROTTLE_MS);
+    expect(attempts).toEqual([
+      { threadId, visitedAt: at(10), opened: true },
+      { threadId, visitedAt: at(10), opened: true },
+    ]);
+    expect(registry.get(shellAtom)?.lastVisitedAt).toBe(at(10));
+  } finally {
+    vi.useRealTimers();
+  }
+});
