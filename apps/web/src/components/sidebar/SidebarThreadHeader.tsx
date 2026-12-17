@@ -1,6 +1,13 @@
 import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { useGT } from "gt-react";
-import { FolderTreeIcon, HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import {
+  FolderTreeIcon,
+  HistoryIcon,
+  Rows2Icon,
+  SearchIcon,
+  SquarePenIcon,
+  XIcon,
+} from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -23,6 +30,9 @@ export interface SidebarThreadHeaderProps {
   boringSidebarEnabled: boolean;
   boringSidebarShortcutLabel: string | null | undefined;
   onToggleBoringSidebar: () => void;
+  boringSidebarMultiline: boolean;
+  multilineShortcut: string | null;
+  onToggleMultiline: () => void;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
@@ -44,6 +54,9 @@ export function SidebarThreadHeader({
   boringSidebarEnabled,
   boringSidebarShortcutLabel,
   onToggleBoringSidebar,
+  boringSidebarMultiline,
+  multilineShortcut,
+  onToggleMultiline,
   projectScope,
   onNewThread,
   newThreadDisabled,
@@ -67,6 +80,13 @@ export function SidebarThreadHeader({
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
+  const multilineTooltip = multilineShortcut
+    ? boringSidebarMultiline
+      ? gt`Turn off two-line folder rows (${{ shortcut: multilineShortcut }})`
+      : gt`Turn on two-line folder rows (${{ shortcut: multilineShortcut }})`
+    : boringSidebarMultiline
+      ? gt`Turn off two-line folder rows`
+      : gt`Turn on two-line folder rows`;
   const boringSidebarAriaLabel = gt`Boring sidebar (group by project)`;
   const boringSidebarTooltip = boringSidebarShortcutLabel
     ? boringSidebarEnabled
@@ -159,6 +179,17 @@ export function SidebarThreadHeader({
             <FolderTreeIcon />
           </SidebarHeaderIconButton>
         ) : null}
+        {boringSidebarEnabled && (
+          <SidebarHeaderIconButton
+            label={gt`Two-line folder rows`}
+            tooltip={multilineTooltip}
+            isActive={boringSidebarMultiline}
+            aria-pressed={boringSidebarMultiline}
+            onClick={onToggleMultiline}
+          >
+            <Rows2Icon />
+          </SidebarHeaderIconButton>
+        )}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

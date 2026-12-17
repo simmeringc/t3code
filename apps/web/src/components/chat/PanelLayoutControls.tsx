@@ -128,7 +128,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   );
   const threadPanelControl = (
     <SharedTooltipTrigger
-      render={<span className="flex shrink-0" data-thread-panel-toggle />}
+      render={<span className="flex shrink-0" />}
       label={
         threadPanelShortcutLabel
           ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
@@ -149,8 +149,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl && <PrivacyToggle shortcut={privacyShortcutLabel ?? null} />}
-      {showThreadPanelControl ? threadPanelControl : null}
+      {showThreadPanelControl && (
+        <span className="flex shrink-0 items-center gap-1" data-thread-panel-toggle>
+          <PrivacyToggle shortcut={privacyShortcutLabel ?? null} />
+          {threadPanelControl}
+        </span>
+      )}
       {showTerminalControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}

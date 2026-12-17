@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { orderBoringFolderBlocks } from "@t3tools/client-runtime/state/boring-folder-order";
 import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+import { activeOrderKeyAt, pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { ThreadId, EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { makeThreadFixture } from "../../test-fixtures";
@@ -26,13 +26,13 @@ const row = (id: string, activeOrderKey: string, groupId?: string): Thread => ({
   activeOrderKey,
   group: groupId ? { id: groupId, name: groupId } : null,
 });
-function setup(threads: Thread[], groupEnabled = true, folderKey = "one") {
+function setup(threads: Thread[], groupEnabled = true, folderKey = "one", ordering = manualOrder) {
   const folder = projectBoringFolder({
     folderKey,
     folderRowId: "folder:" + folderKey,
     threads,
     context: [],
-    manualOrder,
+    manualOrder: ordering,
     collapsed: false,
     singleProject: true,
     showAll: true,
@@ -49,7 +49,7 @@ function setup(threads: Thread[], groupEnabled = true, folderKey = "one") {
       activeKey,
       overId,
       folder,
-      manualOrder,
+      manualOrder: ordering,
       allThreadByKey,
       writable,
       reservedKeys,
@@ -57,6 +57,58 @@ function setup(threads: Thread[], groupEnabled = true, folderKey = "one") {
     });
   return { folder, allThreadByKey, writable, reservedKeys, plan };
 }
+
+it.each(["join", "reorder"] as const)(
+  "preserves both neighbors of a floated group on %s",
+  (action) => {
+    const ordering = { ...manualOrder, floatOnStateChange: true };
+    const moved = "2026-08-31T00:00:00.000Z";
+    const now = "2026-09-01T00:00:00.000Z";
+    const placed = (id: string, orderKey: string, group?: string) => ({
+      ...row(id, orderKey, group),
+      activeOrderAt: moved,
+      createdAt: "2026-08-01T00:00:00.000Z",
+    });
+    const g1 = { ...placed("G1", "d", "G"), latestUserAuthoredMessageAt: now };
+    const g2 = placed("G2", "w", "G");
+    const c = placed("C", "h");
+    const threads = [placed("A", "b"), g1, g2, placed("B", "f"), c];
+    const { folder, plan } = setup(threads, true, "one", ordering);
+    expect(folder.visibleThreads.map((t) => t.id)).toEqual(["A", "G1", "G2", "B", "C"]);
+    const active = action === "join" ? c : g2;
+    const drop = plan(key(active), action === "join" ? folder.outlines[0]!.id : key(g1))!;
+    const writes = new Map(drop.plan.assignments.map((a) => [a.id, a.orderKey]));
+    for (const orderKey of writes.values()) expect(orderKey > "b" && orderKey < "f").toBe(true);
+    const updated = threads.map((t) => ({
+      ...t,
+      ...(writes.has(key(t)) ? { activeOrderAt: now, activeOrderKey: writes.get(key(t))! } : {}),
+      ...(t === active && drop.group ? { group: drop.group.to } : {}),
+    }));
+    expect(setup(updated, true, "one", ordering).folder.visibleThreads.map((t) => t.id)).toEqual(
+      action === "join" ? ["A", "C", "G1", "G2", "B"] : ["A", "G2", "G1", "B", "C"],
+    );
+  },
+);
+
+it("reserves the flat effective key when a saved group is hidden locally or on its machine", () => {
+  const thread = {
+    ...row("member", "w", "G"),
+    activeOrderAt: "2026-08-31T00:00:00.000Z",
+    latestUserAuthoredMessageAt: "2026-09-01T00:00:00.000Z",
+  };
+  for (const groupEnabled of [true, false]) {
+    const options = {
+      ...manualOrder,
+      groupEnabled,
+      environmentGroupsEnabled: () => !groupEnabled,
+      floatOnStateChange: true,
+      floatGroupedOnStateChange: false,
+    };
+    expect(reservedBoringOrderKeys([thread], new Map(), options)).toContain(
+      activeOrderKeyAt(manualOrder.now),
+    );
+  }
+});
 
 it("rejects other folder bodies and headers while keeping both shelf destinations", () => {
   const a = row("a", "b"),
@@ -87,7 +139,10 @@ it("reserves foreign active keys and preserves hidden groups while moving flat r
     c = row("c", "q");
   const { plan, reservedKeys, folder } = setup([a, b, c], false);
   const occupied = pinOrderKeyBetween("f", "q")!;
-  for (const k of reservedBoringOrderKeys([row("foreign", occupied)], new Map(), manualOrder))
+  for (const k of reservedBoringOrderKeys([row("foreign", occupied)], new Map(), {
+    ...manualOrder,
+    groupEnabled: false,
+  }))
     reservedKeys.add(k);
   const moved = plan(key(a), key(b))!;
   expect(moved.group).toBeUndefined();

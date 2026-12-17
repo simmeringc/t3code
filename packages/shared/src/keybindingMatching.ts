@@ -65,6 +65,7 @@ const US_MAC_OPTION_GLYPH_LETTERS: ReadonlyMap<string, string> = new Map([
   ["˚", "k"],
   ["¬", "l"],
   ["µ", "m"],
+  ["Â", "m"],
   ["ø", "o"],
   ["π", "p"],
   ["œ", "q"],

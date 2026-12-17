@@ -31,6 +31,7 @@ import {
 } from "../hooks/showThreadUndoNotice";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
+  isBoringSidebarMultilineToggleShortcut,
   isBoringSidebarToggleShortcut,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -338,6 +339,12 @@ function registerThreadUndoCommands(
   };
 }
 
+function toggleBoringMultiline() {
+  void updateClientSettings({
+    boringSidebarMultilineRows: !getClientSettings().boringSidebarMultilineRows,
+  });
+}
+
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
@@ -361,6 +368,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
     }),
+    registerMenuAction("sidebar.toggleBoringMultiline", toggleBoringMultiline),
     registerMenuAction("sidebar.toggleBoring", () => {
       void updateClientSettings({
         boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
@@ -412,6 +420,16 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
       ) {
+        return;
+      }
+      if (
+        isBoringSidebarMultilineToggleShortcut(event, keybindings, {
+          readContext: readShortcutContext,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBoringMultiline();
         return;
       }
       if (

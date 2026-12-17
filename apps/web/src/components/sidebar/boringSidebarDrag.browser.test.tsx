@@ -161,6 +161,7 @@ it("creates a separate group when a typed name exists only in another project", 
   const source = make("one", "b");
   const foreign = make("foreign", "d", { projectId: second.id, group });
   const { write } = setup(stack, [source, foreign]);
+  __setClientSettingsForTests({ ...getClientSettings(), boringSidebarThreadGroups: false });
   seed(stack, environmentThreadShells.threadShellsAtom, [source, foreign]);
   await using _screen = await render(
     <AppAtomRegistryProvider>

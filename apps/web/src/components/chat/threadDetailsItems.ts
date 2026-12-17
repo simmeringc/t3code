@@ -92,7 +92,9 @@ export function setThreadDetailsItem(
 }
 
 export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibility) {
-  return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
+  return AVAILABLE_THREAD_DETAILS_ITEMS.every(
+    (item) => visibility[item.id] === item.defaultVisible,
+  );
 }
 
 // The card's movable blocks. A block in a group shares one section with group neighbors next to it.

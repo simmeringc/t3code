@@ -344,6 +344,32 @@ it("hides the whole block for a non-GitHub checkout", async () => {
   expect(screen.container.textContent).toBe("");
 });
 
+it("distinguishes a GitHub Enterprise deployment from a different port on the same host", async () => {
+  const host = "git.example.org:8443";
+  using f = setup({
+    ...status,
+    repository: { ...repository, host, repositoryUrl: "https://" + host + "/private/site" },
+    deployments: status.deployments.flatMap((item) => [
+      { ...item, targetUrl: "https://" + host + "/deploy" },
+      { ...item, id: 3, environment: "External", targetUrl: "https://git.example.org:443/deploy" },
+    ]),
+  });
+  await using screen = await render(f.panel());
+  await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
+  expect(
+    screen
+      .getByRole("button", { name: /Private staging/ })
+      .element()
+      .querySelector("[data-github-link-icon]"),
+  ).not.toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: /External/ })
+      .element()
+      .querySelector("[data-github-link-icon]"),
+  ).toBeNull();
+});
+
 it("loads jobs only on demand and confirms the exact attempt before rerunning", async () => {
   using f = setup({
     ...status,

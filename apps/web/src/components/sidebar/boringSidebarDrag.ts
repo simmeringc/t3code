@@ -53,11 +53,10 @@ export function planVisibleProjectMove(
 export function reservedBoringOrderKeys(
   threads: readonly Thread[],
   sorted: ReadonlyMap<string, string | null | undefined>,
-  manualOrder: Options,
+  options: BoringFolderOrderOptions,
 ) {
   const reserved = new Set<string>();
   for (const key of sorted.values()) if (key != null) reserved.add(key);
-  const options = { ...manualOrder, groupEnabled: true };
   for (const thread of threads) {
     if (thread.activeOrderKey != null) reserved.add(thread.activeOrderKey);
     if (
@@ -344,6 +343,7 @@ function allocate(
   reservedKeys: ReadonlySet<string>,
   now: number,
   lowerLimit?: string,
+  upperLimit?: string,
 ) {
   if (at < 0 || !units[at]?.ids.every((key) => writable.has(key))) return null;
   const canWrite = (unit: Unit) => unit.ids.every((id) => writable.has(id));
@@ -358,8 +358,12 @@ function allocate(
       left++
     ) {
       const right = left + width;
-      const upper = units[right]?.key ?? null;
-      let lower = units[left - 1]?.key ?? lowerLimit ?? null;
+      // Floated member keys can lie outside the group's top-level interval.
+      // Expand the writable run until it fits between both neighboring entries.
+      let upper = units[right]?.key ?? null;
+      let lower = units[left - 1]?.key ?? null;
+      if (lowerLimit != null && (lower === null || lower < lowerLimit)) lower = lowerLimit;
+      if (upperLimit != null && (upper === null || upper > upperLimit)) upper = upperLimit;
       if (lower !== null && upper !== null && lower >= upper) continue;
       const ids = units.slice(left, right).flatMap((unit) => unit.ids);
       const top = activeOrderKeyAt(now);
@@ -411,6 +415,7 @@ export function planBoringFolderDrop(input: {
         reservedKeys,
         manualOrder.now,
         blocks[indexOfBlock(to.ids) - 1]?.key,
+        blocks[indexOfBlock(to.ids) + 1]?.key,
       )
     : allocate(
         blocks,

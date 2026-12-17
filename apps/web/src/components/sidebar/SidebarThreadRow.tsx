@@ -1898,7 +1898,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
-        : outline
+        : outline && !compactOutline
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
           : "[contain-intrinsic-size:auto_--spacing(9)]",
     );

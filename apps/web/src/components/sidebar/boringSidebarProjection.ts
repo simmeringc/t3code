@@ -51,9 +51,7 @@ export function sidebarThreadLabel(
   return mask.thread(thread.title, threadKey(scopeThreadRef(thread.environmentId, thread.id)));
 }
 
-export function folderGroupSuggestions(
-  targets: readonly Thread[],
-  visible: readonly Thread[],
+function projectFolderResolver(
   projects: readonly EnvironmentProject[],
   settings: ProjectGroupingSettings,
 ) {
@@ -63,12 +61,34 @@ export function folderGroupSuggestions(
       folder.memberProjectRefs.map((ref) => [scopedProjectKey(ref), folder.key] as const),
     ),
   );
-  const folderOf = (thread: Thread) =>
-    folderByRef.get(scopedProjectKey(thread)) ?? scopedProjectKey(thread);
+  return (thread: Thread) => folderByRef.get(scopedProjectKey(thread)) ?? scopedProjectKey(thread);
+}
+
+export function folderGroupSuggestions(
+  targets: readonly Thread[],
+  visible: readonly Thread[],
+  projects: readonly EnvironmentProject[],
+  settings: ProjectGroupingSettings,
+) {
+  const folderOf = projectFolderResolver(projects, settings);
   const selected = new Set(targets.map(folderOf));
-  return listedThreadGroups(
-    selected.size === 1 ? visible.filter((thread) => selected.has(folderOf(thread))) : visible,
-  );
+  if (selected.size !== 1) return [];
+  return listedThreadGroups(visible.filter((thread) => selected.has(folderOf(thread))));
+}
+
+export function groupAssignments(
+  targets: readonly Thread[],
+  group: ThreadGroup,
+  projects: readonly EnvironmentProject[],
+  settings: ProjectGroupingSettings & { readonly boringSidebarEnabled: boolean },
+  newId: () => string,
+) {
+  if (!settings.boringSidebarEnabled) return targets.map((thread) => ({ thread, group }));
+  const folderOf = projectFolderResolver(projects, settings);
+  const selected = new Set(targets.map(folderOf));
+  if (selected.size === 1) return targets.map((thread) => ({ thread, group }));
+  const groups = new Map([...selected].map((key) => [key, { ...group, id: newId() }]));
+  return targets.map((thread) => ({ thread, group: groups.get(folderOf(thread))! }));
 }
 
 export function folderGroupDestinations(

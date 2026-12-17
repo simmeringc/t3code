@@ -70,6 +70,7 @@ import {
   resolveShortcutCommand,
   isZenModeToggleShortcut,
   isRecapToggleShortcut,
+  isBoringSidebarMultilineToggleShortcut,
   isBoringSidebarToggleShortcut,
   isDiffToggleShortcut,
   isTerminalClearShortcut,
@@ -1210,6 +1211,7 @@ function TerminalSessionViewport({
           isZenModeToggleShortcut(event, currentKeybindings, options) ||
           isRecapToggleShortcut(event, currentKeybindings, options) ||
           isBoringSidebarToggleShortcut(event, currentKeybindings, options) ||
+          isBoringSidebarMultilineToggleShortcut(event, currentKeybindings, options) ||
           // Match Sidebar's context, or a key it will reject skips the shell.
           isThreadNavigationShortcut(event, currentKeybindings, options)
         ) {

@@ -538,6 +538,32 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 }
 
+function readToggleTargets(
+  keys: readonly string[],
+  threads: ReadonlyMap<string, EnvironmentThreadShell>,
+) {
+  const visits = useUiStateStore.getState().threadLastVisitedAtById;
+  const eligible = keys.flatMap((key) => {
+    const thread = threads.get(key);
+    if (
+      !thread ||
+      (thread.lastVisitedAt !== undefined &&
+        !readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) ||
+      !canMarkLatestRunUnread(thread.latestRun) ||
+      !threadRuntimeCanArchive(thread.runtime) ||
+      thread.source.latestRunQuiet === true
+    )
+      return [];
+    const unread = hasUnseenCompletion({
+      ...thread,
+      lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, visits[key]),
+    });
+    return [{ thread, key, unread }];
+  });
+  const markRead = eligible.every((entry) => entry.unread);
+  return { eligible, markRead, targets: eligible.filter((entry) => entry.unread === markRead) };
+}
+
 const NO_DRAGGED_ORDER: readonly string[] = [];
 function resolveDraggedSettledOrder(
   drag: { readonly activeKey: string; readonly occurredAt: string },
@@ -2900,7 +2926,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         manualOrder,
         allThreadByKey,
         writable: reorderableKeys,
-        reservedKeys: reservedBoringOrderKeys(threads, activeKeysById, manualOrder),
+        reservedKeys: reservedBoringOrderKeys(threads, activeKeysById, {
+          ...manualOrder,
+          groupEnabled,
+          environmentGroupsEnabled: readEnvironmentThreadGroupsEnabled,
+        }),
         groupsEnabled: (t) => groupEnabled && readEnvironmentThreadGroupsEnabled(t.environmentId),
       });
     }
@@ -3194,7 +3224,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         const ref = scopeThreadRef(thread.environmentId, thread.id);
         const effective = manualOrder
-          ? resolveBoringFolderEffectiveSortKey(thread, { ...manualOrder, groupEnabled })
+          ? resolveBoringFolderEffectiveSortKey(thread, {
+              ...manualOrder,
+              groupEnabled,
+              environmentGroupsEnabled: readEnvironmentThreadGroupsEnabled,
+            })
           : activeKeysById.get(assignment.id);
         if (
           !(await run(
@@ -3365,6 +3399,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
+  const applyReadToggle = useStableCallback((plan: ReturnType<typeof readToggleTargets>) => {
+    for (const { thread } of plan.targets) {
+      const ref = scopeThreadRef(thread.environmentId, thread.id);
+      if (plan.markRead) {
+        const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
+        markThreadVisitedStable(
+          ref,
+          Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt,
+        );
+      } else markThreadUnreadStable(ref);
+    }
+    if (plan.eligible.length) removeFromSelection(plan.eligible.map((entry) => entry.key));
+  });
+
   const handleMultiSelectContextMenu = useStableCallback(
     async (position: { x: number; y: number }, source: ContextMenuSource) => {
       const api = readLocalApi();
@@ -3410,11 +3458,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         },
         messages,
       );
-      // Same rule as the single-thread menu: only a settled, completed run can be marked unread.
-      const markUnreadThreads = selectedThreads.filter(
-        (thread) =>
-          canMarkLatestRunUnread(thread.latestRun) && threadRuntimeCanArchive(thread.runtime),
-      );
+      const readToggle = readToggleTargets(threadKeys, threadByKeyRef.current);
+      const readShortcut = shortcutLabelForCommand(keybindings, "thread.toggleRead");
       // Presets sync across environments, so the first selected thread's stand for all.
       const menuOpenedAt = new Date();
       const snoozePresets = resolveSnoozePresets(
@@ -3460,11 +3505,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 label: gt`Settle (${{ count: settlingThreads.length }})`,
                 disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
               },
-              ...(markUnreadThreads.length > 0
+              ...(readToggle.targets.length > 0
                 ? [
                     {
-                      id: "mark-unread",
-                      label: gt`Mark unread (${{ count: markUnreadThreads.length }})`,
+                      id: readToggle.markRead ? "mark-read" : "mark-unread",
+                      label: readToggle.markRead
+                        ? gt`Mark read (${{ count: readToggle.targets.length }})`
+                        : gt`Mark unread (${{ count: readToggle.targets.length }})`,
+                      ...(readShortcut ? { detail: readShortcut } : {}),
                     },
                   ]
                 : []),
@@ -3508,6 +3556,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
+      if (clicked.value === "mark-read" || clicked.value === "mark-unread") {
+        const latest = readToggleTargets(threadKeys, threadByKeyRef.current);
+        if (latest.markRead === readToggle.markRead) applyReadToggle(latest);
+        return;
+      }
       const actionTargets =
         clicked.value === "unpin"
           ? pinnedSelectedThreads
@@ -3522,10 +3575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 })
               : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
-      if (
-        clicked.value !== "mark-unread" &&
-        !checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value), messages)
-      )
+      if (!checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value), messages))
         return;
       // Read again: a group can be renamed or removed while the menu is open.
       const joined = joinableGroups(selectedThreads)?.find(
@@ -3585,13 +3635,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
           ),
         );
-        clearSelection();
-        return;
-      }
-      if (clicked.value === "mark-unread") {
-        for (const thread of markUnreadThreads) {
-          markThreadUnread(scopeThreadRef(thread.environmentId, thread.id));
-        }
         clearSelection();
         return;
       }
@@ -4096,74 +4139,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return true;
       }
       if (command === "thread.toggleRead") {
-        const localLastVisitedAtById = useUiStateStore.getState().threadLastVisitedAtById;
-        const isEligibleForToggleRead = (targetThread: EnvironmentThreadShell) =>
-          (targetThread.lastVisitedAt === undefined ||
-            readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)) &&
-          canMarkLatestRunUnread(targetThread.latestRun) &&
-          threadRuntimeCanArchive(targetThread.runtime) &&
-          targetThread.source.latestRunQuiet !== true;
-        const isThreadUnreadNow = (targetThread: EnvironmentThreadShell, key: string) =>
-          hasUnseenCompletion({
-            ...targetThread,
-            lastVisitedAt: resolveThreadLastVisitedAt(
-              targetThread.lastVisitedAt,
-              localLastVisitedAtById[key],
-            ),
-          });
-        const markVisitedNow = (targetThread: EnvironmentThreadShell) => {
-          const completedAt = targetThread.latestRun?.completedAt ?? targetThread.updatedAt;
-          const visitedAt =
-            Date.parse(targetThread.updatedAt) > Date.parse(completedAt)
-              ? targetThread.updatedAt
-              : completedAt;
-          markThreadVisitedStable(
-            scopeThreadRef(targetThread.environmentId, targetThread.id),
-            visitedAt,
-          );
-        };
-        if (selectedKeys.length > 0) {
-          if (event !== null && blockConfirmationShortcut(event)) return true;
-          const eligible: Array<{
-            readonly key: string;
-            readonly thread: EnvironmentThreadShell;
-            readonly unread: boolean;
-          }> = [];
-          for (const key of selectedKeys) {
-            const targetThread = threadByKey.get(key);
-            if (targetThread && isEligibleForToggleRead(targetThread)) {
-              eligible.push({
-                key,
-                thread: targetThread,
-                unread: isThreadUnreadNow(targetThread, key),
-              });
-            }
-          }
-          if (eligible.length > 0) {
-            const markAllRead = eligible.every((entry) => entry.unread);
-            for (const entry of eligible) {
-              if (markAllRead) {
-                markVisitedNow(entry.thread);
-              } else if (!entry.unread) {
-                markThreadUnreadStable(scopeThreadRef(entry.thread.environmentId, entry.thread.id));
-              }
-            }
-            useThreadSelectionStore
-              .getState()
-              .removeFromSelection(eligible.map((entry) => entry.key));
-          }
-          return true;
-        }
-        if (focusedKey === null || !hasVisibleRow(focusedKey)) return false;
+        const keys = selectedKeys.length
+          ? selectedKeys
+          : focusedKey !== null && hasVisibleRow(focusedKey)
+            ? [focusedKey]
+            : [];
+        if (!keys.length) return false;
         if (event !== null && blockConfirmationShortcut(event)) return true;
-        const targetThread = threadByKey.get(focusedKey);
-        if (targetThread && isEligibleForToggleRead(targetThread)) {
-          if (isThreadUnreadNow(targetThread, focusedKey)) {
-            markVisitedNow(targetThread);
-          } else {
-            markThreadUnreadStable(scopeThreadRef(targetThread.environmentId, targetThread.id));
-          }
-        }
+        applyReadToggle(readToggleTargets(keys, threadByKey));
         return true;
       }
       if (selectedKeys.length > 1) return true;
@@ -4370,6 +4353,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               boringSidebarEnabled={boringSidebarEnabled}
               boringSidebarShortcutLabel={boringSidebarShortcutLabel}
               onToggleBoringSidebar={handleToggleBoringSidebar}
+              boringSidebarMultiline={folderRowsMultiline}
+              multilineShortcut={shortcutLabelForCommand(
+                keybindings,
+                "sidebar.toggleBoringMultiline",
+              )}
+              onToggleMultiline={() =>
+                void updateClientSettings({ boringSidebarMultilineRows: !folderRowsMultiline })
+              }
               projectScope={
                 <SidebarProjectScopeMenu
                   scopeGroups={scopeGroups}
