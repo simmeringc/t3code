@@ -81,6 +81,13 @@ it("keeps the shell shortcut, menu, sidebar and Appearance switch in sync", asyn
   await screen.getByRole("textbox", { name: "Terminal" }).click();
   await userEvent.keyboard(shortcut);
   await expect.element(live).toBeChecked();
+  const fullscreen = screen.getByRole("switch", { name: "Enter full screen in Zen mode" });
+  await expect.element(fullscreen).toBeChecked();
+  await fullscreen.click();
+  await expect.element(fullscreen).not.toBeChecked();
+  await screen.getByRole("button", { name: "Reset full screen in Zen mode to default" }).click();
+  await expect.element(fullscreen).toBeChecked();
+  await expect.element(live).toBeChecked();
   await expect.element(sidebar).toHaveAttribute("aria-pressed", "false");
   await userEvent.keyboard("{Escape}");
   await expect.element(exit).toBeVisible();

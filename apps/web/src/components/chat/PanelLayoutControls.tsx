@@ -1,10 +1,17 @@
 import {
   PanelBottomIcon,
   PanelRightIcon,
+  ShieldIcon,
   SquareMenuIcon,
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
+import {
+  useClientSettings,
+  useClientSettingsHydrationStatus,
+  updateClientSettings,
+} from "../../hooks/useSettings";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
@@ -32,6 +39,7 @@ export interface PanelLayoutControlsProps {
   threadPanelOpen: boolean;
   threadPanelPresentation: ThreadPanelPresentation;
   threadPanelPopoverHandle?: ReturnType<typeof PopoverCreateHandle>;
+  privacyShortcutLabel?: string | null;
   threadPanelShortcutLabel: string | null;
   rightPanelAvailable: boolean;
   rightPanelOpen: boolean;
@@ -40,6 +48,47 @@ export interface PanelLayoutControlsProps {
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
+}
+
+function PrivacyToggle({ shortcut }: { shortcut: string | null }) {
+  const gt = useGT();
+  const router = useRouter();
+  const enabled = useClientSettings((s) => s.privacyModeEnabled);
+  const hydration = useClientSettingsHydrationStatus();
+  const active = enabled || hydration === "failed";
+  const label = gt`Screen-share privacy mode`;
+  const tooltip = active
+    ? shortcut
+      ? gt`Turn off screen-share privacy mode (${{ shortcut }})`
+      : gt`Turn off screen-share privacy mode`
+    : shortcut
+      ? gt`Screen-share privacy mode (${{ shortcut }})`
+      : label;
+  return (
+    <SharedTooltipTrigger
+      label={tooltip}
+      side="bottom"
+      render={
+        <Toggle
+          variant="ghost"
+          size="sm"
+          pressed={active}
+          aria-label={label}
+          onPressedChange={(privacyModeEnabled) =>
+            void updateClientSettings({ privacyModeEnabled })
+          }
+          onContextMenu={(event) => {
+            event.preventDefault();
+            void router.navigate({ to: "/settings/general", hash: "privacy-mode" });
+          }}
+        >
+          <ShieldIcon
+            className={cn("size-4", active && "fill-current/25 text-success-foreground")}
+          />
+        </Toggle>
+      }
+    />
+  );
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
@@ -52,6 +101,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   threadPanelOpen,
   threadPanelPresentation,
   threadPanelPopoverHandle,
+  privacyShortcutLabel,
   threadPanelShortcutLabel,
   rightPanelAvailable,
   rightPanelOpen,
@@ -99,6 +149,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
+      {showThreadPanelControl && <PrivacyToggle shortcut={privacyShortcutLabel ?? null} />}
       {showThreadPanelControl ? threadPanelControl : null}
       {showTerminalControl ? (
         <SharedTooltipTrigger

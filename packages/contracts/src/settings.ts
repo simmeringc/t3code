@@ -451,6 +451,7 @@ export const ClientSettingsSchema = Schema.Struct({
   zenModeScope: ZenModeScope.pipe(
     Schema.withDecodingDefault(Effect.succeed("sidebars-and-right-panel" as const)),
   ),
+  zenModeFullScreen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   zenModeExpandChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
@@ -472,10 +473,10 @@ export const ClientSettingsSchema = Schema.Struct({
   usageActiveHoursEnd: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })).pipe(
     Schema.withDecodingDefault(Effect.succeed(24)),
   ),
-  recapSidebarBadgeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  recapAiHighlightsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  planBoardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  planBoardInferWorktrees: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  recapSidebarBadgeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  recapAiHighlightsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  planBoardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  planBoardInferWorktrees: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   recapPrewarmEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   livePortsTcpDiscoveryEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -610,6 +611,9 @@ export const ClientSettingsSchema = Schema.Struct({
   boringSidebarThreadGroups: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarManualOrder: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarFloatOnStateChange: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  boringSidebarFloatGroupedOnStateChange: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
   boringSidebarMultilineRows: Schema.Boolean.pipe(

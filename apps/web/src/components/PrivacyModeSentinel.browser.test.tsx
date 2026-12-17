@@ -39,6 +39,7 @@ import { makeThreadFixture } from "../test-fixtures";
 import { useThreadPopoutStore } from "../threadPopoutStore";
 import { openCommandPalette } from "../commandPaletteBus";
 import { CommandPalette } from "./CommandPalette";
+import { PanelLayoutControls } from "./chat/PanelLayoutControls";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ThreadPopoutHost } from "./ThreadPopoutHost";
 import { ThreadChipHoverCard } from "./ThreadChipHoverCard";
@@ -98,6 +99,7 @@ const group = { id: "group", name: "ZXQgroup" };
 const settings = {
   ...DEFAULT_CLIENT_SETTINGS,
   privacyModeEnabled: true,
+  planBoardEnabled: true,
   planBoardInferWorktrees: false,
   recapAiHighlightsEnabled: false,
   notificationMode: "notifications" as const,
@@ -178,6 +180,20 @@ it("updates mounted breadcrumbs, sidebar, linked tabs, palette and both document
       <CommandPalette>
         <div />
       </CommandPalette>
+      <PanelLayoutControls
+        terminalAvailable
+        terminalOpen={false}
+        terminalShortcutLabel={null}
+        threadPanelOpen={false}
+        threadPanelPresentation="inline"
+        threadPanelShortcutLabel={null}
+        rightPanelAvailable
+        rightPanelOpen={false}
+        rightPanelShortcutLabel={null}
+        onToggleThreadPanel={noop}
+        onToggleTerminal={noop}
+        onToggleRightPanel={noop}
+      />
       <ChatHeader
         activeThreadEnvironmentId={environmentId}
         activeThreadId={threadId}
@@ -289,9 +305,11 @@ it("updates mounted breadcrumbs, sidebar, linked tabs, palette and both document
   expect(document.title).toContain(mask.project(project.title, projectKey(projectRef)));
   expect(disclosures()).not.toContain("ZXQ");
   await page.viewport(390, 844);
-  const pill = screen.getByRole("button", { name: /Privacy on/ });
-  await expect.element(pill).toBeVisible();
-  expect(pill.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  const shield = screen.getByRole("button", { name: "Screen-share privacy mode" });
+  await expect.element(shield).toBeVisible();
+  await expect.element(shield).toHaveAttribute("aria-pressed", "true");
+  expect(shield.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  await expect.element(screen.getByRole("button", { name: /Privacy on/ })).not.toBeInTheDocument();
   await page.viewport(1440, 900);
   const actions = screen.getByRole("button", { name: /Thread actions for/ });
   const notices = stack.use(vi.spyOn(toastManager, "add"));
@@ -302,7 +320,8 @@ it("updates mounted breadcrumbs, sidebar, linked tabs, palette and both document
   await act(() => rename.current?.());
   const input = screen.getByRole("textbox", { name: "Thread title" });
   await expect.element(input).not.toBeInTheDocument();
-  await toggle(false);
+  await shield.click();
+  await expect.element(shield).toHaveAttribute("aria-pressed", "false");
   await expect.poll(() => document.title).toContain(thread.title);
   expect(child.document.title).toBe(thread.title);
   for (const value of [

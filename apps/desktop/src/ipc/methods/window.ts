@@ -653,55 +653,57 @@ export const revealThreadPopout = DesktopIpc.makeIpcMethod({
   }),
 });
 
-const htmlFullscreenStates = new WeakMap<
+type FullscreenOwner = "html" | "zen";
+const fullscreenStates = new WeakMap<
   Electron.BrowserWindow,
-  { owned: boolean; leaving: boolean }
+  { owners: Set<FullscreenOwner>; leaving: boolean }
 >();
 
-const htmlFullscreenState = (window: Electron.BrowserWindow) => {
-  const existing = htmlFullscreenStates.get(window);
+const fullscreenState = (window: Electron.BrowserWindow) => {
+  const existing = fullscreenStates.get(window);
   if (existing !== undefined) return existing;
-  const state = { owned: false, leaving: false };
+  const state = { owners: new Set<FullscreenOwner>(), leaving: false };
   window.on("leave-full-screen", () => {
-    // Leaving OS fullscreen any other way, such as F11, hands the window back to the user.
-    if (!state.leaving) state.owned = false;
+    // A manual exit hands the window back to the user. A queued re-entry keeps its owners.
+    if (!state.leaving) state.owners.clear();
     state.leaving = false;
   });
-  htmlFullscreenStates.set(window, state);
+  fullscreenStates.set(window, state);
   return state;
 };
 
-// The main window keeps HTML fullscreen inside itself so preview guests stay in their webview,
-// so the app's own fullscreen elements, such as chat videos, take the screen here.
-export const syncHtmlFullscreen = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.SYNC_HTML_FULLSCREEN_CHANNEL,
-  payload: Schema.Boolean,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.window.syncHtmlFullscreen")(function* (fullscreen, event) {
-    const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const main = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(main) ||
-      main.value.isDestroyed() ||
-      main.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
-    const window = main.value;
-    const state = htmlFullscreenState(window);
-    if (fullscreen) {
-      // macOS reports fullscreen until its exit animation ends, and Electron queues the re-entry.
-      if (state.owned || (window.isFullScreen() && !state.leaving)) return;
-      state.owned = true;
-      window.setFullScreen(true);
-    } else if (state.owned) {
-      state.owned = false;
-      state.leaving = window.isFullScreen();
-      window.setFullScreen(false);
-    }
-  }),
-});
+const syncFullscreen = (owner: FullscreenOwner, channel: string) =>
+  DesktopIpc.makeIpcMethod({
+    channel,
+    payload: Schema.Boolean,
+    result: Schema.Void,
+    handler: Effect.fn("desktop.ipc.window.syncFullscreen")(function* (fullscreen, event) {
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const main = yield* electronWindow.main;
+      if (
+        event === undefined ||
+        Option.isNone(main) ||
+        main.value.isDestroyed() ||
+        main.value.webContents.id !== event.sender.id
+      )
+        return;
+      const window = main.value;
+      const state = fullscreenState(window);
+      if (fullscreen) {
+        const alreadyOwned = state.owners.size > 0;
+        // macOS reports fullscreen until its exit animation ends, and Electron queues the re-entry.
+        if (!alreadyOwned && window.isFullScreen() && !state.leaving) return;
+        state.owners.add(owner);
+        if (!alreadyOwned) window.setFullScreen(true);
+      } else if (state.owners.delete(owner) && state.owners.size === 0) {
+        state.leaving = window.isFullScreen();
+        window.setFullScreen(false);
+      }
+    }),
+  });
+
+export const syncHtmlFullscreen = syncFullscreen("html", IpcChannels.SYNC_HTML_FULLSCREEN_CHANNEL);
+export const syncZenFullscreen = syncFullscreen("zen", IpcChannels.SYNC_ZEN_FULLSCREEN_CHANNEL);
 
 const PICKED_THEME_FILE_MAX_BYTES = 256 * 1024;
 

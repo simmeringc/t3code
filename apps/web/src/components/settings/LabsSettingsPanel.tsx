@@ -197,7 +197,13 @@ function BoringSidebarOrderingRows() {
     {
       ...setting("boring-sidebar-float-on-state-change"),
       field: "boringSidebarFloatOnStateChange",
-      description: gt`When a thread changes state, move it to the top of its group or folder. Turn this off to keep your manual order.`,
+      description: gt`Move an ungrouped thread to the top of its folder when its state changes.`,
+      disabled: !settings.boringSidebarManualOrder,
+    },
+    {
+      ...setting("boring-sidebar-float-grouped-on-state-change"),
+      field: "boringSidebarFloatGroupedOnStateChange",
+      description: gt`Move a thread to the top of its group when its state changes. The group stays in place.`,
       disabled: !settings.boringSidebarManualOrder,
     },
   ] as const;
@@ -239,7 +245,7 @@ function ThreadGroupsRow() {
       serverScoped
       {...searchableSetting("thread-groups")}
       settingKeys={["threadGroupsEnabled"]}
-      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.`}
+      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads stay separate until you group them.`}
       control={
         <ScopedSwitch
           settingKeys={["threadGroupsEnabled"]}

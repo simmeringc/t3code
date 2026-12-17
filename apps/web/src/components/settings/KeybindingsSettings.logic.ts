@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import {
   STATIC_KEYBINDING_COMMANDS,
   type ClientSettings,
@@ -389,7 +390,9 @@ export function buildKeybindingRows(
       previewLabels: [],
     });
   }
-  const rows = [...rowsById.values()];
+  const rows = [...rowsById.values()].filter(
+    (row) => !RECAP_AND_PLAN_BOARD_DEFERRED || row.command !== "recap.toggle",
+  );
 
   const rowsWithConflicts = rows.map((row) => {
     const conflicts = keybindingConflictLabels(
@@ -545,6 +548,7 @@ export function buildKeybindingCommandOptions(
   for (const binding of keybindings) {
     commands.add(binding.command);
   }
+  if (RECAP_AND_PLAN_BOARD_DEFERRED) commands.delete("recap.toggle");
   const labels = new Map<KeybindingCommand, string>();
   const label = (command: KeybindingCommand) => {
     const cached = labels.get(command);

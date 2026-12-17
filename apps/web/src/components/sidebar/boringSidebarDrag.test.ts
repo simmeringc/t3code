@@ -9,6 +9,7 @@ import { sidebarMarkerId, type SidebarListItem } from "../Sidebar.logic";
 import { projectBoringFolder } from "./boringSidebarProjection";
 import {
   boringMoveNeighbor,
+  beforeGroup,
   indexBoringFolders,
   isBoringOptimisticDropReleased,
   planBoringFolderDrop,
@@ -116,7 +117,7 @@ it("requires every collapsed member, keeps header moves within siblings and rese
   const over = boringMoveNeighbor(folder, closed!.id, "down")!;
   expect(over).toBe(open!.id);
   expect(boringMoveNeighbor(folder, key(c), "down")).toBeUndefined();
-  expect(boringMoveNeighbor(folder, over, "down")).toBeUndefined();
+  expect(boringMoveNeighbor(folder, over, "down")).toBe(key(d));
   reservedKeys.add(pinOrderKeyBetween("q", null)!);
   const moved = plan(closed!.id, over)!;
   expect(moved.plan.assignments.map((a) => a.id)).toEqual([key(a), key(b)]);
@@ -126,6 +127,26 @@ it("requires every collapsed member, keeps header moves within siblings and rese
   writable.delete(key(b));
   expect(plan(closed!.id, over)).toBeNull();
 });
+it("places loose rows between groups or at the top and moves headings past loose siblings", () => {
+  const a = row("a", "b", "a"),
+    b = row("b", "f", "b"),
+    c = row("c", "q");
+  const { folder, plan } = setup([a, b, c]);
+  const heading = folder.outlines[1]!.id;
+  const top = plan(key(c), folder.folderRowId)!;
+  expect(top.target.activeOrder).toEqual([key(c), key(a), key(b)]);
+  expect(top.group).toBeUndefined();
+  expect(top.plan.assignments[0]!.orderKey < "b").toBe(true);
+  expect(boringMoveNeighbor(folder, key(c), "up")).toBe(beforeGroup(heading));
+  const middle = plan(key(c), beforeGroup(heading))!;
+  expect(middle.target.activeOrder).toEqual([key(a), key(c), key(b)]);
+  const next = middle.plan.assignments[0]!.orderKey;
+  expect(next > "b" && next < "f").toBe(true);
+  expect(plan(heading, key(c))?.target.activeOrder).toEqual(middle.target.activeOrder);
+  expect(plan(key(c), heading)?.group?.to?.id).toBe("b");
+  expect(plan(key(a), folder.folderRowId)?.group).toEqual({ from: "a", to: null });
+});
+
 it("allows the final member to leave and blocks a departure with an unwritable heir", () => {
   const a = row("a", "b", "g"),
     b = row("b", "f", "g");

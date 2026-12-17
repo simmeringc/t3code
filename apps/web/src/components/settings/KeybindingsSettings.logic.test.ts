@@ -22,27 +22,27 @@ import {
 } from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
-  it("offers privacy mode without assigning a shortcut until the user binds it", () => {
+  it("offers the macOS privacy shortcut and allows rebinding", () => {
     const rows = buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, "MacIntel");
     expect(filterKeybindingRows(rows, "screen-share privacy", undefined, "MacIntel")).toMatchObject(
-      [{ command: "privacy.toggle", isUnassigned: true, binding: null, defaultKey: null }],
+      [{ command: "privacy.toggle", isUnassigned: false, when: "isMac" }],
     );
     const bound = compileResolvedKeybindingsConfig([
       { command: "privacy.toggle", key: "mod+shift+p" },
     ]);
     expect(
       buildKeybindingRows(bound, "MacIntel").find((row) => row.command === "privacy.toggle"),
-    ).toMatchObject({ isUnassigned: false, defaultKey: null });
+    ).toMatchObject({ isUnassigned: false, key: "mod+shift+p" });
   });
 
-  it("finds the Recap command by its display name after rebinding", () => {
+  it("hides the deferred Recap command even after rebinding", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([{ command: "recap.toggle", key: "mod+i" }]),
       "MacIntel",
     );
     expect(
       filterKeybindingRows(rows, "Command Center", undefined, "MacIntel").map((row) => row.command),
-    ).toEqual(["recap.toggle"]);
+    ).toEqual([]);
   });
 
   it("finds a shortcut by the label its row shows", () => {

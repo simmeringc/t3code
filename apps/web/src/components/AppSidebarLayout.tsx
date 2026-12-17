@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -351,7 +352,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   const disposers = [
     registerPrivacyShellCommands(),
     registerZenShellCommands(),
-    registerRecapShellCommands(),
+    ...(RECAP_AND_PLAN_BOARD_DEFERRED ? [] : [registerRecapShellCommands()]),
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
@@ -371,10 +372,14 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
+function RecapCommandCenter() {
+  useRecapQuietPrewarm();
+  return <CommandCenterOverlay />;
+}
+
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
-  useRecapQuietPrewarm();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar } = useSidebar();
@@ -594,7 +599,7 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        <CommandCenterOverlay />
+        {!RECAP_AND_PLAN_BOARD_DEFERRED && <RecapCommandCenter />}
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

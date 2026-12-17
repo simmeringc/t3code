@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -72,7 +73,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "sidebar.toggle",
   "privacy.toggle",
   "workspace.toggleZen",
-  "recap.toggle",
+  ...(RECAP_AND_PLAN_BOARD_DEFERRED ? [] : ["recap.toggle" as const]),
   "sidebar.toggleBoring",
   "project.addLocal",
   "rightPanel.toggle",

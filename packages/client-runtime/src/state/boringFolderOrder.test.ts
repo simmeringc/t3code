@@ -61,18 +61,31 @@ describe("Boring folder placement", () => {
   const child = row("child", { group, createdAt: at(-2000) });
   const other = row("other", { group: { id: "h", name: "Other" }, createdAt: at(-3000) });
 
-  it("floats a moved child only inside its block and keeps groups above newer flat rows", () => {
+  it("compares loose keys with group anchors without splitting members", () => {
+    const first = { ...origin, ...manual, activeOrderKey: "b" };
+    const second = { ...child, ...manual, activeOrderKey: "q" };
+    const flat = row("flat", { ...manual, activeOrderKey: "d" });
+    const last = { ...other, ...manual, activeOrderKey: "f" };
+    expect(
+      orderBoringFolderThreads([last, second, flat, first], {
+        ...options,
+        floatOnStateChange: false,
+      }),
+    ).toEqual([first, second, flat, last]);
+  });
+
+  it("floats a moved child only inside its block and interleaves newer flat rows", () => {
     const first = { ...origin, ...manual, activeOrderKey: "m" };
     const second = { ...child, ...manual };
     const flat = row("flat", { createdAt: at(0) });
     const rows = Object.freeze([second, flat, first, other]);
-    expect(orderBoringFolderThreads(rows, options)).toEqual([other, first, second, flat]);
+    expect(orderBoringFolderThreads(rows, options)).toEqual([flat, other, first, second]);
     expect(
       orderBoringFolderThreads(rows, {
         ...options,
         observedFloatAt: (thread) => (thread === second ? now : undefined),
       }),
-    ).toEqual([other, second, first, flat]);
+    ).toEqual([flat, other, second, first]);
     const completed = { ...second, latestRun: ready.latestRun };
     expect(orderBoringFolderThreads([completed, first, other], options)).toEqual([
       other,
@@ -85,6 +98,23 @@ describe("Boring folder placement", () => {
         floatOnStateChange: false,
       }),
     ).toEqual([other, first, completed]);
+  });
+
+  it("floats grouped and ungrouped rows independently without moving a group", () => {
+    const first = { ...origin, ...manual, activeOrderKey: "m" };
+    const second = { ...child, ...manual, latestRun: ready.latestRun };
+    const flat = row("flat", { ...manual, activeOrderKey: "p" });
+    const done = row("done", { ...manual, activeOrderKey: "q", latestRun: ready.latestRun });
+    const order = (floatOnStateChange: boolean, floatGroupedOnStateChange: boolean) =>
+      orderBoringFolderThreads([done, second, first, flat], {
+        ...options,
+        floatOnStateChange,
+        floatGroupedOnStateChange,
+      });
+    expect(order(false, false)).toEqual([first, second, flat, done]);
+    expect(order(true, false)).toEqual([done, first, second, flat]);
+    expect(order(false, true)).toEqual([second, first, flat, done]);
+    expect(order(true, true)).toEqual([done, second, first, flat]);
   });
 
   it("retains inactive origins until they actually leave the folder group", () => {

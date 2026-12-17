@@ -40,6 +40,7 @@ import {
   probeRemoteEditors,
   readMedia,
   syncHtmlFullscreen,
+  syncZenFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
 
@@ -465,6 +466,40 @@ describe("syncHtmlFullscreen", () => {
     return { window, setFullScreen, finishExit, layer };
   };
   const fromMainRenderer = { sender: { id: 1 } };
+
+  it.effect(
+    "shares fullscreen between Zen and HTML until the last owner exits, including during macOS re-entry",
+    () => {
+      const { window, setFullScreen, finishExit, layer } = fullscreenWindow(false, {
+        animatedExit: true,
+      });
+      return Effect.gen(function* () {
+        yield* syncZenFullscreen.handler(true, { sender: { id: 2 } });
+        assert.isFalse(window.isFullScreen());
+        yield* syncZenFullscreen.handler(true, fromMainRenderer);
+        yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
+        yield* syncZenFullscreen.handler(false, fromMainRenderer);
+        assert.deepEqual(setFullScreen.mock.calls, [[true]]);
+        yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
+        yield* syncZenFullscreen.handler(true, fromMainRenderer);
+        finishExit();
+        assert.isTrue(window.isFullScreen());
+        yield* syncZenFullscreen.handler(false, fromMainRenderer);
+        finishExit();
+        assert.isFalse(window.isFullScreen());
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("leaves user-owned fullscreen alone on Zen exit", () => {
+    const { window, setFullScreen, layer } = fullscreenWindow(true);
+    return Effect.gen(function* () {
+      yield* syncZenFullscreen.handler(true, fromMainRenderer);
+      yield* syncZenFullscreen.handler(false, fromMainRenderer);
+      assert.isTrue(window.isFullScreen());
+      assert.strictEqual(setFullScreen.mock.calls.length, 0);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("takes the screen for the app's own fullscreen element and gives it back", () => {
     const { window, layer } = fullscreenWindow(false);

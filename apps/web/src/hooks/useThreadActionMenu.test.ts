@@ -136,6 +136,10 @@ vi.mock("./useCopyToClipboard", () => ({
 vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => recordEffect("draft"),
 }));
+vi.mock("./usePrivacyMask", async () => {
+  const { createPrivacyMasker } = await import("@t3tools/shared/privacyMask");
+  return { getPrivacyMasker: () => createPrivacyMasker({ enabled: false, maskPaths: false }) };
+});
 vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({

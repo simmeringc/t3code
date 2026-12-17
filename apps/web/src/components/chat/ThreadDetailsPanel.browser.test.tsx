@@ -472,7 +472,7 @@ it("lists a linked issue when the project root is not a repository", async () =>
     .toBeInTheDocument();
 });
 
-it("hides the project plan for scratch projects and preserves the row choice when Plans is disabled", async () => {
+it("hides deferred Plans even with saved preferences and preserves the row choice", async () => {
   using stack = new DisposableStack();
   const initial = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(initial));
@@ -485,7 +485,7 @@ it("hides the project plan for scratch projects and preserves the row choice whe
   using fixture = setup({ workspaceRoot: "/repo", folder: "/repo" });
   await using screen = await render(<Panel fixture={fixture} />);
   const row = page.getByRole("button", { name: /^Project plan/ });
-  await expect.element(row).toBeVisible();
+  await expect.element(row).not.toBeInTheDocument();
   __setClientSettingsForTests({ ...settings, planBoardEnabled: false });
   await screen.rerender(<Panel fixture={fixture} worktreePath={null} />);
   await expect.element(row).not.toBeInTheDocument();

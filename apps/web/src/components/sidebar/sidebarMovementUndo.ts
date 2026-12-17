@@ -318,6 +318,7 @@ function reservedKeysForUndo() {
     {
       now: Date.now(),
       floatOnStateChange: getClientSettings().boringSidebarFloatOnStateChange,
+      floatGroupedOnStateChange: getClientSettings().boringSidebarFloatGroupedOnStateChange,
     },
   );
 }

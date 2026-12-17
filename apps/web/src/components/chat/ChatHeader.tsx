@@ -1,4 +1,3 @@
-import { PrivacyModeBannerPill } from "../PrivacyModeBannerPill";
 import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { getPrivacyMasker, usePrivacyMask } from "~/hooks/usePrivacyMask";
 import {
@@ -334,7 +333,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? "pr-18" : "pr-36 sm:pr-32",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -492,7 +491,6 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      <PrivacyModeBannerPill keybindings={keybindings} />
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

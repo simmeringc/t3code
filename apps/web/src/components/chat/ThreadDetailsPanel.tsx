@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { projectKey } from "@t3tools/client-runtime/state/entities";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type {
@@ -119,7 +120,9 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const mask = usePrivacyMask();
-  const planBoardEnabled = useClientSettings((s) => s.planBoardEnabled);
+  const planBoardEnabled = useClientSettings(
+    (s) => !RECAP_AND_PLAN_BOARD_DEFERRED && s.planBoardEnabled,
+  );
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);

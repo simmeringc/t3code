@@ -817,11 +817,11 @@ describe("composer and pull request shortcuts", () => {
     );
   });
 
-  it("matches macOS Hyper+U (Dead key and Option glyph) to thread.toggleRead", () => {
-    for (const key of ["Dead", "¨"]) {
-      const hyperU = event({
+  it("matches macOS Hyper+X (Option and Option+Shift glyphs) to thread.toggleRead", () => {
+    for (const key of ["x", "≈", "˛"]) {
+      const hyperX = event({
         key,
-        code: "KeyU",
+        code: "KeyX",
         metaKey: true,
         ctrlKey: true,
         altKey: true,
@@ -829,7 +829,7 @@ describe("composer and pull request shortcuts", () => {
       });
 
       assert.strictEqual(
-        resolveShortcutCommand(hyperU, DEFAULT_RESOLVED_KEYBINDINGS, {
+        resolveShortcutCommand(hyperX, DEFAULT_RESOLVED_KEYBINDINGS, {
           platform: "MacIntel",
           context: { isDesktop: true, terminalFocus: true },
         }),
@@ -841,7 +841,7 @@ describe("composer and pull request shortcuts", () => {
         platform: "MacIntel",
         context: { isDesktop: true },
       }),
-      "⌃⌥⇧⌘U",
+      "⌃⌥⇧⌘X",
     );
   });
 
@@ -899,11 +899,11 @@ describe("composer and pull request shortcuts", () => {
     }
   });
 
-  it("matches Hyper+I by glyph or physical key only on macOS", () => {
+  it("binds privacy to Hyper+H on macOS and retires the old shortcuts", () => {
     for (const [key, code] of [
-      ["ˆ", "KeyI"],
-      ["Dead", "KeyI"],
-      ["I", "KeyI"],
+      ["Ó", "KeyH"],
+      ["˙", "KeyH"],
+      ["H", "KeyH"],
     ] as const) {
       const chord = event({
         key,
@@ -913,14 +913,33 @@ describe("composer and pull request shortcuts", () => {
         altKey: true,
         shiftKey: true,
       });
-      assert.isTrue(
-        isRecapToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+      assert.strictEqual(
+        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
           platform: "MacIntel",
           context: { terminalFocus: true },
         }),
+        "privacy.toggle",
       );
+      assert.notEqual(
+        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux" }),
+        "privacy.toggle",
+      );
+    }
+    for (const key of ["i", "u"]) {
+      const chord = event({
+        key,
+        code: "Key" + key.toUpperCase(),
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
       assert.isFalse(
-        isRecapToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux x86_64" }),
+        isRecapToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
+      );
+      assert.notEqual(
+        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
+        "thread.toggleRead",
       );
     }
   });

@@ -360,6 +360,27 @@ export function AppearanceSettingsPanel() {
           }
         />
         <SettingsRow
+          {...searchableSetting("zen-mode-full-screen")}
+          description={gt`On desktop, take the main window full screen while Zen mode is on. Pop-out windows stay unchanged.`}
+          resetAction={
+            settings.zenModeFullScreen !== DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset full screen in Zen mode to default`}
+                onClick={() =>
+                  updateSettings({ zenModeFullScreen: DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.zenModeFullScreen}
+              onCheckedChange={(checked) => updateSettings({ zenModeFullScreen: checked })}
+              aria-label={gt`Enter full screen in Zen mode`}
+            />
+          }
+        />
+        <SettingsRow
           {...searchableSetting("zen-mode-expand-chat")}
           description={gt`Use Wide instead of Comfortable while Zen mode is on. Full width stays unchanged.`}
           resetAction={

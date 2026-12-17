@@ -14,6 +14,7 @@ import {
 import {
   applyBoringFolderDrop,
   boringMoveNeighbor,
+  isFolderTarget,
   createBoringSidebarCollisionDetection,
   focusBoringRow,
   indexBoringFolders,
@@ -210,6 +211,7 @@ import {
   useServerConfigs,
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
+  readThreadShells,
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -605,7 +607,10 @@ function useBoringOrder(input: Parameters<typeof useSidebarThreads>[0], wakeCloc
   const manual =
     useClientSettings((s) => s.boringSidebarManualOrder) && input.folderGroups !== null;
   const floatOnStateChange = useClientSettings((s) => s.boringSidebarFloatOnStateChange);
-  const enabled = manual && floatOnStateChange;
+  const floatGroupedOnStateChange = useClientSettings(
+    (s) => s.boringSidebarFloatGroupedOnStateChange,
+  );
+  const enabled = manual && (floatOnStateChange || floatGroupedOnStateChange);
   const ids = enabled ? input.connectedEnvironmentIds : [];
   const generations = useAtomValue(liveGenerations(environmentIdsKey(ids)));
   const [observe] = useState(createFolderObserver);
@@ -637,7 +642,7 @@ function useBoringOrder(input: Parameters<typeof useSidebarThreads>[0], wakeCloc
     );
     return () => window.clearTimeout(timer);
   }, [nextDeadline]);
-  return manual ? { ...observation, floatOnStateChange } : null;
+  return manual ? { ...observation, floatOnStateChange, floatGroupedOnStateChange } : null;
 }
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
@@ -2972,11 +2977,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
   const planDrop = (activeKey: string, overId: string) => {
     const folder = folderRows?.get(activeKey);
-    if (
-      folder &&
-      manualOrder &&
-      (folderRows?.has(overId) || ungroupedSlot(folder, activeKey) === overId)
-    ) {
+    if (folder && manualOrder && isFolderTarget(folder, activeKey, overId)) {
       return planBoringFolderDrop({
         folder,
         activeKey,
@@ -3136,9 +3137,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ...(folder
         ? {
             folderKey: folder.folderKey,
-            folderCanonicalKeys: folder.groups
-              .flatMap((b) => b.members.map(threadShellKey))
-              .concat(folder.ungrouped.map(threadShellKey)),
+            folderCanonicalKeys: folder.entries.flatMap((entry) =>
+              entry.kind === "group"
+                ? entry.members.map(threadShellKey)
+                : [threadShellKey(entry.thread)],
+            ),
           }
         : {}),
       key: activeKey,
@@ -3868,9 +3871,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
                 isPoppedOut: wasPoppedOut,
-                ...(threadKey === routeThreadKey
-                  ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
-                  : {}),
+                shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
                 supports: {
                   settlement: configLoaded,
                   snooze: configLoaded,
@@ -4796,6 +4797,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           inProjectFolder={navigationParent !== undefined}
+                          folderRowsMultiline={folderRowsMultiline}
                           {...outlineRowStyle(outline, thread, groupTintEnabled, singleProject)}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
@@ -4994,12 +4996,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }}
                           onEdit={(kind) => {
                             const members = threadGroupEditTargets(threads, outline.group.id);
-                            if (checkThreadOperations(members, undefined, messages))
-                              openThreadGroupDialog({
-                                kind,
-                                group: outline.group,
-                                threads: members,
-                              });
+                            if (!checkThreadOperations(members, undefined, messages)) return;
+                            if (kind === "dissolve") {
+                              const targets = readThreadShells().filter(
+                                (thread) => thread.group?.id === outline.group.id,
+                              );
+                              void setThreadGroups(ungrouped(targets));
+                              return;
+                            }
+                            openThreadGroupDialog({
+                              kind,
+                              group: outline.group,
+                              threads: members,
+                            });
                           }}
                         />,
                       );

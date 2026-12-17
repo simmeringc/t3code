@@ -1,3 +1,4 @@
+import { useDroppable } from "@dnd-kit/core";
 import { projectKey } from "@t3tools/client-runtime/state/entities";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -86,6 +87,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     folderSection(props.draggedProject) === folderSection(group);
   if (dragOver && !canDrop) setDragOver(null);
   const rowId = sidebarFolderRowId(group.projectKey);
+  const { setNodeRef, isOver } = useDroppable({ id: rowId });
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
   const dot = hasHiddenThreads
@@ -109,6 +111,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     >
       <button
         type="button"
+        ref={setNodeRef}
         data-sidebar-row={rowId}
         data-project-folder={group.projectKey}
         aria-expanded={!collapsed}
@@ -139,7 +142,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           setDragOver(null);
           props.onDropProject(group, dropEdge(event.currentTarget, event.clientY));
         }}
-        data-drop-edge={dragOver ?? undefined}
+        data-drop-edge={isOver ? "after" : (dragOver ?? undefined)}
         onClick={() => props.onToggle(group)}
         onContextMenu={(event) => {
           event.preventDefault();

@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { useGT } from "gt-react";
 import { FolderTreeIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -118,7 +119,9 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        <RecapSidebarHeaderButton Button={SidebarHeaderIconButton} />
+        {!RECAP_AND_PLAN_BOARD_DEFERRED && (
+          <RecapSidebarHeaderButton Button={SidebarHeaderIconButton} />
+        )}
         {hasProjects || boringSidebarEnabled ? (
           <SidebarHeaderIconButton
             label={boringSidebarAriaLabel}

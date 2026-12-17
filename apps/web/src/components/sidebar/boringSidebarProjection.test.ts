@@ -16,6 +16,7 @@ import {
   createBoringFolderProjector,
   createFolderObserver,
   folderGroupDestinations,
+  folderGroupSuggestions,
   outlineRowStyle,
   projectBoringFolder,
   sidebarGroupLabel,
@@ -58,6 +59,22 @@ function input(threads: readonly Thread[], folderKey = "env:1::/tmp/a:b") {
 }
 
 describe("Boring folder projection", () => {
+  it("offers only live folder groups for suggestions and same-name reuse", () => {
+    const target = row("target");
+    const localGroup = row("here", { group });
+    const other = row("other", {
+      projectId: ProjectId.make("other"),
+      group: { ...group, id: "other" },
+    });
+    const settled = row("settled", { group: other.group, settledOverride: "settled" });
+    const settings = {
+      sidebarProjectGroupingMode: "separate" as const,
+      sidebarProjectGroupingOverrides: {},
+    };
+    expect(folderGroupSuggestions([target], [target, other, settled], [], settings)).toEqual([]);
+    expect(folderGroupSuggestions([target], [localGroup, other], [], settings)).toEqual([group]);
+  });
+
   it("keeps each slice of a shared group independent across paths and scratch folders", () => {
     const a = row("a", { group });
     const b = row("b", { group });
@@ -100,6 +117,22 @@ describe("Boring folder projection", () => {
       result.layoutKeyPart,
     );
   });
+  it("interleaves loose rows and whole groups at the preview boundary", () => {
+    const loose = Array.from({ length: cap - 1 }, (_, i) =>
+      row("flat" + i, { activeOrderKey: "b" + i }),
+    );
+    const block = members("block", 3).map((thread) => ({ ...thread, activeOrderKey: "m" }));
+    const tail = row("tail", { activeOrderKey: "z" });
+    const projected = projectBoringFolder({
+      ...input([...block, tail, ...loose]),
+      manualOrder: manual,
+    });
+    expect(projected.visibleThreads).toEqual([...loose, ...block]);
+    expect(projected.hiddenThreads).toEqual([tail]);
+    expect(projected.items[cap - 1]?.kind).toBe("group");
+    expect(projected.showMoreCount).toBe(1);
+  });
+
   it("charges one slot for a closed group and never splits an open block", () => {
     const first = members("first", cap - 2);
     const closed = members("closed", cap + 1);

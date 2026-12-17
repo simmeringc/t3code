@@ -8,6 +8,8 @@ import {
   type ThreadGroup,
 } from "@t3tools/contracts";
 
+export const AUTOMATIC_THREAD_GROUPS = false;
+
 const NAME_MAX_LENGTH = 80;
 
 /** A thread title as a group name: one line, within the length limit, never empty. */

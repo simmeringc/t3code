@@ -31,6 +31,7 @@ import { ensureLocalApi } from "../../localApi";
 import * as Effect from "effect/Effect";
 import { THREAD_CONTEXT_DROP_EVENT, useThreadContextDragGhost } from "../chat/threadContextDrag";
 import Sidebar from "../Sidebar";
+import { ThreadGroupDialogHost, openThreadGroupDialog } from "../ThreadGroupDialog";
 import { SidebarProvider } from "../ui/sidebar";
 
 function seed<A>(stack: DisposableStack, atom: Atom.Atom<A>, value: A) {
@@ -155,6 +156,30 @@ async function over(element: HTMLElement) {
   await userEvent.hover(page.elementLocator(element), { force: true });
 }
 
+it("creates a separate group when a typed name exists only in another project", async () => {
+  using stack = new DisposableStack();
+  const source = make("one", "b");
+  const foreign = make("foreign", "d", { projectId: second.id, group });
+  const { write } = setup(stack, [source, foreign]);
+  seed(stack, environmentThreadShells.threadShellsAtom, [source, foreign]);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <ThreadGroupDialogHost />
+    </AppAtomRegistryProvider>,
+  );
+  await act(() => openThreadGroupDialog({ kind: "add", threads: [source] }));
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Group name" }).fill(group.name);
+  await expect
+    .element(dialog.getByRole("button", { name: group.name, exact: true }))
+    .not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Create group" }).click();
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+  expect(write.mock.calls[0]![0].input.group.name).toBe(group.name);
+  expect(write.mock.calls[0]![0].input.group.id).not.toBe(group.id);
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
 it("rejects the foreign body, confirms the header and hands an outside drop to the composer", async () => {
   using stack = new DisposableStack();
   const source = make("one", "b"),
@@ -186,6 +211,39 @@ it("rejects the foreign body, confirms the header and hands an outside drop to t
   expect(drop).toHaveBeenCalledOnce();
   expect(write).not.toHaveBeenCalled();
 });
+
+it.each(["folder", "edge"])(
+  "drops above the first group via its %s without joining",
+  async (target) => {
+    using stack = new DisposableStack();
+    const member = make("member", "b", { group });
+    const loose = make("loose", "d");
+    const { write } = setup(stack, [member, loose]);
+    await using screen = await render(view());
+    const heading = screen.container.querySelector<HTMLElement>(
+      "[data-sidebar-row^='group:folder:']",
+    )!;
+    await pickup(row(loose));
+    if (target === "folder")
+      await over(headers().find((h) => h.dataset.sidebarRow === heading.dataset.sidebarParent)!);
+    else
+      await userEvent.hover(page.elementLocator(heading), {
+        position: { x: 30, y: 2 },
+        force: true,
+      });
+    await commands.pointerUp();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+    expect(write.mock.calls[0]![0].input.orderKey < "b").toBe(true);
+    expect(threadEnvironment.setGroup.run).not.toHaveBeenCalled();
+    expect(
+      Array.from(screen.container.querySelectorAll("[data-sidebar-row]"), (node) =>
+        node.getAttribute("data-sidebar-row"),
+      ).filter(
+        (id) => id === key(loose) || id === heading.dataset.sidebarRow || id === key(member),
+      ),
+    ).toEqual([key(loose), heading.dataset.sidebarRow, key(member)]);
+  },
+);
 
 it("reorders within a folder and floats a newly active member after acknowledgement", async () => {
   using stack = new DisposableStack();

@@ -45,7 +45,9 @@ interface ObservationOptions {
 
 export interface BoringFolderOrderOptions extends ObservationOptions {
   readonly floatOnStateChange: boolean;
+  readonly floatGroupedOnStateChange?: boolean;
   readonly groupEnabled: boolean;
+  readonly environmentGroupsEnabled?: (id: EnvironmentThreadShell["environmentId"]) => boolean;
   readonly observedFloatAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly deferCompletion?: (thread: EnvironmentThreadShell) => boolean;
   /** Supply the logical project key for folders spanning multiple machines. */
@@ -67,7 +69,13 @@ export function resolveBoringFolderEffectiveSortKey(
   options: BoringFolderOrderOptions,
 ) {
   const key = thread.activeOrderKey;
-  if (!options.floatOnStateChange) {
+  const float =
+    options.groupEnabled &&
+    thread.group &&
+    options.environmentGroupsEnabled?.(thread.environmentId) !== false
+      ? (options.floatGroupedOnStateChange ?? options.floatOnStateChange)
+      : options.floatOnStateChange;
+  if (!float) {
     return key ?? activeOrderKeyAt(anchorTimestamp(thread));
   }
   const durable = resolveDurableStateFloatTimestamp(
@@ -153,6 +161,7 @@ function blockAnchor(
 }
 
 export interface BoringFolderGroupBlock<T extends EnvironmentThreadShell> {
+  readonly kind: "group";
   readonly groupId: string;
   readonly anchorKey: string;
   readonly members: T[];
@@ -163,11 +172,33 @@ export function orderBoringFolderBlocks<T extends EnvironmentThreadShell>(
   options: BoringFolderOrderOptions,
   context: readonly EnvironmentThreadShell[] = [],
 ): {
+  readonly entries: (
+    | BoringFolderGroupBlock<T>
+    | { kind: "thread"; thread: T; anchorKey: string }
+  )[];
   readonly groups: BoringFolderGroupBlock<T>[];
   readonly ungrouped: T[];
 } {
-  const groups = options.groupEnabled ? threadGroups(active) : new Map<string, T[]>();
-  if (!groups.size) return { groups: [], ungrouped: boringFolderUngroupedOrder(active, options) };
+  const grouped = (thread: T) =>
+    options.groupEnabled &&
+    thread.group != null &&
+    options.environmentGroupsEnabled?.(thread.environmentId) !== false;
+  const groups = threadGroups(active.filter(grouped));
+  const looseOptions = { ...options, groupEnabled: false };
+  const loose = active
+    .filter((thread) => !grouped(thread))
+    .map((thread) => {
+      const key = resolveBoringFolderEffectiveSortKey(thread, looseOptions);
+      return { key, thread, entry: { kind: "thread" as const, thread, anchorKey: key } };
+    });
+  if (!groups.size) {
+    loose.sort(comparePlacement);
+    return {
+      entries: loose.map((row) => row.entry),
+      groups: [],
+      ungrouped: loose.map((row) => row.thread),
+    };
+  }
 
   const folderKey = options.folderKey ?? scopedProjectKey;
   const folders = new Set(active.map(folderKey));
@@ -191,21 +222,27 @@ export function orderBoringFolderBlocks<T extends EnvironmentThreadShell>(
     if (extra) extra.push(thread);
     else anchors.set(thread.group.id, [thread]);
   }
-  const blocks = Array.from(groups, ([groupId, members]) => ({
-    groupId,
-    ...blockAnchor(members, anchors.get(groupId) ?? [], options.floatOnStateChange),
-    members,
-  })).sort(comparePlacement);
+  const blocks = Array.from(groups, ([groupId, members]) => {
+    const anchor = blockAnchor(
+      members,
+      anchors.get(groupId) ?? [],
+      options.floatGroupedOnStateChange ?? options.floatOnStateChange,
+    );
+    return {
+      ...anchor,
+      entry: {
+        kind: "group" as const,
+        groupId,
+        anchorKey: anchor.key,
+        members: boringFolderMemberOrder(members, options),
+      },
+    };
+  });
+  const entries = [...blocks, ...loose].sort(comparePlacement).map((row) => row.entry);
   return {
-    groups: blocks.map((block) => ({
-      groupId: block.groupId,
-      anchorKey: block.key,
-      members: boringFolderMemberOrder(block.members, options),
-    })),
-    ungrouped: boringFolderUngroupedOrder(
-      active.filter((thread) => !thread.group),
-      options,
-    ),
+    entries,
+    groups: entries.filter((entry) => entry.kind === "group"),
+    ungrouped: entries.filter((entry) => entry.kind === "thread").map((entry) => entry.thread),
   };
 }
 
@@ -214,8 +251,8 @@ export function orderBoringFolderThreads<T extends EnvironmentThreadShell>(
   options: BoringFolderOrderOptions,
   context?: readonly EnvironmentThreadShell[],
 ): T[] {
-  const { groups, ungrouped } = orderBoringFolderBlocks(active, options, context);
-  return groups.flatMap((group) => group.members).concat(ungrouped);
+  const { entries } = orderBoringFolderBlocks(active, options, context);
+  return entries.flatMap((entry) => (entry.kind === "group" ? entry.members : [entry.thread]));
 }
 
 function stateOf(thread: EnvironmentThreadShell, now: string) {

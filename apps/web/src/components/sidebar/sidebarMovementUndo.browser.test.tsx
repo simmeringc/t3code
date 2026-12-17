@@ -288,6 +288,24 @@ it("cascades across the real sidebar menu, bulk group, project and pin after the
   expect(useThreadUndoNotice.getState().movement).toBeNull();
 });
 
+it("ungroups every member immediately and restores the group with one undo", async () => {
+  using stack = new DisposableStack();
+  const { threads, writes } = setup(stack);
+  await using screen = await render(view(threads));
+  await userEvent.click(screen.getByText("Group selection"));
+  await vi.waitFor(() => expect(writes).toHaveLength(2));
+  const heading = screen.container.querySelector<HTMLElement>(
+    "[data-sidebar-row^='group:folder:']",
+  )!;
+  await userEvent.click(page.elementLocator(heading), { button: "right" });
+  await page.getByRole("menuitem", { name: "Ungroup threads" }).click();
+  await vi.waitFor(() => expect(threads().map((t) => t.group)).toEqual([null, null]));
+  screen.getByText("Chrome").element().focus();
+  await userEvent.keyboard("{Meta>}z{/Meta}");
+  await vi.waitFor(() => expect(threads().map((t) => t.group?.id)).toEqual(["group", "group"]));
+  expect(writes).toHaveLength(6);
+});
+
 it("leaves edit, modal, terminal and preview history alone, then skips a deleted row", async () => {
   using stack = new DisposableStack();
   const { threads, writes, update, toast } = setup(stack);

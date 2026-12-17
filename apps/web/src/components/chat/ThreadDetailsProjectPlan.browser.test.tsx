@@ -21,7 +21,11 @@ it("uses the saved inference preference and opens the scoped board with a focus 
   const initial = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(initial));
   stack.defer(() => useRecapOverlayStore.setState(useRecapOverlayStore.getInitialState(), true));
-  __setClientSettingsForTests({ ...initial, planBoardInferWorktrees: false });
+  __setClientSettingsForTests({
+    ...initial,
+    planBoardEnabled: true,
+    planBoardInferWorktrees: false,
+  });
   const registry = stack.adopt(
     AtomRegistry.make({
       initialValues: [
@@ -70,6 +74,9 @@ it("uses the saved inference preference and opens the scoped board with a focus 
 
 it("leaves the board query unmounted without filesystem read permission", async () => {
   using stack = new DisposableStack();
+  const initial = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(initial));
+  __setClientSettingsForTests({ ...initial, planBoardEnabled: true });
   const registry = stack.adopt(
     AtomRegistry.make({
       initialValues: [Atom.initialValue(planBoardEnvironment.canReadAtom(environmentId), false)],

@@ -348,6 +348,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.QUIT_SHORTCUT_CHANNEL, wrappedListener);
     };
   },
+  syncZenFullscreen: (fullscreen) =>
+    ipcRenderer.invoke(IpcChannels.SYNC_ZEN_FULLSCREEN_CHANNEL, fullscreen),
   getWindowFullscreenState: () =>
     ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true,
   getWindowZoomFactor: () => webFrame.getZoomFactor(),
