@@ -1,4 +1,4 @@
-# Draft: Boring sidebar ergonomics — in-folder groups, manual ordering, undo, and cleaner row states
+# Draft: Boring sidebar: in-folder thread groups, manual ordering, undo, and cleaner row states
 
 - **Target repository:** `pingdotgg/t3code`
 - **Category:** [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas)
@@ -11,84 +11,82 @@
 ## Suggested Discussion Title
 
 ```text
-Boring sidebar ergonomics: in-folder thread groups, manual ordering, session undo & row-state clarity
+Boring sidebar: in-folder thread groups, manual ordering, undo, and cleaner row states
 ```
 
 ---
 
 ## Ready-to-Paste Body
 
-> _Note: Everything shown below is running on a local source fork of T3 Code (not an official release) with fictional demo projects/threads. Sharing concrete design notes and working demos from daily use for feedback—not pushing an unsolicited feature PR._
+> _Note: Everything below runs on a local fork with fictional demo data so I could test how it feels in real use. Sharing clips and notes here for feedback, not pushing an unsolicited PR._
 
-### The problem in daily use
+### Problem
 
-Once you run 5–15 active projects in **Boring sidebar (group by project)**, a few small rough edges compound quickly:
+When you run a dozen active projects in **Boring sidebar (group by project)**, a few rough edges get in the way fast:
 
-- **Thread groups disappear from active project folders** (`#51232`), showing only Settled threads until you turn Boring sidebar off.
-- **Projects and threads jump unexpectedly** (`#56171`, `#49117`) with no manual ordering inside or across folders (`#48073`), and collapsing a project still leaves the currently open thread peeking out underneath.
-- **Sidebar switching takes a trip into Settings** (`#45667`) instead of a quick toggle for Boring sidebar or Two-line folder rows.
-- **Row-state scanning gets noisy:** grouped rows drop the status word (`Working` / `Waiting` / `Done`) in 2-line mode, hovering a row ghosts the status label behind Snooze/Settle while hiding the status altogether, active selection highlights both the tinted group header and the active thread, and read/unread toggles wait on a full server roundtrip.
+- Thread groups disappear from active project folders (`#51232`), showing up only once threads are settled.
+- Projects and threads jump around with no manual order (`#48073`, `#56171`, `#49117`), and collapsing a project still leaves the active thread peeking out underneath.
+- Turning Boring sidebar or two-line rows on and off still takes a trip into Settings (`#45667`).
+- Row states are harder to scan than they need to be: grouped rows drop the status word in two-line mode, hovering a row ghosts the status label behind Snooze and Settle, active selection lights up both the tinted group header and the active thread, and toggling Read or Unread waits on a server roundtrip.
 
-### What we've been daily-driving
+### What I tested
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/01-overview-sidebar.png -->
 
-_Caption: Boring sidebar with tinted in-folder groups (`Release 2.4`, `Auth refactor`), consistent status words (`Working` cyan, `Input`, `Done` green), single-focal-point active row highlight (hover-only group header fill), and quick header toggles for Boring sidebar and Two-line folder rows._
+_Boring sidebar with tinted in-folder groups (`Release 2.4`, `Auth refactor`), full status words (`Working`, `Input`, `Done`), hover-only group header fill so the active thread stays the clear focus, and quick header toggles._
 
-#### 1. Quick header toggles & bindable commands (`#45667`)
+#### 1. Quick header toggles and keybindings (`#45667`)
 
-- Compact **Boring sidebar** icon toggle in the sidebar header + bindable `sidebar.toggleBoring` command in Command Palette & Keybindings.
-- Compact **Two-line folder rows** icon toggle right next to it (visible when Boring sidebar is active) + bindable `sidebar.toggleBoringMultiline` command. Turning it off also collapses grouped rows inside folders to a clean 1-line layout.
+- Added a **Boring sidebar** icon toggle to the sidebar header, plus a bindable `sidebar.toggleBoring` command in the Command Palette and Keybindings.
+- Added a **Two-line folder rows** toggle right beside it when Boring mode is on (`sidebar.toggleBoringMultiline`). Turning it off also collapses grouped rows to one clean line.
 
-#### 2. Tinted in-folder thread groups & cleaner highlighting (`#51232`, `#57328`)
+#### 2. Tinted in-folder groups and cleaner highlights (`#51232`, `#57328`)
 
-- Colored thread groups render directly inside their project folder with a soft continuous tint wash behind members.
-- **Project-scoped group isolation:** "Add to group" suggests only groups from the current project in Boring mode, and grouping across multiple folders creates independent per-folder group IDs instead of cross-linking projects.
-- **Clear visual hierarchy:** brighter tint-colored hover/active row highlights, hover-only fill on tinted group headers (so the active child thread stays the single focal point), and immediate confirmation-free **Ungroup** (1-step `Cmd+Z` undo).
+- Colored thread groups render inside their project folder with a soft tint behind their rows.
+- "Add to group" suggests only groups from the current project, and grouping across multiple folders creates separate per-folder groups instead of linking unrelated projects.
+- Member rows get brighter group-tinted hover and active fills, tinted group headers highlight only on hover (so the active child stays the clear focus), and **Ungroup threads** runs right away with one-press `Cmd+Z` undo.
 
-#### 3. Predictable ordering, collapse & cascading `Cmd+Z` undo (`#48073`, `#56171`, `#49117`)
+#### 3. Manual ordering, full collapse, and session undo (`#48073`, `#56171`, `#49117`)
 
-- **Drag projects & interleaved folder items:** drag projects directly with a directional drop-edge indicator, drag ungrouped threads above or between groups (including between a project header and the top group), drag threads into/out of groups (including dragging out the last member), and use keyboard **Move up / Move down** in context menus.
-- **Split float-to-top switches:** separate opt-in toggles under _Labs → Boring sidebar_ for floating **project-level** threads vs. **grouped** threads on state change.
-- **Full project collapse:** collapsing a project hides every row—even when the currently open thread is inside—while showing the full count and live status dot on the folder header.
-- **Cascading session `Cmd+Z` undo:** bounded session undo across project, thread, group, and shelf moves (focus-safe outside editors/inputs).
+- Drag projects directly with a drop-edge indicator, and drag ungrouped threads above, below, or into groups (including between a project header and its first group). Context menus also include **Move up** and **Move down**.
+- Split float-to-top under _Labs > Boring sidebar_ into two switches: project threads vs. grouped threads.
+- Collapsing a project hides every row inside it, even the active thread, while keeping the count and live status dot on the folder header.
+- `Cmd+Z` undoes recent moves across projects, threads, groups, and shelves without intercepting text inputs.
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/02-groups-drag-undo.gif -->
 
-_Caption: Dragging a thread into a tinted in-folder group, toggling Two-line folder rows on and off (including grouped rows), immediate confirmation-free Ungroup threads, and one-press `Cmd+Z` undo restoring the group._
+_Dragging a thread into a tinted group, toggling two-line folder rows on and off (including grouped rows), instant Ungroup, and one-press `Cmd+Z` undo._
 
-#### 4. Row-state clarity & instant feedback
+#### 4. Readable row states and instant feedback
 
-- **Consistent status words + distinct colors:** grouped rows always show the full status label (`Working` in cyan, `Waiting` in orange, `Done` in green, `Woke` in blue) alongside the icon.
-- **Compact status glyph on hover:** hovering a row collapses only the status word and keeps the colored status icon beside Snooze/Settle with zero ghosted text overlap (deduping `Woke` when Snooze already renders its filled blue alarm icon).
-- **Instant optimistic Read/Unread:** wraps `visit` and `markUnread` in the existing optimistic thread lifecycle layer (with an in-flight visit guard in `threadVisits.ts` so offline retry tracking stays intact), plus consistent inline sidebar rename whenever the active thread row is visible.
+- Grouped rows always show the full status word alongside the icon (`Working` in cyan, `Waiting` in orange, `Done` in green, `Woke` in blue), matching ungrouped rows.
+- Hovering a row hides only the status word and keeps the colored icon next to Snooze and Settle, with no ghosted text behind the buttons.
+- Read and Unread update right away using the optimistic thread lifecycle layer, and inline rename stays in the sidebar whenever the active thread row is visible.
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/03-hover-read-collapse.gif -->
 
-_Caption: Compact status glyph beside hover actions (no ghosting), instant optimistic Read/Unread toggle, and clean full project collapse._
+_Compact status icon beside hover actions (no ghosting), instant optimistic Mark unread, and full project collapse hiding the active thread._
 
-### Constraints we kept
+### Keeping it light
 
-- **Zero SQLite schema migrations:** all new preferences live in device-local `ClientSettingsSchema` with opt-in defaults and Settings Search / Reset wiring.
-- **Reuses upstream primitives:** builds on existing `threadGroups`, `SidebarOutline`, `createOptimisticThreadLifecycle`, and preserves drag-to-composer context drops and `t3_thread_group`.
-- **No continuous GPU animations:** purely state-driven hover/focus CSS transitions.
+No SQLite migrations (new preferences live in local `ClientSettingsSchema` and default off), reuses `threadGroups` and optimistic lifecycle helpers, and adds no continuous GPU animations.
 
-### Open questions for maintainers & community
+### Open questions
 
-1. **Single-project vs. cross-project groups in Boring mode:** We strictly scope groups to their project folder so each thread appears once and never cross-links unrelated projects. In `#57328`, `@erkineren` explored promoting cross-project groups to the root above project folders. Which mental model feels right for upstream?
-2. **Float-to-top granularity:** Does splitting _Float project threads_ vs. _Float grouped threads_ feel useful, or is a single toggle enough?
-3. **Standalone quick wins:** Even if full in-folder ordering is out of scope right now, would smaller self-contained pieces like **compact hover status glyphs** (fixing the ghosted text behind Snooze/Settle) or **optimistic Read/Unread** be welcome?
+1. **Single-project vs. cross-project groups:** Keeping groups inside one project folder means every thread appears once. In `#57328`, `@erkineren` floated cross-project groups to the root. Which feels right for upstream?
+2. **Float-to-top:** Is splitting project threads and grouped threads worth two toggles, or is one toggle cleaner?
+3. **Small wins first:** Even if full in-folder ordering waits, would smaller pieces like the hover status icon fix or optimistic Read/Unread be worth splitting out on their own?
 
 ---
 
-## Optional Short Cross-Link Comment for `#57328`
+## Optional Cross-Link Comment for `#57328`
 
 _(Post only after creating the main Ideas discussion above, replacing `<DISCUSSION_URL>`.)_
 
 ```markdown
-Great prototype `@erkineren` — keeping single-project groups nested inside their project folder (so each thread appears once) works really well in daily use too.
+Nice prototype `@erkineren`. Keeping single-project groups nested inside their project folder so each thread appears once has felt really natural in daily use too.
 
-I've been running a similar Boring sidebar setup locally with tinted in-folder groups, strict project-scoped group suggestions, interleaved manual ordering, cascading `Cmd+Z` undo, and a few row-state polish fixes (hover status glyphs + optimistic read/unread). Shared screenshots, short clips, and trade-offs here if anyone wants to compare approaches: <DISCUSSION_URL>
+I tested a similar Boring sidebar setup locally with tinted in-folder groups, project-scoped group suggestions, manual ordering, session `Cmd+Z` undo, and a few row-state fixes (hover status icons and instant read/unread). Posted a short writeup with clips here if you want to compare notes: <DISCUSSION_URL>
 ```
 
 ---
@@ -99,6 +97,6 @@ All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` an
 
 | File                         | Format | Dimensions  | Duration | Size     | Upload note                                                            |
 | ---------------------------- | ------ | ----------- | -------- | -------- | ---------------------------------------------------------------------- |
-| `01-overview-sidebar.png`    | PNG    | `1280×1052` | Still    | `927 KB` | Drop directly into GitHub Discussion editor                            |
-| `02-groups-drag-undo.gif`    | GIF    | `720×592`   | `10.5s`  | `1.3 MB` | Drop into GitHub editor for inline auto-loop (or use `.mp4`, `253 KB`) |
-| `03-hover-read-collapse.gif` | GIF    | `720×592`   | `9.3s`   | `967 KB` | Drop into GitHub editor for inline auto-loop (or use `.mp4`, `190 KB`) |
+| `01-overview-sidebar.png`    | PNG    | `1280x1052` | Still    | `927 KB` | Drop directly into GitHub Discussion editor                            |
+| `02-groups-drag-undo.gif`    | GIF    | `720x592`   | `10.5s`  | `1.3 MB` | Drop into GitHub editor for inline auto-loop (or use `.mp4`, `253 KB`) |
+| `03-hover-read-collapse.gif` | GIF    | `720x592`   | `9.3s`   | `967 KB` | Drop into GitHub editor for inline auto-loop (or use `.mp4`, `190 KB`) |
