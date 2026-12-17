@@ -198,10 +198,19 @@ describe("Boring folder projection", () => {
     expect(result.items.at(-1)?.navigationParent).toBe(result.outlines.at(-1)?.id);
     expect(outlineRowStyle(result.outlines.at(-1), active, true, true).lastInGroup).toBe(true);
     const closed = projectBoringFolder({ ...folder, collapsed: true, showAll: true });
-    expect(closed.visibleThreads).toEqual([active]);
-    expect(closed.hiddenThreads).toEqual([...first, tail[0], tail[2], flat]);
-    expect(closed.items[0]?.navigationParent).toBe(folder.folderRowId);
+    expect(closed.visibleThreads).toEqual([]);
+    expect(closed.hiddenThreads).toEqual([...first, ...tail, flat]);
+    expect(closed.items).toEqual([]);
+    expect(closed.outlines).toEqual([]);
     expect(closed.canShowLess).toBe(false);
+    const closedFlat = projectBoringFolder({
+      ...folder,
+      routeRowThreadKey: key(flat),
+      collapsed: true,
+    });
+    expect(closedFlat.visibleThreads).toEqual([]);
+    expect(closedFlat.hiddenThreads).toEqual([...first, ...tail, flat]);
+    expect(closedFlat.items).toEqual([]);
     expect(projectBoringFolder({ ...folder, routeRowThreadKey: key(flat) }).visibleThreads).toEqual(
       [...first, flat],
     );
