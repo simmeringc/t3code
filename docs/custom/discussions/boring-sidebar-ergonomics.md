@@ -1,4 +1,4 @@
-# Draft: Boring sidebar with thread groups inside projects, manual ordering and undo
+# Draft: Boring sidebar: in-folder thread groups, manual ordering, session undo, and consistent row states
 
 - **Target repository:** `pingdotgg/t3code`
 - **Category:** [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas)
@@ -11,7 +11,7 @@
 ## Suggested Discussion Title
 
 ```text
-Boring sidebar with thread groups inside projects, manual ordering and undo
+Boring sidebar: in-folder thread groups, manual ordering, session undo, and consistent row states
 ```
 
 ---
@@ -20,70 +20,70 @@ Boring sidebar with thread groups inside projects, manual ordering and undo
 
 ### Overview
 
-I built a version of Boring sidebar where you can group threads inside each project and drag them into the order you want.
+Boring sidebar groups threads by project, which works well once five or more repositories are active at once. In practice, a few gaps hold it back: thread groups disappear from active project folders, projects and threads reorder themselves on activity with no way to pin a layout, switching sidebar modes requires opening Settings, and row states collide with hover actions or drop status labels inside groups.
 
-The part I like most is what happens when an agent starts working. The status changes and the thread stays exactly where I put it.
+This proposal covers four opt-in upgrades tested on a local fork: tinted thread groups inside project folders, manual ordering with session undo, header toggles with keybindings, and consistent row states with instant read/unread updates. None requires a database migration or new WebSocket RPCs.
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/01-hero-groups-drag-undo.gif -->
 
-_Watch `Fix dark mode flash`. I drag it into `Auth`, toggle two-line rows on and off, then hit `Cmd+Z`. It lands right back below `Upgrade Vite to v7`._
+_Dragging `Fix dark mode flash` into `Auth`, toggling two-line folder rows on and off, and undoing the move with `Cmd+Z`._
 
-### Features and benefits
+### What changes and why
 
-#### See which thread needs you
+#### 1. Thread groups inside project folders
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/02-sidebar-overview.png -->
 
-I've got `Add session revoke API` open in `Auth`. The OAuth fix is still running. One glance at `Billing` tells me the invoice export is done and `Stripe webhook retries` needs my input.
+_`Auth` and `Billing` rendered inside `project-1` and `project-2`, with only the open thread highlighted and full status labels on every row._
 
-The subtle group colors make it easy to follow related work across a busy sidebar. Only the thread I'm reading gets the stronger highlight.
+Active thread groups render inside their project folder with a soft tint wash behind their rows, keeping related threads clustered without pulling them out of their project. "Add to group" suggests only groups from the current project, and grouping threads across multiple projects creates one independent group per folder so unrelated repositories never link together.
 
-#### Put things where you want them
+Member rows brighten in their group tint on hover and selection, while group headers highlight on hover only so the open thread remains the single highlighted row. **Ungroup threads** runs immediately without a confirmation dialog.
 
-Drag projects to reorder them. A line shows where each folder will land.
+#### 2. Manual ordering, full collapse, and session undo
 
-Inside a project, you can drop a thread above, below or into a group. You can even put a one-off task right at the top, between the folder header and its first group. **Move up** and **Move down** work from the context menu too.
+Projects can be dragged directly into any order, with a drop line indicating placement. Inside a project folder, ungrouped threads can be dragged above, below, or into groups, including the slot between a folder header and its first group. **Move up** and **Move down** in context menus provide the same ordering without dragging.
 
-Prefer to have activity float to the top? **Labs > Boring sidebar** has two independent switches. One controls ungrouped project threads, the other controls grouped threads. Both are opt-in.
+For users who still want active work to surface automatically, **Labs > Boring sidebar** exposes two separate opt-in float-to-top switches: one for ungrouped project threads and one for grouped threads. When off, threads stay in place as their status changes.
 
-#### Change the view without leaving your thread
+Collapsing a project hides every row inside it, including the currently open thread, while keeping the hidden thread count and live status dot on the folder header. `Cmd+Z` (`Ctrl+Z` on Windows and Linux) steps back through recent project, thread, group, and Snooze/Settle shelf moves in the current session, with a brief footer notice confirming each move and undo.
 
-The **Boring sidebar** button beside Search switches between the flat list and project folders. A second button appears in folder view for **Two-line folder rows**. Turn it off and grouped threads fit on one line again too.
+#### 3. Header toggles and keybindings
 
-Both controls are available in the Command Palette and Keybindings.
+Two compact icon buttons in the sidebar header toggle **Boring sidebar** and **Two-line folder rows** (the second appears while Boring sidebar is active). Turning two-line rows off collapses grouped rows inside project folders to a single line as well. Both actions register as commands (`sidebar.toggleBoring`, `sidebar.toggleBoringMultiline`) for the Command Palette and Keybindings.
 
-#### Make room without losing track
+#### 4. Consistent row states and instant feedback
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/03-hover-read-collapse.gif -->
 
-When I hover over the OAuth and Stripe threads, their colored status icons stay visible beside Snooze and Settle.
+_Hovering `Working` and `Input` rows keeps their colored status icons beside Snooze and Settle, `Mark unread` updates immediately, and collapsing `project-1` hides the open thread while keeping count `4` and the cyan status dot._
 
-I mark `Add --dry-run flag` unread and its green **Done** badge comes right back. Then I collapse `project-1`. Even the open thread disappears, and the little cyan dot tells me work is still running inside.
+Grouped rows always display the full status word alongside their icon in both one-line and two-line layouts (**Working** cyan, **Input** indigo, **Waiting** orange, **Done** green, **Woke** blue), matching ungrouped rows. On hover, only the status word hides while the colored icon stays beside Snooze and Settle so no text overlaps the action buttons.
 
-### UI/UX rules
+**Mark read** and **Mark unread** update optimistically instead of waiting on a server roundtrip. **Rename** edits the active thread inline in the sidebar whenever its row is visible rather than falling back to the top chat header.
 
-- Each thread appears once. **Add to group** suggests groups from the same project. Grouping a selection across projects creates one independent group per folder.
-- Member rows brighten in their group color on hover or selection. Group headers highlight only on hover.
-- Both row layouts show full status words inside groups. **Working** is cyan, **Input** indigo, **Waiting** orange, **Done** green and **Woke** blue. On hover, the word disappears completely so no text shows through the action buttons.
-- **Mark read** and **Mark unread** update immediately. **Rename** edits the active thread directly in the sidebar whenever its row is visible.
-- **Ungroup threads** takes effect without a confirmation dialog. A brief footer notice confirms moves and undos.
-- `Cmd+Z` or `Ctrl+Z` steps back through project, thread, group and Snooze/Settle shelf moves for the current session, newest first. Text fields and editors keep their own undo.
+### UI/UX specification
+
+- Each thread appears once in Boring sidebar; groups never bridge unrelated projects.
+- Only the open thread row receives the full active fill; tinted group headers highlight on hover only.
+- Hovering any row preserves its status icon beside Snooze and Settle with zero overlapping text.
+- Collapsing a project hides every row inside it, including the active thread, while showing the thread count and live status dot on the header.
+- Drag, ungroup, and Snooze/Settle shelf moves apply without confirmation modals, show a brief footer confirmation, and undo with `Cmd+Z` / `Ctrl+Z` without intercepting undo inside text inputs or editors.
+- Every drag operation has a context-menu equivalent (**Move up**, **Move down**, **Add to group**, **Ungroup threads**).
 
 ### Engineering constraints
 
-No SQLite migrations or new WebSocket RPCs. Web and desktop only for now, with mobile unchanged.
-
-- Keep the new switches and manual project order in device-local `ClientSettingsSchema`, with opt-in settings under Labs and support for Settings Search and Reset.
-- Reuse `threadGroups` and `activeOrderKey` so groups and thread order sync across devices. Project folder order stays local to each device.
-- Register `sidebar.toggleBoring` and `sidebar.toggleBoringMultiline` through the existing command system.
-- Reuse `SidebarOutline` and `createOptimisticThreadLifecycle`, including offline retries for read and unread changes. Preserve drag-to-composer context drops and `t3_thread_group`.
-- Use the existing i18n pipeline for labels and notices. Pair light and dark alpha scales for group colors. Limit motion to CSS transitions on state changes.
+- **No SQLite migrations or new WebSocket RPCs:** new toggles and manual project order live in device-local `ClientSettingsSchema` (proposed as opt-in Labs settings, wired into Settings Search and Reset), plus two command IDs in `keybindings.ts`.
+- **Sync boundary:** groups and thread order keys reuse upstream `threadGroups` and `activeOrderKey` and sync across devices; manual project folder order stays local to each client.
+- **Upstream primitives:** builds on `SidebarOutline` and `createOptimisticThreadLifecycle` (preserving offline retry for read/unread), and keeps drag-to-composer context drops and `t3_thread_group` intact.
+- **Theming, i18n, and performance:** group tints use paired light and dark alpha scales, all new copy routes through the existing i18n pipeline, and motion is limited to state-driven CSS transitions with no continuously repainting animations.
+- **Surface scope:** web and desktop first; mobile is unchanged in this scope.
 
 ### Open questions
 
-1. If a release spans two repos, would you want a group inside each project or one shared group at the top level?
-2. Would you use separate float-to-top settings for grouped and ungrouped threads, or would one switch be enough?
-3. Should your project order follow you across devices?
+1. **Group scope:** Should groups in Boring sidebar stay strictly single-project inside their folder, or promote multi-project groups to the top level?
+2. **Float-to-top switches:** Are separate switches for ungrouped and grouped threads worth keeping, or should they collapse into a single toggle?
+3. **Project order sync:** Is device-local project order acceptable to start, or should manual project order live on the server so it syncs across devices?
 
 ### Related discussions
 
@@ -96,7 +96,7 @@ No SQLite migrations or new WebSocket RPCs. Web and desktop only for now, with m
 
 ---
 
-_I recorded these demos on an unofficial local fork using fictional data. I'm sharing the design for feedback and will only open a PR if the maintainers want one._
+_Recorded on an unofficial local fork using sample data (`project-1`, `project-2`, `project-3`). Shared for design feedback; no PR will be opened unless maintainers want one._
 
 ---
 
@@ -105,18 +105,17 @@ _I recorded these demos on an unofficial local fork using fictional data. I'm sh
 _(Post only after creating the main Ideas discussion above, replacing `<DISCUSSION_URL>`.)_
 
 ```markdown
-I tried a variation where each thread appears once. In your release example, `backend` and `frontend` would each get their own group inside their project folder.
-[Here's the working demo](DISCUSSION_URL), including drag and drop and undo. Would you still want a single view of the whole release?
+We tested a similar approach on a local fork where each thread stays inside its own project folder so it appears once, with tinted in-folder groups, manual ordering, session undo, and consistent row states. Full spec and demos here if useful to compare approaches: <DISCUSSION_URL>
 ```
 
 ---
 
 ## Captured Local Assets (Gitignored)
 
-All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in full three-pane desktop framing (`1440x820`, dark graphite T3 surface, calm wireframe center and right-panel placeholders, zero dev header artwork) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
+All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in full three-pane desktop framing (`1440x820`, `332px` dark graphite sidebar, calm wireframe center and right-panel placeholders, zero dev header artwork, zero tooltip pop-outs) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
 
-| File                           | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                   |
-| ------------------------------ | ------ | ---------- | ------------------ | -------- | ----------------------------------------------------------------------------- |
-| `01-hero-groups-drag-undo.gif` | GIF    | `1080x616` | `20 fps` / `8.5s`  | `1.1 MB` | Full-window hero clip, seamless loop (MP4 backup: `101 KB`)                   |
-| `02-sidebar-overview.png`      | PNG    | `1600x912` | Retina still       | `374 KB` | Full-window 3-pane rest state                                                 |
-| `03-hover-read-collapse.gif`   | GIF    | `1080x616` | `20 fps` / `10.5s` | `1.3 MB` | Full-window hover icons, instant unread, full collapse (MP4 backup: `132 KB`) |
+| File                           | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                     |
+| ------------------------------ | ------ | ---------- | ------------------ | -------- | ------------------------------------------------------------------------------- |
+| `01-hero-groups-drag-undo.gif` | GIF    | `1080x616` | `25 fps` / `9.1s`  | `1.2 MB` | Single-take zero-cut hero clip, seamless loop (MP4: `120 KB`)                   |
+| `02-sidebar-overview.png`      | PNG    | `1600x912` | Retina still       | `374 KB` | Full-window 3-pane rest state                                                   |
+| `03-hover-read-collapse.gif`   | GIF    | `1080x616` | `25 fps` / `11.4s` | `996 KB` | Single-take zero-cut hover icons, instant unread, full collapse (MP4: `124 KB`) |
