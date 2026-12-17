@@ -4,17 +4,15 @@ Boring sidebar groups threads by project, which works well once five or more rep
 
 This proposal covers four opt-in upgrades tested on a local fork: tinted thread groups inside project folders, manual ordering with session undo, header toggles with keybindings, and consistent row states with instant read/unread updates. None requires a database migration or new WebSocket RPCs.
 
-![Dragging Fix dark mode flash into Auth, toggling two-line folder rows on and off, and undoing the move with Cmd+Z](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/01-hero-groups-drag-undo.gif)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/boring-sidebar-demo.gif" width="380" alt="Boring sidebar demo: tinted in-folder groups, dragging threads into groups, reordering projects, two-line and one-line rows, compact hover status icons, instant Mark unread, full project collapse, and cascading Cmd+Z undo" />
+</p>
 
-_Dragging `Fix dark mode flash` into `Auth`, toggling two-line folder rows on and off, and undoing the move with `Cmd+Z`._
+_Tinted in-folder groups, dragging threads into groups, dragging projects to reorder, two-line and one-line rows, compact hover status icons, instant Mark unread, full project collapse, and cascading `Cmd+Z` session undo._
 
 ### What changes and why
 
 #### 1. Thread groups inside project folders
-
-![Full three-pane workspace showing Auth and Billing inside project-1 and project-2, single-row active highlight, and full status labels](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/02-sidebar-overview.png)
-
-_`Auth` and `Billing` rendered inside `project-1` and `project-2`, with only the open thread highlighted and full status labels on every row._
 
 Active thread groups render inside their project folder with a soft tint wash behind their rows, keeping related threads clustered without pulling them out of their project. "Add to group" suggests only groups from the current project, and grouping threads across multiple projects creates one independent group per folder so unrelated repositories never link together.
 
@@ -33,10 +31,6 @@ Collapsing a project hides every row inside it, including the currently open thr
 Two compact icon buttons in the sidebar header toggle **Boring sidebar** and **Two-line folder rows** (the second appears while Boring sidebar is active). Turning two-line rows off collapses grouped rows inside project folders to a single line as well. Both actions register as commands (`sidebar.toggleBoring`, `sidebar.toggleBoringMultiline`) for the Command Palette and Keybindings.
 
 #### 4. Consistent row states and instant feedback
-
-![Hovering Working and Input rows keeps status icons beside Snooze and Settle, Mark unread updates immediately, and collapsing project-1 hides the open thread](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/03-hover-read-collapse.gif)
-
-_Hovering `Working` and `Input` rows keeps their colored status icons beside Snooze and Settle, `Mark unread` updates immediately, and collapsing `project-1` hides the open thread while keeping count `4` and the cyan status dot._
 
 Grouped rows always display the full status word alongside their icon in both one-line and two-line layouts (**Working** cyan, **Input** indigo, **Waiting** orange, **Done** green, **Woke** blue), matching ungrouped rows. On hover, only the status word hides while the colored icon stays beside Snooze and Settle so no text overlaps the action buttons.
 
