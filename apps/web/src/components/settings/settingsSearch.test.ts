@@ -45,6 +45,20 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds chat alignment in Appearance by the transcript or its anchor", () => {
+    for (const query of [
+      "off-center transcript",
+      "sidebar center",
+      "window",
+      "lane layout",
+      "canvas",
+    ]) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ id: "chat-alignment", to: "/settings/appearance" }),
+      );
+    }
+  });
+
   it("finds folder controls through their always-visible parent and sidebar actions in General", () => {
     for (const [query, id] of [
       ["boring thread groups", "boring-sidebar-thread-groups"],

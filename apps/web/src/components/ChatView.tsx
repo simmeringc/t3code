@@ -2431,13 +2431,17 @@ export default function ChatView(props: ChatViewProps) {
   );
   const threadPanelInlineOpen =
     detailsCardThread !== null && effectiveInlineThreadDetailsVisible(zen, storedInlineOpen);
+  const effectiveChatAlignment = embedded ? "canvas" : settings.chatAlignment;
+  const effectiveCanvasRightPanelOpen = !embedded && rightPanelOpen;
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const threadPanelPresentation = useStore(
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
-        measurements: selectCanvasMeasurements(state, rightPanelOpen),
+        measurements: selectCanvasMeasurements(state, effectiveCanvasRightPanelOpen),
+        chatAlignment: effectiveChatAlignment,
+        rightPanelOpen: effectiveCanvasRightPanelOpen,
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: detailsCardThread,
         preview: canvasPreview,
@@ -4313,7 +4317,8 @@ export default function ChatView(props: ChatViewProps) {
               enabled: threadFindEnabled,
             }}
             store={chatCanvasStore}
-            rightPanelOpen={rightPanelOpen}
+            chatAlignment={effectiveChatAlignment}
+            rightPanelOpen={effectiveCanvasRightPanelOpen}
             threadRef={detailsCardThread}
             detailsCardInlineOpen={threadPanelInlineOpen}
             preview={canvasPreview}

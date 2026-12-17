@@ -1,9 +1,14 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ChatAlignment, ScopedThreadRef } from "@t3tools/contracts";
 import { createStore } from "zustand";
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import type { DetailsCardMeasurement } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
-import { resolveThreadDetailsCardLayout } from "./threadDetailsCardLayout";
+import {
+  resolveChatLaneInsetEndCss,
+  resolveSettledTransitionLane,
+  type LaneGeometry,
+} from "./chatCanvasAlignment";
+import { resolveThreadDetailsCardLayout, THREAD_DETAILS_CARD_GAP } from "./threadDetailsCardLayout";
 
 interface CanvasEdges {
   readonly left: number;
@@ -13,6 +18,10 @@ interface CanvasEdges {
 
 export interface ChatCanvasMeasurements {
   readonly width: number;
+  readonly canvasLeft?: number;
+  readonly widestCanvasLeft?: number;
+  readonly viewportWidth?: number;
+  readonly isFullWidth?: boolean;
   readonly narrowestWidth?: number;
   readonly widestWidth?: number;
   readonly height: number;
@@ -62,6 +71,10 @@ const sameEdges = (a: CanvasEdges | null, b: CanvasEdges | null) =>
 
 const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) =>
   a.width === b.width &&
+  a.canvasLeft === b.canvasLeft &&
+  a.widestCanvasLeft === b.widestCanvasLeft &&
+  a.viewportWidth === b.viewportWidth &&
+  a.isFullWidth === b.isFullWidth &&
   a.narrowestWidth === b.narrowestWidth &&
   a.widestWidth === b.widestWidth &&
   a.height === b.height &&
@@ -117,6 +130,8 @@ export function resolveChatCanvasModel({
   threadRef,
   preview,
   detailsCardInlineOpen,
+  chatAlignment = "canvas",
+  rightPanelOpen = false,
 }: {
   measurements: ChatCanvasMeasurements;
   detailsCardMeasurement: DetailsCardMeasurement | null;
@@ -124,9 +139,22 @@ export function resolveChatCanvasModel({
   threadRef: ScopedThreadRef | null;
   preview: ChatCanvasPreview | null;
   detailsCardInlineOpen: boolean;
+  chatAlignment?: ChatAlignment;
+  rightPanelOpen?: boolean;
 }) {
   const container = { width: measurements.width, height: measurements.height };
-  const { findBar } = measurements;
+  const { findBar, canvasLeft, viewportWidth = 0 } = measurements;
+  const geometry: LaneGeometry = {
+    alignment: chatAlignment,
+    rightPanelOpen,
+    width: measurements.width,
+    canvasLeft: canvasLeft ?? 0,
+    viewportWidth: canvasLeft === undefined ? 0 : viewportWidth,
+    padding: measurements.padding,
+    maxChatWidth: measurements.maxChatWidth,
+    isFullWidth: measurements.isFullWidth ?? false,
+    cardTotalWidth: measurements.detailsCardWidth + THREAD_DETAILS_CARD_GAP,
+  };
   const detailsCardTopInset = findBar?.bottom ?? 0;
   const lane = { padding: measurements.padding, minChatWidth: measurements.minChatWidth };
   // The preview avoids where an open inline card would sit, whether or not a
@@ -164,6 +192,11 @@ export function resolveChatCanvasModel({
     resolveChatCanvasLayout({
       container,
       preview,
+      alignment: chatAlignment,
+      viewport:
+        !rightPanelOpen && viewportWidth > 0 && canvasLeft !== undefined
+          ? { width: viewportWidth, canvasLeft }
+          : null,
       padding: measurements.padding,
       maxChatWidth: measurements.maxChatWidth,
       maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
@@ -176,6 +209,8 @@ export function resolveChatCanvasModel({
     resolveLayout(detailsCardInlineOpen ? detailsCard : null),
     {
       measurements,
+      geometry,
+      hasDetailsCard: detailsCardInlineOpen && detailsCard !== null,
       preview,
       lane,
       topInset: detailsCardTopInset,
@@ -226,12 +261,16 @@ function clampToSettledLane(
   layout: ReturnType<typeof resolveChatCanvasLayout>,
   {
     measurements,
+    geometry,
+    hasDetailsCard,
     preview,
     lane,
     topInset,
     cardWaitsForTransition,
   }: {
     measurements: ChatCanvasMeasurements;
+    geometry: LaneGeometry;
+    hasDetailsCard: boolean;
     preview: ChatCanvasPreview | null;
     lane: { padding: number; minChatWidth: number };
     topInset: number;
@@ -239,7 +278,15 @@ function clampToSettledLane(
   },
 ) {
   const widestWidth = measurements.widestWidth ?? measurements.width;
-  const unchanged = { layout, chatLaneInsetEnd: `${layout.chat.insetEnd}px` };
+  const unchanged = {
+    layout,
+    chatLaneInsetEnd: resolveChatLaneInsetEndCss(
+      geometry,
+      layout.chat,
+      preview !== null,
+      hasDetailsCard,
+    ),
+  };
   if (!cardWaitsForTransition || preview !== null) return unchanged;
   const container = { width: widestWidth, height: measurements.height };
   const card = resolveThreadDetailsCardLayout({
@@ -250,7 +297,12 @@ function clampToSettledLane(
     topInset,
   });
   if (!card) return unchanged;
+  const { canvasLeft = 0, widestCanvasLeft = canvasLeft, width } = measurements;
   const settledLeft = resolveChatCanvasLayout({
+    alignment: geometry.alignment,
+    viewport: geometry.rightPanelOpen
+      ? null
+      : { width: geometry.viewportWidth, canvasLeft: widestCanvasLeft },
     container,
     preview: null,
     padding: measurements.padding,
@@ -258,24 +310,13 @@ function clampToSettledLane(
     minChatWidth: measurements.minChatWidth,
     detailsCard: { left: card.x, right: card.x + card.width, bottom: card.y + card.height },
   }).chat.left;
-  const { chat, htmlPreview } = layout;
-  const left = Math.min(chat.left, settledLeft);
-  const laneEnd = settledLeft * 2 + chat.width;
-  return {
-    layout: {
-      ...layout,
-      htmlPreview: {
-        left: Math.max(measurements.padding, htmlPreview.left - (chat.left - left)),
-        width: htmlPreview.width,
-      },
-      chat: {
-        left,
-        width: chat.width,
-        insetStart: 0,
-        insetEnd: Math.max(0, measurements.width - laneEnd),
-      },
-    },
-    // Centered while the canvas is narrower than the settled lane, pinned there once wider.
-    chatLaneInsetEnd: `max(0px, 100% - ${laneEnd}px)`,
-  };
+  const { chat, htmlPreview, chatLaneInsetEnd } = resolveSettledTransitionLane(geometry, {
+    width,
+    canvasLeft,
+    widestCanvasLeft,
+    settledLeft,
+    chatWidth: layout.chat.width,
+    htmlPreviewWidth: layout.htmlPreview.width,
+  });
+  return { layout: { ...layout, chat, htmlPreview }, chatLaneInsetEnd };
 }

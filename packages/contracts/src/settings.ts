@@ -374,6 +374,9 @@ export type ZenModeScope = typeof ZenModeScope.Type;
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
 
+export const ChatAlignment = Schema.Literals(["window", "lane", "canvas"]);
+export type ChatAlignment = typeof ChatAlignment.Type;
+
 /** How wide inline HTML previews grow: "chat" keeps them in the chat column. */
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
@@ -454,6 +457,7 @@ export const ClientSettingsSchema = Schema.Struct({
   zenModeFullScreen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   zenModeExpandChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
+  chatAlignment: ChatAlignment.pipe(Schema.withDecodingDefault(Effect.succeed("window" as const))),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),

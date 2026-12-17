@@ -12,6 +12,7 @@ import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
   type ZenModeScope,
+  type ChatAlignment,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
@@ -96,6 +97,12 @@ const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
   wide: msg("Wide"),
   full: msg({ context: "chat width" })`Full`,
+};
+
+const CHAT_ALIGNMENT_LABELS: Record<ChatAlignment, string | Msg> = {
+  window: msg("Window"),
+  lane: msg("Open lane"),
+  canvas: msg("Canvas"),
 };
 
 const HTML_PREVIEW_WIDTH_LABELS: Record<HtmlPreviewWidth, string | Msg> = {
@@ -409,6 +416,40 @@ export function AppearanceSettingsPanel() {
                   <SelectItem value="comfortable">{gt`Comfortable (default)`}</SelectItem>
                   <SelectItem value="wide">{m(CHAT_WIDTH_LABELS.wide)}</SelectItem>
                   <SelectItem value="full">{m(CHAT_WIDTH_LABELS.full)}</SelectItem>
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("chat-alignment")}
+          description={gt`Choose what the chat transcript centers on as you expand, collapse, or resize the sidebar.`}
+          resetAction={
+            settings.chatAlignment !== DEFAULT_UNIFIED_SETTINGS.chatAlignment ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset chat alignment to default`}
+                onClick={() =>
+                  updateSettings({ chatAlignment: DEFAULT_UNIFIED_SETTINGS.chatAlignment })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.chatAlignment}
+                onValueChange={(value) => {
+                  if (value === "window" || value === "lane" || value === "canvas")
+                    updateSettings({ chatAlignment: value });
+                }}
+              >
+                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Chat alignment`}>
+                  <SelectValue>{m(CHAT_ALIGNMENT_LABELS[settings.chatAlignment])}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="window">{gt`Window (default)`}</SelectItem>
+                  <SelectItem value="lane">{m(CHAT_ALIGNMENT_LABELS.lane)}</SelectItem>
+                  <SelectItem value="canvas">{m(CHAT_ALIGNMENT_LABELS.canvas)}</SelectItem>
                 </SelectPopup>
               </Select>
             </div>

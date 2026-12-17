@@ -1,3 +1,9 @@
+import type { ChatAlignment } from "@t3tools/contracts";
+import {
+  DETAILS_CARD_CLEARANCE,
+  resolveAlignedChatLane,
+  type ChatCanvasViewport,
+} from "./chatCanvasAlignment";
 import {
   clampPreviewMiniPlayerPosition,
   PREVIEW_MINI_PLAYER_MIN_SIZE,
@@ -15,11 +21,13 @@ export interface ChatCanvasPreview {
 }
 
 const GAP = 12;
-export const DETAILS_CARD_CLEARANCE = 32;
+export { DETAILS_CARD_CLEARANCE };
 
 export function resolveChatCanvasLayout({
   container,
   preview,
+  alignment = "canvas",
+  viewport = null,
   padding = 48,
   maxChatWidth = 768,
   maxHtmlPreviewWidth = maxChatWidth,
@@ -30,6 +38,8 @@ export function resolveChatCanvasLayout({
 }: {
   container: PreviewMiniPlayerSize;
   preview: ChatCanvasPreview | null;
+  alignment?: ChatAlignment;
+  viewport?: ChatCanvasViewport | null;
   padding?: number;
   maxChatWidth?: number;
   maxHtmlPreviewWidth?: number;
@@ -43,14 +53,16 @@ export function resolveChatCanvasLayout({
     ? detailsCard.left - DETAILS_CARD_CLEARANCE
     : container.width - padding;
   const normalWidth = Math.max(0, Math.min(centeredWidth, laneRight - padding));
-  const canvasCenterLeft = (container.width - normalWidth) / 2;
-  const normalLeft = Math.max(padding, Math.min(canvasCenterLeft, laneRight - normalWidth));
-  let chat = {
-    left: normalLeft,
-    width: normalWidth,
-    insetStart: 0,
-    insetEnd: Math.max(0, container.width - normalLeft * 2 - normalWidth),
-  };
+  let chat = resolveAlignedChatLane({
+    alignment,
+    containerWidth: container.width,
+    normalWidth,
+    padding,
+    laneRight,
+    detailsCardLeft: detailsCard?.left ?? null,
+    viewport,
+  });
+  const normalLeft = chat.left;
   let frame: PreviewMiniPlayerFrame | null = null;
   let overlapsChat = false;
   if (preview && container.width > 0 && container.height > 0) {
