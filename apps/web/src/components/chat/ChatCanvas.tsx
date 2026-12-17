@@ -10,7 +10,8 @@ import {
   type ChatCanvasStore,
 } from "./canvasStore";
 import { observeResize } from "../../lib/observeResize";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useClientSettings } from "../../hooks/useSettings";
+import type { ChatAlignment, ScopedThreadRef } from "@t3tools/contracts";
 
 function panelWidthTransitions(element: HTMLElement) {
   const panels = element
@@ -47,10 +48,12 @@ function measureTransitionWidths(element: HTMLElement, transitions: CSSTransitio
     animation.currentTime = endTimes[index] ?? 0;
   });
   const endWidth = element.clientWidth;
+  const widestWidth = endWidth;
+  const widestCanvasLeft = element.getBoundingClientRect().left;
   transitions.forEach((animation, index) => {
     animation.currentTime = times[index] ?? null;
   });
-  return { transitions, narrowestWidth, endWidth };
+  return { transitions, narrowestWidth, endWidth, widestWidth, widestCanvasLeft };
 }
 
 export function ChatCanvas({
@@ -61,10 +64,12 @@ export function ChatCanvas({
   detailsCardInlineOpen,
   detailsCardTopInset = 0,
   rightPanelOpen,
+  chatAlignment,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className" | "style" | "ref"> & {
   store: ChatCanvasStore;
+  chatAlignment?: ChatAlignment;
   /** Beside the canvas, so it decides which remembered width the first layout uses. */
   rightPanelOpen: boolean;
   /** The thread whose details card sits on the canvas; other threads' measurements are stale. */
@@ -75,6 +80,7 @@ export function ChatCanvas({
   detailsCardInlineOpen: boolean;
   detailsCardTopInset?: number;
 }) {
+  const preferredAlignment = useClientSettings((settings) => settings.chatAlignment);
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
   const htmlPreviewWidthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +95,8 @@ export function ChatCanvas({
     const htmlPreviewProbe = htmlPreviewWidthProbeRef.current;
     const detailsCardProbe = detailsCardWidthProbeRef.current;
     if (!element || !probe || !htmlPreviewProbe || !detailsCardProbe) return;
+    const ownerWindow = element.ownerDocument.defaultView;
+    const root = element.ownerDocument.documentElement;
     const findBar =
       detailsCardTopInset > 0 ? element.querySelector<HTMLElement>("[data-thread-find-bar]") : null;
     let disposed = false;
@@ -143,6 +151,10 @@ export function ChatCanvas({
                 }
               : null,
           width,
+          canvasLeft: canvasBounds.left,
+          widestCanvasLeft: transitionWidths?.widestCanvasLeft ?? canvasBounds.left,
+          viewportWidth: ownerWindow?.innerWidth ?? width,
+          isFullWidth: root.dataset.chatWidth === "full",
           narrowestWidth: transitionWidths?.narrowestWidth ?? width,
           ...(transitionWidths && {
             transition: { from: transitionWidths.from, endWidth: transitionWidths.endWidth },
@@ -176,8 +188,14 @@ export function ChatCanvas({
             );
         })
       : null;
+    ownerWindow?.addEventListener("resize", measure);
+    // Wide and Full have identical probe widths at 72rem, including during Zen changes.
+    const widthObserver = new MutationObserver(measure);
+    widthObserver.observe(root, { attributeFilter: ["data-chat-width"] });
     return () => {
       disposed = true;
+      widthObserver.disconnect();
+      ownerWindow?.removeEventListener("resize", measure);
       stopObserving();
       stopObservingComposer?.();
     };
@@ -188,6 +206,8 @@ export function ChatCanvas({
     threadRef,
     preview,
     detailsCardInlineOpen,
+    chatAlignment: chatAlignment ?? preferredAlignment,
+    rightPanelOpen,
   });
   const context = {
     container: model.container,

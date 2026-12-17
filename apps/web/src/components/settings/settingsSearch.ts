@@ -444,6 +444,12 @@ const ALL_SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("wide full width column layout messages composer monitor")],
   },
   {
+    id: "chat-alignment",
+    title: msg("Chat alignment"),
+    to: "/settings/appearance",
+    searchTerms: [msg("center sidebar transcript window lane layout off-center canvas")],
+  },
+  {
     id: "html-preview-width",
     title: msg("HTML preview width"),
     to: "/settings/appearance",

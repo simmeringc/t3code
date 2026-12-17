@@ -175,6 +175,16 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+it("defaults older clients to window alignment and round-trips only supported anchors", () => {
+  expect(decodeClientSettings({}).chatAlignment).toBe("window");
+  for (const chatAlignment of ["window", "lane", "canvas"]) {
+    expect(encodeClientSettings(decodeClientSettings({ chatAlignment })).chatAlignment).toBe(
+      chatAlignment,
+    );
+  }
+  expect(() => decodeClientSettings({ chatAlignment: "unknown" })).toThrow();
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],
