@@ -4919,9 +4919,17 @@ export default function ChatView(props: ChatViewProps) {
                   usage={{
                     providerInstanceId: activeProviderInstanceId,
                     model: activeUsageModel,
+                    modelSelection:
+                      [
+                        composerModelSelectionApplies ? composerSelectedModelSelection : null,
+                        activeThread?.modelSelection,
+                      ].find((selection) => selection?.instanceId === activeProviderInstanceId) ??
+                      null,
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     contextWindow: activeContextWindow,
+                    pendingHandoff,
+                    freshSessionPending,
                   }}
                   taskList={detailsTaskList}
                 />

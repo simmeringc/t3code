@@ -314,6 +314,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ThreadContextSummaryService from "./orchestration-v2/ThreadContextSummaryService.ts";
 import * as UsageAnalyticsService from "./usage/UsageAnalyticsService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -3399,6 +3400,8 @@ const layerWsRpc = (
         const planBoard = yield* PlanBoardService.PlanBoardService;
         const recaps = yield* ThreadRecapService.ThreadRecapService;
         const usageAnalytics = yield* UsageAnalyticsService.UsageAnalyticsService;
+        const threadContextSummaries =
+          yield* ThreadContextSummaryService.ThreadContextSummaryService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4356,6 +4359,8 @@ const layerWsRpc = (
           [WS_METHODS.recapGet]: (input) => recaps.getRecaps(input),
           [WS_METHODS.recapRefresh]: (input) => recaps.refreshRecap(input),
           [WS_METHODS.usageGetAnalytics]: (input) => usageAnalytics.getSummary(input),
+          [WS_METHODS.threadContextSummaries]: (input) =>
+            threadContextSummaries.getSummaries(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),

@@ -1,6 +1,7 @@
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
+  type ModelSelection,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
@@ -27,6 +28,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
+import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -68,9 +70,12 @@ const PACE_LABEL: Record<LimitPace, string> = {
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
+  readonly modelSelection?: ModelSelection | null | undefined;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
+  readonly pendingHandoff?: HandoffEndpoints | null | undefined;
+  readonly freshSessionPending?: boolean | undefined;
 }
 
 export type UsageTone = "error" | "warning" | null;

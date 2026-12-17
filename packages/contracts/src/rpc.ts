@@ -458,6 +458,11 @@ import {
   RecapRefreshInput,
   RecapRefreshResult,
 } from "./recap.ts";
+import {
+  ThreadContextSummariesInput,
+  ThreadContextSummariesResult,
+  ThreadContextSummaryError,
+} from "./threadContext.ts";
 import { UsageAnalyticsInput, UsageAnalyticsSummary } from "./usageAnalytics.ts";
 import {
   StorageCleanupReport,
@@ -720,6 +725,7 @@ export const WS_METHODS = {
   recapGet: "recap.get",
   recapRefresh: "recap.refresh",
   usageGetAnalytics: "usage.getAnalytics",
+  threadContextSummaries: "orchestration.getThreadContextSummaries",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
   workflowsSubscribe: "workflows.subscribe",
@@ -1403,6 +1409,12 @@ const WsUsageGetAnalyticsRpc = Rpc.make(WS_METHODS.usageGetAnalytics, {
   payload: UsageAnalyticsInput,
   success: UsageAnalyticsSummary,
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsThreadContextSummariesRpc = Rpc.make(WS_METHODS.threadContextSummaries, {
+  payload: ThreadContextSummariesInput,
+  success: ThreadContextSummariesResult,
+  error: Schema.Union([EnvironmentAuthorizationError, ThreadContextSummaryError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2928,6 +2940,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsRecapGetRpc,
   WsRecapRefreshRpc,
   WsUsageGetAnalyticsRpc,
+  WsThreadContextSummariesRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,

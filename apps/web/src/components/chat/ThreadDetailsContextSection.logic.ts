@@ -1,0 +1,314 @@
+import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
+import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { readSelectedEffortValue } from "@t3tools/client-runtime/state/thread-execution";
+import { selectLatestSubagentsByChildThread } from "@t3tools/client-runtime/state/thread-relationships";
+import { partitionProjectionSubagents } from "@t3tools/client-runtime/state/thread-subagents";
+import type {
+  ModelSelection,
+  OrchestrationV2Subagent,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ServerProvider,
+  ThreadContextSummaryEntry,
+  ThreadId,
+} from "@t3tools/contracts";
+import {
+  formatModelSlugName,
+  getProviderOptionCurrentValue,
+  resolveSelectableModel,
+} from "@t3tools/shared/model";
+import * as DateTime from "effect/DateTime";
+import { barColor } from "../usage/UsageLimits";
+import type { UsageTone } from "./ThreadDetailsUsage";
+
+export interface ContextModelDisplay {
+  readonly shortLabel: string;
+  readonly fullLabel: string;
+  readonly effortLabel: string | null;
+  readonly providerLabel: string | null;
+  readonly driver: ProviderDriverKind | null;
+  readonly barColor: string;
+}
+
+export interface ContextSubagentItem {
+  readonly key: string;
+  readonly subagent: OrchestrationV2Subagent;
+  readonly childThreadId: ThreadId | null;
+  readonly title: string;
+  readonly displayStatus: OrchestrationV2Subagent["status"];
+  readonly isActive: boolean;
+  readonly isFailed: boolean;
+}
+
+export interface PendingHandoffContextPreview {
+  readonly kind: "fresh" | "resume";
+  readonly targetProviderLabel: string;
+  readonly targetDriver: ProviderDriverKind | null;
+  readonly targetBarColor: string;
+  readonly previousUsage: ContextWindowSnapshot | null;
+}
+
+const FINISHED_STATUSES = new Set<string>([
+  "completed",
+  "failed",
+  "error",
+  "cancelled",
+  "interrupted",
+  "idle",
+]);
+
+export function isFinishedContextAgentStatus(status: string | null | undefined): boolean {
+  return FINISHED_STATUSES.has(status ?? "");
+}
+
+export function contextBarTone(
+  usedPercent: number | null,
+  autoCompactPercent: number | null = null,
+): UsageTone {
+  if (usedPercent === null) return null;
+  if (usedPercent >= 90) return "error";
+  if (usedPercent >= 80) return "warning";
+  if (
+    autoCompactPercent !== null &&
+    autoCompactPercent > 0 &&
+    autoCompactPercent < 80 &&
+    usedPercent >= Math.max(0, autoCompactPercent - 5)
+  ) {
+    return "warning";
+  }
+  return null;
+}
+
+export function resolveContextModelDisplay(input: {
+  readonly model: string | null | undefined;
+  readonly modelSelection?: ModelSelection | null | undefined;
+  readonly providerInstanceId?: ProviderInstanceId | null | undefined;
+  readonly driver?: ProviderDriverKind | null | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly fallbackLabel: string;
+}): ContextModelDisplay {
+  const provider =
+    (input.providerInstanceId
+      ? input.providers.find((entry) => entry.instanceId === input.providerInstanceId)
+      : undefined) ??
+    (input.driver ? input.providers.find((entry) => entry.driver === input.driver) : undefined);
+  const driver = provider?.driver ?? input.driver ?? null;
+  const rawModel = input.model?.trim() || input.modelSelection?.model.trim() || null;
+  const resolvedSlug =
+    provider && rawModel
+      ? (resolveSelectableModel(provider.driver, rawModel, provider.models) ?? rawModel)
+      : rawModel;
+  const catalogModel =
+    provider && resolvedSlug
+      ? provider.models.find((candidate) => candidate.slug === resolvedSlug)
+      : undefined;
+
+  const shortLabel =
+    (catalogModel
+      ? (resolveModelShortName(catalogModel, provider?.driver) ?? catalogModel.name)
+      : rawModel
+        ? formatModelSlugName(rawModel)
+        : null) ?? input.fallbackLabel;
+  const fullLabel = catalogModel?.name ?? shortLabel;
+
+  let effortLabel: string | null = null;
+  const descriptors = catalogModel?.capabilities?.optionDescriptors ?? [];
+  const selection = input.modelSelection ?? undefined;
+  const rawEffort = readSelectedEffortValue(selection, descriptors);
+  const reasoningDescriptor = descriptors.find(
+    (descriptor) => descriptor.type === "select" && descriptor.role === "reasoning",
+  );
+  if (rawEffort !== null) {
+    effortLabel =
+      reasoningDescriptor?.type === "select"
+        ? (reasoningDescriptor.options.find((option) => option.id === rawEffort)?.label ??
+          rawEffort)
+        : rawEffort;
+  } else if (reasoningDescriptor?.type === "select" && selection) {
+    const current = getProviderOptionCurrentValue(reasoningDescriptor, selection);
+    if (typeof current === "string") {
+      effortLabel =
+        reasoningDescriptor.options.find((option) => option.id === current)?.label ?? null;
+    }
+  }
+
+  return {
+    shortLabel,
+    fullLabel,
+    effortLabel,
+    providerLabel: provider?.displayName ?? null,
+    driver,
+    barColor: driver ? barColor(driver) : "var(--foreground)",
+  };
+}
+
+export function snapshotFromContextSummary(
+  entry: ThreadContextSummaryEntry | undefined,
+): ContextWindowSnapshot | null {
+  const usage = entry?.contextUsage;
+  if (!entry || !usage) return null;
+  const maxTokens =
+    typeof usage.maxTokens === "number" && Number.isFinite(usage.maxTokens) && usage.maxTokens > 0
+      ? usage.maxTokens
+      : null;
+  const usedTokens = Math.max(0, usage.usedTokens);
+  const usedPercentage =
+    maxTokens !== null && maxTokens > 0 ? Math.min(100, (usedTokens / maxTokens) * 100) : null;
+  return {
+    usedTokens,
+    totalProcessedTokens: usage.totalProcessedTokens ?? null,
+    maxTokens,
+    remainingTokens: maxTokens !== null ? Math.max(0, Math.round(maxTokens - usedTokens)) : null,
+    usedPercentage,
+    remainingPercentage: usedPercentage !== null ? Math.max(0, 100 - usedPercentage) : null,
+    inputTokens: usage.inputTokens ?? null,
+    cachedInputTokens: usage.cachedInputTokens ?? null,
+    outputTokens: usage.outputTokens ?? null,
+    reasoningOutputTokens: usage.reasoningOutputTokens ?? null,
+    lastUsedTokens: usage.lastUsedTokens ?? null,
+    lastInputTokens: usage.lastInputTokens ?? null,
+    lastCachedInputTokens: usage.lastCachedInputTokens ?? null,
+    lastOutputTokens: usage.lastOutputTokens ?? null,
+    lastReasoningOutputTokens: usage.lastReasoningOutputTokens ?? null,
+    toolUses: usage.toolUses ?? null,
+    durationMs: usage.durationMs ?? null,
+    compactsAutomatically: usage.compactsAutomatically ?? null,
+    autoCompactThreshold: usage.autoCompactThreshold ?? null,
+    cost: usage.cost ?? null,
+    updatedAt: entry.updatedAt,
+  };
+}
+
+export function partitionContextSubagents(
+  projection: Pick<ThreadStructure, "subagents" | "runs"> | null | undefined,
+): {
+  readonly active: ReadonlyArray<ContextSubagentItem>;
+  readonly previous: ReadonlyArray<ContextSubagentItem>;
+} {
+  if (!projection || projection.subagents.length === 0) {
+    return { active: [], previous: [] };
+  }
+  const { eligible } = partitionProjectionSubagents(projection);
+  if (eligible.length === 0) {
+    return { active: [], previous: [] };
+  }
+
+  const latestByChildThread = selectLatestSubagentsByChildThread(eligible);
+  const deduped: Array<OrchestrationV2Subagent> = [];
+  const seenIds = new Set<string>();
+  for (const agent of latestByChildThread.values()) {
+    deduped.push(agent);
+    seenIds.add(agent.id);
+  }
+  for (const agent of eligible) {
+    if (agent.childThreadId !== null || seenIds.has(agent.id)) continue;
+    deduped.push(agent);
+    seenIds.add(agent.id);
+  }
+
+  const active: Array<ContextSubagentItem> = [];
+  const previous: Array<ContextSubagentItem> = [];
+  for (const subagent of deduped) {
+    const displayStatus =
+      subagent.status === "idle" && subagent.parked === true ? "waiting" : subagent.status;
+    const isActive = !isFinishedContextAgentStatus(displayStatus);
+    const item: ContextSubagentItem = {
+      key: subagent.childThreadId ?? subagent.id,
+      subagent,
+      childThreadId: subagent.childThreadId,
+      title: formatSubagentDisplayTitle(subagent.title?.trim() || subagent.id),
+      displayStatus,
+      isActive,
+      isFailed: displayStatus === "failed",
+    };
+    if (isActive) active.push(item);
+    else previous.push(item);
+  }
+
+  const byRecent = (left: ContextSubagentItem, right: ContextSubagentItem) =>
+    DateTime.toEpochMillis(right.subagent.updatedAt) -
+    DateTime.toEpochMillis(left.subagent.updatedAt);
+
+  active.sort(byRecent);
+  previous.sort(byRecent);
+  return { active, previous };
+}
+
+export function resolvePendingHandoffPreview(input: {
+  readonly pendingHandoff: HandoffEndpoints | null | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly projection: Pick<ThreadStructure, "providerThreads"> | null | undefined;
+}): PendingHandoffContextPreview | null {
+  const { pendingHandoff, providers, projection } = input;
+  if (!pendingHandoff) return null;
+  const targetProvider = providers.find(
+    (entry) => entry.instanceId === pendingHandoff.to.instanceId,
+  );
+  const targetDriver = targetProvider?.driver ?? null;
+  const targetProviderLabel = targetProvider?.displayName ?? pendingHandoff.to.instanceId;
+  const targetBarColor = targetDriver ? barColor(targetDriver) : "var(--foreground)";
+
+  const previousTargetThread = projection?.providerThreads
+    .filter(
+      (thread) =>
+        thread.providerInstanceId === pendingHandoff.to.instanceId && thread.contextUsage != null,
+    )
+    .reduce<ThreadStructure["providerThreads"][number] | undefined>(
+      (latest, candidate) =>
+        latest === undefined ||
+        DateTime.toEpochMillis(candidate.updatedAt) >= DateTime.toEpochMillis(latest.updatedAt)
+          ? candidate
+          : latest,
+      undefined,
+    );
+
+  if (previousTargetThread?.contextUsage) {
+    const usage = previousTargetThread.contextUsage;
+    const maxTokens =
+      typeof usage.maxTokens === "number" && usage.maxTokens > 0 ? usage.maxTokens : null;
+    const usedTokens = Math.max(0, usage.usedTokens);
+    const usedPercentage =
+      maxTokens !== null && maxTokens > 0 ? Math.min(100, (usedTokens / maxTokens) * 100) : null;
+    return {
+      kind: "resume",
+      targetProviderLabel,
+      targetDriver,
+      targetBarColor,
+      previousUsage: {
+        usedTokens,
+        totalProcessedTokens: usage.totalProcessedTokens ?? null,
+        maxTokens,
+        remainingTokens:
+          maxTokens !== null ? Math.max(0, Math.round(maxTokens - usedTokens)) : null,
+        usedPercentage,
+        remainingPercentage: usedPercentage !== null ? Math.max(0, 100 - usedPercentage) : null,
+        inputTokens: usage.inputTokens ?? null,
+        cachedInputTokens: usage.cachedInputTokens ?? null,
+        outputTokens: usage.outputTokens ?? null,
+        reasoningOutputTokens: usage.reasoningOutputTokens ?? null,
+        lastUsedTokens: usage.lastUsedTokens ?? null,
+        lastInputTokens: usage.lastInputTokens ?? null,
+        lastCachedInputTokens: usage.lastCachedInputTokens ?? null,
+        lastOutputTokens: usage.lastOutputTokens ?? null,
+        lastReasoningOutputTokens: usage.lastReasoningOutputTokens ?? null,
+        toolUses: usage.toolUses ?? null,
+        durationMs: usage.durationMs ?? null,
+        compactsAutomatically: usage.compactsAutomatically ?? null,
+        autoCompactThreshold: usage.autoCompactThreshold ?? null,
+        cost: usage.cost ?? null,
+        updatedAt: DateTime.formatIso(previousTargetThread.updatedAt),
+      },
+    };
+  }
+
+  return {
+    kind: "fresh",
+    targetProviderLabel,
+    targetDriver,
+    targetBarColor,
+    previousUsage: null,
+  };
+}
