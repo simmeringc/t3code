@@ -1,6 +1,6 @@
 > This runs on a local fork with made-up demo data. It isn't an official release and I'm not opening a PR. I wanted to see how these ideas feel in real use before asking whether they belong upstream.
 
-<img src="https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/01-hero-groups-drag-undo.gif" width="340" alt="Dragging a thread into a violet group, turning two-line rows on and back off, then pressing Cmd+Z to put everything back" />
+![Dragging a thread into a violet group, turning two-line rows on and back off, then pressing Cmd+Z to put everything back](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/01-hero-groups-drag-undo.gif)
 
 _Drag a thread into a violet group, turn two-line rows on and back off, press `Cmd+Z`._
 
@@ -12,7 +12,7 @@ The sidebar header gets two small buttons. One turns Boring sidebar on and off, 
 
 ### Groups live inside their folder
 
-<img src="https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/02-sidebar-overview.png" width="340" alt="Sidebar at rest: two tinted groups inside their project folders, the open thread highlighted, and Working, Input, and Done rows in their own colors" />
+![Full-window view with two tinted groups inside project folders, the open thread highlighted, and distinct status colors](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/02-sidebar-overview.png)
 
 _Groups sit in their folders, and the thread you have open is the only highlighted row._
 
@@ -32,7 +32,7 @@ Collapsing a project now hides everything inside it, even the thread you're on. 
 
 Grouped rows now show the full status word, like ungrouped rows already do. Each status has its own color: cyan **Working**, orange **Waiting**, green **Done**, blue **Woke**. On hover the word steps aside and a small colored icon sits next to Snooze and Settle, so no text shows through behind the buttons. Read and Unread change instantly instead of waiting for the server. Rename always happens inline in the sidebar.
 
-<img src="https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/03-hover-read-collapse.gif" width="340" alt="Hovering Working and Input rows to show compact status icons beside Snooze and Settle, marking a thread unread, then collapsing the whole project folder" />
+![Hovering Working and Input rows to show compact status icons beside Snooze and Settle, marking a thread unread, then collapsing the whole project folder](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/03-hover-read-collapse.gif)
 
 _Hover a row, mark a thread unread, collapse the folder._
 
