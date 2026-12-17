@@ -6,9 +6,9 @@ Everything under `docs/custom/discussions/` lives **only on `custom`**. Binary s
 
 ## Active drafts
 
-| Discussion                                                                                                             | Category | Status             | Related upstream links                                     | Local assets                        |
-| ---------------------------------------------------------------------------------------------------------------------- | -------- | ------------------ | ---------------------------------------------------------- | ----------------------------------- |
-| [Boring sidebar: in-folder thread groups, manual ordering, undo, and clearer row states](boring-sidebar-ergonomics.md) | Ideas    | `Ready to Publish` | `#51232`, `#57328`, `#45667`, `#48073`, `#56171`, `#49117` | `assets/boring-sidebar-ergonomics/` |
+| Discussion                                                                                                  | Category | Status             | Related upstream links                                     | Local assets                        |
+| ----------------------------------------------------------------------------------------------------------- | -------- | ------------------ | ---------------------------------------------------------- | ----------------------------------- |
+| [Boring sidebar with thread groups inside projects, manual ordering and undo](boring-sidebar-ergonomics.md) | Ideas    | `Ready to Publish` | `#51232`, `#57328`, `#45667`, `#48073`, `#56171`, `#49117` | `assets/boring-sidebar-ergonomics/` |
 
 ## Publishing checklist
 
