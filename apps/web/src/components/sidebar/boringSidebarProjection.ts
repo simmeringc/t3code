@@ -197,7 +197,7 @@ export function projectBoringFolder(input: FolderInput) {
       const active = rowKey(thread) === routeRowThreadKey;
       const preview = slots++ < PROJECT_FOLDER_PREVIEW_COUNT;
       if (!preview && !active) overflow++;
-      if (active || (!collapsed && (showAll || preview))) addRow(thread);
+      if (!collapsed && (active || showAll || preview)) addRow(thread);
       else hiddenThreads.push(thread);
 
       continue;
@@ -211,7 +211,7 @@ export function projectBoringFolder(input: FolderInput) {
     const preview = slots < PROJECT_FOLDER_PREVIEW_COUNT;
     slots += cost;
     if (!preview && !active) overflow += cost;
-    if (!active && (collapsed || (!showAll && !preview))) {
+    if (collapsed || (!active && !showAll && !preview)) {
       hiddenThreads.push(...members);
       continue;
     }
@@ -230,23 +230,18 @@ export function projectBoringFolder(input: FolderInput) {
       sharedWakeAt: null,
       ...(anchorKey === undefined ? {} : { anchorKey }),
     };
-    // A closed folder exposes only the route row. Its heading would offer a
-    // collapse control that cannot expand while the parent stays closed.
-    if (!collapsed) {
-      outlines.push(outline);
-      items.push({
-        kind: "group",
-        key: outline.id,
-        group: groupId,
-        section: "active",
-        navigationParent: folderRowId,
-        ...(groupCollapsed ? { collapsed: true } : {}),
-      });
-    }
+    outlines.push(outline);
+    items.push({
+      kind: "group",
+      key: outline.id,
+      group: groupId,
+      section: "active",
+      navigationParent: folderRowId,
+      ...(groupCollapsed ? { collapsed: true } : {}),
+    });
     for (const thread of members) {
-      if ((collapsed || groupCollapsed) && rowKey(thread) !== routeRowThreadKey)
-        hiddenThreads.push(thread);
-      else addRow(thread, collapsed ? undefined : outline);
+      if (groupCollapsed && rowKey(thread) !== routeRowThreadKey) hiddenThreads.push(thread);
+      else addRow(thread, outline);
     }
   }
   const sortableIds = items.map((item) => item.key);
