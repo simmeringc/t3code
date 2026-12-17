@@ -4235,15 +4235,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         applyReadToggle(readToggleTargets(keys, threadByKey));
         return true;
       }
+      if (event !== null && isSideChatShortcutTarget(event.target)) return false;
       if (selectedKeys.length > 1) return true;
-      const targetKey = selectedKeys.length === 1 ? (selectedKeys[0] ?? null) : focusedKey;
-      if (targetKey === null || !hasVisibleRow(targetKey)) return false;
+      const targetKey =
+        selectedKeys.length === 1 ? (selectedKeys[0] ?? null) : (focusedKey ?? routeRowThreadKey);
+      const targetRow =
+        targetKey !== null
+          ? sidebarEl.querySelector(`[data-thread-item="${CSS.escape(targetKey)}"]`)
+          : null;
+      if (targetKey === null || targetRow === null || targetRow.getClientRects().length === 0)
+        return false;
       if (event !== null && blockConfirmationShortcut(event)) return true;
       const targetThread = threadByKey.get(targetKey);
       if (
         targetThread &&
         readEnvironmentScope(targetThread.environmentId, AuthOrchestrationOperateScope)
       ) {
+        targetRow.scrollIntoView({ block: "nearest" });
         startThreadRename(
           scopeThreadRef(targetThread.environmentId, targetThread.id),
           targetThread.title,
@@ -4287,8 +4295,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (
         capture &&
         (command === "thread.archive" ||
-          (command === "thread.toggleRead" && !isSideChatShortcutTarget(event.target)) ||
-          command === "thread.rename")
+          ((command === "thread.toggleRead" || command === "thread.rename") &&
+            !isSideChatShortcutTarget(event.target)))
       ) {
         runSidebarThreadAction(command, event);
         return;
