@@ -7,6 +7,7 @@ Everything under `docs/custom/` lives **only on `custom`**. Upstream PR branches
 ## Contents
 
 - [Plans and progress](plans/README.md) — active queue, priorities, decisions, evidence, and lifecycle rules.
+- [Upstream discussions](discussions/README.md) — drafted community Ideas discussions and sanitized demo asset checklists for `pingdotgg/t3code`.
 - [Custom architecture & change control](architecture.md) — rebase-safety boundaries, surface conventions, and recorded architectural decisions.
 - [Completed plans archive](plans/archive/README.md) — closed one-time plans with verified outcomes and rollback notes.
 - [Planning worksheets](plans/README.md#planning-worksheets) — reusable templates for feature plans, worktree delegation, experience reviews, and local source trials.
