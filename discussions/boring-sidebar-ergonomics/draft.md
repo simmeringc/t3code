@@ -1,47 +1,81 @@
-> This runs on a local fork with made-up demo data. It isn't an official release and I'm not opening a PR. I wanted to see how these ideas feel in real use before asking whether they belong upstream.
+> _Demo note: Everything below runs on a local fork with fictional demo data (`project-1`, `project-2`, `project-3`). Sharing a working spec and clips for feedback, not opening an unsolicited PR._
 
-![Dragging a thread into a violet group, turning two-line rows on and back off, then pressing Cmd+Z to put everything back](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/01-hero-groups-drag-undo.gif)
+### Overview
 
-_Drag a thread into a violet group, turn two-line rows on and back off, press `Cmd+Z`._
+With 5 to 15 active projects in **Boring sidebar (group by project)**, four gaps get in the way:
 
-I keep about a dozen projects open in Boring sidebar (group by project), and a few things kept getting in my way. Groups only appear once their threads settle. Nothing stays where I put it. Turning Boring mode on or off means a trip to Settings. And row states are hard to scan. Here's what I tried.
+1. Changing sidebar layout or row density requires opening Settings (pingdotgg/t3code#45667).
+2. Thread groups do not appear inside active project folders (pingdotgg/t3code#51232).
+3. Projects and threads cannot be ordered by hand (pingdotgg/t3code#48073, pingdotgg/t3code#56171, pingdotgg/t3code#49117).
+4. Row states are uneven: grouped rows drop the status word, hover buttons overlap status text, and Mark unread waits on the server.
 
-### Toggles in the header
+This spec proposes an opt-in fix for each. None requires a database migration or new WebSocket RPCs, and every layout move can be undone with `Cmd+Z` (`Ctrl+Z` on Windows and Linux).
 
-The sidebar header gets two small buttons. One turns Boring sidebar on and off, the other turns two-line rows on and off. Both are commands (`sidebar.toggleBoring`, `sidebar.toggleBoringMultiline`), so you can run them from the command palette or bind them to keys. With two-line off, grouped rows drop to a single line too. (pingdotgg/t3code#45667)
+![Drag Fix dark mode flash into Auth, toggle two-line folder rows on and off, and undo with Cmd+Z](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/01-hero-groups-drag-undo.gif)
 
-### Groups live inside their folder
+_Drag `Fix dark mode flash` into the `Auth` group, toggle two-line folder rows on and off, then undo the move with `Cmd+Z`._
 
-![Full-window view with two tinted groups inside project folders, the open thread highlighted, and distinct status colors](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/02-sidebar-overview.png)
+### Features and benefits
 
-_Groups sit in their folders, and the thread you have open is the only highlighted row._
+#### 1. Header toggles (pingdotgg/t3code#45667)
 
-A colored group now sits inside its project folder, with a soft wash of its color behind the rows. Member rows brighten in the group's color on hover or when selected. The group header only lights up on hover, so the thread you have open stays the one thing that stands out.
+- **Boring sidebar toggle:** an icon button in the sidebar header switches between the flat list and project folders without opening Settings.
+- **Two-line rows toggle:** a second button, shown only in Boring sidebar, switches folder rows between one-line and two-line layouts. Grouped rows follow it too.
+- **Commands and bindings:** both register in the Command Palette (`sidebar.toggleBoring`, `sidebar.toggleBoringMultiline`) and can be bound in Keybindings.
 
-"Add to group" only suggests groups from the same project. Grouping threads from two folders makes a separate group in each, so unrelated projects never get tied together. Ungroup happens instantly. (pingdotgg/t3code#51232, pingdotgg/t3code#57328)
+#### 2. Thread groups inside project folders (pingdotgg/t3code#51232, pingdotgg/t3code#57328)
 
-### Put things where you want them
+![Full three-pane workspace showing Auth and Billing inside their project folders, single-row active highlight, and Working, Input, and Done badges](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/02-sidebar-overview.png)
 
-You can drag a project at any time, and a line shows where it will land. You can drag a thread above, below, or into a group, including the slot between a folder header and its first group. If you'd rather not drag, the right-click menu has **Move up** and **Move down**. Float-to-top is now two switches under _Labs > Boring sidebar_: one for project threads, one for grouped threads.
+_`Auth` and `Billing` sit inside their project folders. Only the open thread (`Add session revoke API`) is highlighted, and each row shows its status word (`Working`, `Input`, `Done`)._
 
-Collapsing a project now hides everything inside it, even the thread you're on. The folder keeps its count and live status dot.
+- **In-folder groups:** colored groups render inside their project folder with a soft tint behind member rows, keeping related threads clustered without leaving their project.
+- **Project-scoped grouping:** "Add to group" suggests only groups from the same project. Grouping threads from multiple projects creates one independent group per project.
+- **Clear focus:** member rows get group-tinted hover and active fills, while group headers highlight on hover only.
+- **Instant ungroup:** **Ungroup threads** applies immediately.
 
-`Cmd+Z` undoes recent moves this session, including moves of projects, threads, groups and shelves. It leaves text fields alone. (pingdotgg/t3code#48073, pingdotgg/t3code#56171, pingdotgg/t3code#49117)
+#### 3. Manual ordering, collapse, and undo (pingdotgg/t3code#48073, pingdotgg/t3code#56171, pingdotgg/t3code#49117)
 
-### Rows that say what's happening
+- **Drag to reorder:** drag projects directly with a drop-edge indicator, and drag ungrouped threads above, below, or into groups (including the slot between a folder header and its first group).
+- **Menu ordering:** **Move up** and **Move down** in context menus provide the same ordering without dragging.
+- **Float-to-top switches:** two opt-in switches under _Labs > Boring sidebar_ let active state changes float ungrouped threads or grouped threads above manually ordered rows, or stay pinned when off.
+- **Full collapse:** collapsing a project hides every row inside it while keeping a live status dot on the folder header.
+- **Session undo:** `Cmd+Z` (`Ctrl+Z` on Windows and Linux) steps back through recent project, thread, group, and Snooze/Settle shelf moves, newest first. A subtle footer notice confirms each move and each undo.
 
-Grouped rows now show the full status word, like ungrouped rows already do. Each status has its own color: cyan **Working**, orange **Waiting**, green **Done**, blue **Woke**. On hover the word steps aside and a small colored icon sits next to Snooze and Settle, so no text shows through behind the buttons. Read and Unread change instantly instead of waiting for the server. Rename always happens inline in the sidebar.
+#### 4. Clearer row states
 
-![Hovering Working and Input rows to show compact status icons beside Snooze and Settle, marking a thread unread, then collapsing the whole project folder](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/03-hover-read-collapse.gif)
+![Hovering keeps the colored status icon next to Snooze and Settle, Mark unread updates immediately, and collapsing project-1 hides its open thread](https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/03-hover-read-collapse.gif)
 
-_Hover a row, mark a thread unread, collapse the folder._
+_Hovering keeps the colored status icon next to Snooze and Settle, Mark unread updates right away, and collapsing `project-1` hides its open thread._
 
-### Kept small
+- **Status words in groups:** grouped rows show the same icon and full status word as ungrouped rows in both one-line and two-line layouts (`Working` cyan, `Input` indigo, `Waiting` orange, `Done` green, `Woke` blue).
+- **Hover keeps the icon:** hovering a row hides only the status word and keeps the colored icon beside Snooze and Settle.
+- **Instant Read/Unread:** Mark read and Mark unread update the row immediately instead of waiting on a server roundtrip.
+- **Inline rename:** Rename edits the sidebar row in place whenever it is visible, instead of jumping to the top chat header.
 
-There are no SQLite migrations. Every new preference is a local client setting that defaults to off. It reuses the existing `threadGroups` and optimistic lifecycle code, and nothing animates continuously.
+### UI/UX requirements
 
-### Questions
+- Each thread appears once in Boring sidebar, and a group never spans multiple projects.
+- A hovered row always keeps its colored status icon visible, with no text underneath Snooze or Settle.
+- Only the open thread row gets the full active fill, never a second competing fill on its group header.
+- A collapsed project hides every row inside it, including the currently open thread, and shows live status on its header.
+- Layout changes (drag, ungroup, Snooze/Settle shelf moves) apply without confirmation modals, show a footer undo notice, and reverse with `Cmd+Z` / `Ctrl+Z`.
+- Every drag action has a menu equivalent (Move up, Move down, Add to group, Ungroup threads).
+- `Cmd+Z` / `Ctrl+Z` inside text inputs and editors still undoes text, never sidebar moves.
+- Group tints and status colors use paired light and dark alpha scales so both themes stay legible.
 
-1. Should groups stay inside one project folder so each thread shows up once? Or should they be able to span projects and sit at the root, as `@erkineren` suggested in pingdotgg/t3code#57328?
-2. Is float-to-top worth two switches, or should it stay one?
-3. If the ordering work is too much to take on, would the small fixes (the hover status icon, instant Read/Unread) be welcome on their own?
+### Engineering constraints
+
+- **No SQLite migrations or new RPCs:** new toggles and manual project order live in device-local `ClientSettingsSchema` (proposed as opt-in defaults under Labs, wired into Settings Search and Reset), plus two command IDs in `keybindings.ts`. Thread groups and thread order keys reuse upstream `threadGroups` and `activeOrderKey`.
+- **Project order is per device:** manual project order stays local to each client (desktop and `app.t3.codes` keep their own), while server `threadGroups` and thread order keys sync across devices.
+- **Built on upstream primitives:** reuses `SidebarOutline` for layout and `createOptimisticThreadLifecycle` for instant Read/Unread while keeping offline retry intact.
+- **Existing behavior and i18n:** preserves drag-to-composer context drops and the `t3_thread_group` agent tool; new labels and undo notices go through the existing i18n pipeline.
+- **Mobile:** unchanged for now (web and desktop only).
+- **Performance:** CSS transitions on state change only, no continuously repainting GPU animations, and no extra WebSocket payloads.
+
+### Open questions
+
+1. **Group scope:** Keep groups strictly single-project inside their folder (each thread appears once), or promote multi-project groups to the root as `@erkineren` explored in pingdotgg/t3code#57328?
+2. **Float-to-top:** Keep separate switches for ungrouped and grouped threads, or merge them into one?
+3. **Landing in pieces:** If manual ordering needs more design work, would smaller fixes like hover status icons and instant Read/Unread be welcome first?
+4. **Project order sync:** Is device-local project order fine to start, or should it move to server state so it follows you across devices?
