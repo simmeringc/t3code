@@ -412,6 +412,10 @@
       "types": "./src/state/repoCi.ts",
       "default": "./src/state/repoCi.ts"
     },
+    "./state/thread-context-summaries": {
+      "types": "./src/state/threadContextSummaries.ts",
+      "default": "./src/state/threadContextSummaries.ts"
+    },
     "./state/plan-board": {
       "types": "./src/state/planBoard.ts",
       "default": "./src/state/planBoard.ts"

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
+  type ModelSelection,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
@@ -29,6 +30,7 @@ import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
@@ -71,8 +73,12 @@ const PACE_LABEL: Record<LimitPace, string> = {
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
+  readonly modelSelection?: ModelSelection | null | undefined;
+  readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
+  readonly pendingHandoff?: HandoffEndpoints | null | undefined;
+  readonly freshSessionPending?: boolean | undefined;
 }
 
 export type UsageTone = "error" | "warning" | null;

@@ -122,6 +122,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.recapGet]: "orchestration",
   [WS_METHODS.recapRefresh]: "orchestration",
   [WS_METHODS.usageGetAnalytics]: "server",
+  [WS_METHODS.threadContextSummaries]: "orchestration",
   [WS_METHODS.serverRefreshUsageRates]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",

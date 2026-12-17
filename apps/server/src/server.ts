@@ -264,6 +264,7 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ThreadContextSummaryService from "./orchestration-v2/ThreadContextSummaryService.ts";
 import * as UsageAnalyticsService from "./usage/UsageAnalyticsService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -983,6 +984,9 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 const layerRuntimeDependencies = Layer.merge(PlanBoardService.layer, RepoCiService.layer).pipe(
   Layer.provide(GitVcsDriver.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
+  Layer.provideMerge(
+    ThreadContextSummaryService.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  ),
   Layer.provideMerge(
     UsageAnalyticsService.layer.pipe(
       Layer.provideMerge(layerUsage),

@@ -5027,8 +5027,20 @@ export default function ChatView(props: ChatViewProps) {
                   usage={{
                     providerInstanceId: activeProviderInstanceId,
                     model: activeUsageModel,
+<<<<<<< HEAD
+=======
+                    modelSelection:
+                      [
+                        composerModelSelectionApplies ? composerSelectedModelSelection : null,
+                        activeThread?.modelSelection,
+                      ].find((selection) => selection?.instanceId === activeProviderInstanceId) ??
+                      null,
+                    providers: providerStatuses,
+>>>>>>> b1ae9205c5 (feat(web): add provider-colored context section with live subagent bars)
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     contextWindow: activeContextWindow,
+                    pendingHandoff,
+                    freshSessionPending,
                   }}
                   taskList={detailsTaskList}
                 />
