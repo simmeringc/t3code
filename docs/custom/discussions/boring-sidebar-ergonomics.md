@@ -83,10 +83,10 @@ I tried a similar setup on a local fork: tinted groups inside folders, group sug
 
 ## Captured Local Assets (Gitignored)
 
-All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured on the dark graphite T3 surface without dev header artwork from an isolated demo state (`dev-mac`, `tidepool`, `harbor-cli`, `birdsong`) with zero private data:
+All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in full three-pane desktop framing (`1440x820`, dark graphite T3 surface, calm wireframe center and right-panel placeholders, zero dev header artwork) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
 
-| File                           | Format | Dimensions | FPS / Duration    | Size     | Upload note                                                       |
-| ------------------------------ | ------ | ---------- | ----------------- | -------- | ----------------------------------------------------------------- |
-| `01-hero-groups-drag-undo.gif` | GIF    | `420x994`  | `20 fps` / `8.6s` | `1.6 MB` | Hero clip, seamless loop (MP4 backup: `230 KB`)                   |
-| `02-sidebar-overview.png`      | PNG    | `626x1480` | Retina 2x still   | `718 KB` | Clean rest state at 2x DPI                                        |
-| `03-hover-read-collapse.gif`   | GIF    | `420x994`  | `20 fps` / `9.6s` | `2.2 MB` | Hover icons, instant unread, full collapse (MP4 backup: `258 KB`) |
+| File                           | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                   |
+| ------------------------------ | ------ | ---------- | ------------------ | -------- | ----------------------------------------------------------------------------- |
+| `01-hero-groups-drag-undo.gif` | GIF    | `1080x616` | `20 fps` / `8.5s`  | `1.1 MB` | Full-window hero clip, seamless loop (MP4 backup: `101 KB`)                   |
+| `02-sidebar-overview.png`      | PNG    | `1600x912` | Retina still       | `374 KB` | Full-window 3-pane rest state                                                 |
+| `03-hover-read-collapse.gif`   | GIF    | `1080x616` | `20 fps` / `10.5s` | `1.3 MB` | Full-window hover icons, instant unread, full collapse (MP4 backup: `132 KB`) |
