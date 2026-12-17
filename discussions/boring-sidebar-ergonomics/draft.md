@@ -1,6 +1,6 @@
 ### Overview
 
-Boring sidebar (group by project) keeps multi-repo workspaces calm, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a prototype set of opt-in upgrades: tinted groups inside project folders, manual project/group/thread ordering, header toggles, and consistent row states.
+Boring sidebar (group by project) keeps multi-repo workspaces calm, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working local prototype of opt-in upgrades (tinted thread groups inside project folders, manual project/group/thread ordering, header toggles, and consistent row states), and I am happy to push a clean branch if anyone wants to try it out.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/boring-sidebar-demo.gif" width="380" alt="Boring sidebar demo with live commentary: tinted in-folder groups, header toggles, dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups via context menu, and full project collapse" />
