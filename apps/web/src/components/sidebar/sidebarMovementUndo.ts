@@ -306,6 +306,7 @@ function restoreKey(member: Member, reservedKeys: Set<string>) {
 }
 
 function reservedKeysForUndo() {
+  const settings = getClientSettings();
   const all = readThreadShells();
   return reservedBoringOrderKeys(
     all,
@@ -317,8 +318,10 @@ function reservedKeysForUndo() {
     ),
     {
       now: Date.now(),
-      floatOnStateChange: getClientSettings().boringSidebarFloatOnStateChange,
-      floatGroupedOnStateChange: getClientSettings().boringSidebarFloatGroupedOnStateChange,
+      groupEnabled: settings.boringSidebarThreadGroups,
+      environmentGroupsEnabled: readEnvironmentThreadGroupsEnabled,
+      floatOnStateChange: settings.boringSidebarFloatOnStateChange,
+      floatGroupedOnStateChange: settings.boringSidebarFloatGroupedOnStateChange,
     },
   );
 }

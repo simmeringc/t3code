@@ -73,6 +73,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "workspace.toggleZen",
   "recap.toggle",
   "sidebar.toggleBoring",
+  "sidebar.toggleBoringMultiline",
   "navigation.back",
   "navigation.forward",
   "terminal.toggle",

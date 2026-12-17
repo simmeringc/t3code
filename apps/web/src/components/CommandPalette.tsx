@@ -84,6 +84,7 @@ import {
   FocusIcon,
   InboxIcon,
   FolderTreeIcon,
+  Rows2Icon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -557,6 +558,7 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const multilineRows = useClientSettings((s) => s.boringSidebarMultilineRows);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
@@ -2124,6 +2126,15 @@ function OpenCommandPaletteDialog(props: {
     icon: <FolderTreeIcon className={ITEM_ICON_CLASS} />,
     shortcutCommand: "sidebar.toggleBoring",
     run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
+  });
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-boring-sidebar-multiline",
+    title: multilineRows ? gt`Turn off two-line folder rows` : gt`Turn on two-line folder rows`,
+    searchTerms: ["boring sidebar", "multiline", "two line folder rows"],
+    icon: <Rows2Icon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "sidebar.toggleBoringMultiline",
+    run: () => updateClientSettings({ boringSidebarMultilineRows: !multilineRows }),
   });
 
   if (environments.some((environment) => environment.serverConfig !== null)) {

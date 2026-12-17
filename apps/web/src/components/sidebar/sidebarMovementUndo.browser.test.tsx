@@ -7,6 +7,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ThreadId,
+  RunId,
   type AuthSessionState,
   type ServerConfig,
 } from "@t3tools/contracts";
@@ -26,6 +27,7 @@ import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../.
 import { environmentSession } from "../../state/session";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { makeThreadFixture } from "../../test-fixtures";
+import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useUiStateStore } from "../../uiStateStore";
 import { AppSidebarLayout } from "../AppSidebarLayout";
 import { useSetThreadGroups } from "../ThreadGroupDialog";
@@ -229,6 +231,72 @@ function undo(repeat = false) {
   document.activeElement!.dispatchEvent(event);
   return event.defaultPrevented;
 }
+
+it("keeps the two-line button and Hyper+M in sync from a focused terminal", async () => {
+  await page.viewport(1440, 900);
+  using stack = new DisposableStack();
+  const { threads } = setup(stack);
+  await using screen = await render(view(threads));
+  const button = screen.getByRole("button", { name: "Two-line folder rows" });
+  await expect.element(button).toHaveAttribute("aria-pressed", "false");
+  await button.click();
+  await expect.element(button).toHaveAttribute("aria-pressed", "true");
+  await screen.getByRole("textbox", { name: "Terminal" }).click();
+  await userEvent.keyboard("{Meta>}{Control>}{Alt>}{Shift>}m{/Shift}{/Alt}{/Control}{/Meta}");
+  await expect.element(button).toHaveAttribute("aria-pressed", "false");
+  await screen.getByRole("button", { name: "Boring sidebar (group by project)" }).click();
+  await expect.element(button).not.toBeInTheDocument();
+});
+
+it.each([true, false])(
+  "shows the read shortcut and applies the selection action when all unread = %s",
+  async (allUnread) => {
+    await page.viewport(1440, 900);
+    using stack = new DisposableStack();
+    const { threads, menu, update } = setup(stack);
+    const visited = "2026-08-01T00:00:00.000Z";
+    const latestRun = {
+      runId: RunId.make("run"),
+      status: "completed" as const,
+      requestedAt: visited,
+      startedAt: null,
+      completedAt: "2026-08-02T00:00:00.000Z",
+      assistantMessageId: null,
+    };
+    update(first.id, { latestRun, lastVisitedAt: visited });
+    update(second.id, { latestRun, lastVisitedAt: allUnread ? visited : latestRun.completedAt });
+    const selection = useThreadSelectionStore.getState();
+    stack.defer(() => selection.clearSelection());
+    const visit = stack.use(
+      vi
+        .spyOn(threadEnvironment.visit, "run")
+        .mockImplementation(() => Effect.succeed({ sequence: 1 })),
+    );
+    const unread = stack.use(
+      vi
+        .spyOn(threadEnvironment.markUnread, "run")
+        .mockImplementation(() => Effect.succeed({ sequence: 1 })),
+    );
+    await using screen = await render(view(threads));
+    await act(() =>
+      selection.toggleThread(scopedThreadKey(ref(first)), scopedThreadKey(ref(second))),
+    );
+    menu.mockResolvedValueOnce(allUnread ? "mark-read" : "mark-unread");
+    const row = screen.container.querySelector<HTMLElement>(
+      `[data-sidebar-row="${CSS.escape(scopedThreadKey(ref(first)))}"]`,
+    )!;
+    await userEvent.click(page.elementLocator(row), { button: "right" });
+    expect(menu.mock.calls[0]![0]).toContainEqual(
+      expect.objectContaining({
+        label: allUnread ? "Mark read (2)" : "Mark unread (1)",
+        detail: "⌃⌥⇧⌘X",
+      }),
+    );
+    await vi.waitFor(() => expect(selection.hasSelection()).toBe(false));
+    expect(visit).toHaveBeenCalledTimes(allUnread ? 2 : 0);
+    expect(unread).toHaveBeenCalledTimes(allUnread ? 0 : 1);
+  },
+);
 
 it("cascades across the real sidebar menu, bulk group, project and pin after the notice fades", async () => {
   await page.viewport(1440, 900);

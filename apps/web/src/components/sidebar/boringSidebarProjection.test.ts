@@ -17,6 +17,7 @@ import {
   createFolderObserver,
   folderGroupDestinations,
   folderGroupSuggestions,
+  groupAssignments,
   outlineRowStyle,
   projectBoringFolder,
   sidebarGroupLabel,
@@ -71,8 +72,33 @@ describe("Boring folder projection", () => {
       sidebarProjectGroupingMode: "separate" as const,
       sidebarProjectGroupingOverrides: {},
     };
+    expect(folderGroupSuggestions([target, other], [localGroup, other], [], settings)).toEqual([]);
     expect(folderGroupSuggestions([target], [target, other, settled], [], settings)).toEqual([]);
     expect(folderGroupSuggestions([target], [localGroup, other], [], settings)).toEqual([group]);
+  });
+
+  it("creates one independent group per folder even with folder groups hidden", () => {
+    const targets = [
+      row("first"),
+      row("second"),
+      row("other", { projectId: ProjectId.make("other") }),
+    ];
+    const settings = {
+      sidebarProjectGroupingMode: "separate" as const,
+      sidebarProjectGroupingOverrides: {},
+      boringSidebarEnabled: true,
+      boringSidebarThreadGroups: false,
+    };
+    let sequence = 0;
+    const fresh = () => String(++sequence);
+    expect(
+      groupAssignments(targets, group, [], settings, fresh).map((change) => change.group.id),
+    ).toEqual(["1", "1", "2"]);
+    expect(
+      groupAssignments(targets, group, [], { ...settings, boringSidebarEnabled: false }, fresh).map(
+        (change) => change.group.id,
+      ),
+    ).toEqual([group.id, group.id, group.id]);
   });
 
   it("keeps each slice of a shared group independent across paths and scratch folders", () => {

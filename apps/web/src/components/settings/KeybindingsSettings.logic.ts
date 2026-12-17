@@ -577,6 +577,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "privacy.toggle": msg("Toggle screen-share privacy mode"),
   "workspace.toggleZen": msg("Toggle Zen mode"),
   "recap.toggle": msg("Toggle Recap Command Center"),
+  "sidebar.toggleBoringMultiline": msg("Sidebar: Toggle Two-Line Folder Rows"),
   "sidebar.toggleBoring": msg("Sidebar: Toggle Boring Sidebar"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),

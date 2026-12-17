@@ -204,7 +204,7 @@ function BoringSidebarOrderingRows() {
       ...setting("boring-sidebar-float-grouped-on-state-change"),
       field: "boringSidebarFloatGroupedOnStateChange",
       description: gt`Move a thread to the top of its group when its state changes. The group stays in place.`,
-      disabled: !settings.boringSidebarManualOrder,
+      disabled: !settings.boringSidebarManualOrder || !settings.boringSidebarThreadGroups,
     },
   ] as const;
   return rows.map(({ id, title, field, description, disabled }) => (

@@ -72,6 +72,7 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "workspace.toggleZen",
   ...(RECAP_AND_PLAN_BOARD_DEFERRED ? [] : ["recap.toggle" as const]),
   "sidebar.toggleBoring",
+  "sidebar.toggleBoringMultiline",
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",
   "threadPanel.toggle",

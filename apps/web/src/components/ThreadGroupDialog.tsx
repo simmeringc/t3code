@@ -17,7 +17,7 @@ import { create } from "zustand";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { folderGroupSuggestions } from "./sidebar/boringSidebarProjection";
+import { folderGroupSuggestions, groupAssignments } from "./sidebar/boringSidebarProjection";
 import {
   readEnvironmentThreadGroupsEnabled,
   readThreadShells,
@@ -87,7 +87,7 @@ export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null
   if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
   const settings = getClientSettings();
-  const scoped = settings.boringSidebarEnabled && settings.boringSidebarThreadGroups;
+  const scoped = settings.boringSidebarEnabled;
   const visible = filterVisibleThreadListThreads(
     readThreadShells(),
     scoped ? { delegatedUnderParent: readDelegatedUnderParent() } : undefined,
@@ -156,9 +156,7 @@ const visibleGroupMemberCountAtom = Atom.family((groupId: string) =>
 function ThreadGroupDialog({ request, close }: { request: Request; close: () => void }) {
   const mask = usePrivacyMask();
   const gt = useGT();
-  const scoped =
-    useClientSettings((s) => s.boringSidebarEnabled && s.boringSidebarThreadGroups) &&
-    request.kind === "add";
+  const scoped = useClientSettings((s) => s.boringSidebarEnabled) && request.kind === "add";
   const settings = useClientSettings(selectProjectGroupingSettings);
   const projects = useProjects();
   const visible = useAtomValue(scoped ? visibleThreadsAtom : EMPTY_THREADS_ATOM);
@@ -202,12 +200,13 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
 
   const apply = async (target: ThreadGroup) => {
     setBusy(true);
-    // A rename covers every member, including threads a filter or the archive hides.
-    const targets =
+    const changes =
       request.kind === "add"
-        ? pendingThreads
-        : readThreadShells().filter((thread) => thread.group?.id === request.group.id);
-    const failed = await setGroups(targets.map((thread) => ({ thread, group: target })));
+        ? groupAssignments(pendingThreads, target, projects, getClientSettings(), randomUUID)
+        : readThreadShells()
+            .filter((thread) => thread.group?.id === request.group.id)
+            .map((thread) => ({ thread, group: target }));
+    const failed = await setGroups(changes);
     if (failed.length === 0) {
       close();
       return;

@@ -142,8 +142,8 @@ export function ThreadDetailsCiPanel(checkout: Checkout) {
 function GitHubLinkIcon() {
   return (
     <span aria-hidden data-github-link-icon="" className="relative inline-flex size-4 shrink-0">
-      <GitHubIcon className="size-3.5 self-end" />
-      <ArrowUpRightIcon className="absolute -end-1 -top-0.5 size-2.5" />
+      <GitHubIcon className="mx-0 size-3.5 self-end" />
+      <ArrowUpRightIcon className="absolute -end-1 -top-0.5 mx-0 size-2.5" />
     </span>
   );
 }
@@ -323,7 +323,7 @@ function ThisRepo({
           <Hint>{gt`Deployments`}</Hint>
           {status.deployments.map((deployment) => {
             const url = deploymentLink(deployment);
-            const host = url && new URL(url).hostname;
+            const host = url && new URL(url).host;
             const name = mask.environment(deployment.environment);
             const content = (
               <>

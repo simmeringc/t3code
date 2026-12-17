@@ -944,6 +944,36 @@ describe("composer and pull request shortcuts", () => {
     }
   });
 
+  it("resolves Hyper+M in terminal focus for macOS two-line folder rows", () => {
+    for (const key of ["µ", "Â", "m", "M"]) {
+      const chord = event({
+        key,
+        code: "KeyM",
+        metaKey: true,
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+      });
+      assert.strictEqual(
+        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context: { isDesktop: true, terminalFocus: true },
+        }),
+        "sidebar.toggleBoringMultiline",
+      );
+      assert.notEqual(
+        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux" }),
+        "sidebar.toggleBoringMultiline",
+      );
+    }
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "sidebar.toggleBoringMultiline", {
+        platform: "MacIntel",
+      }),
+      "⌃⌥⇧⌘M",
+    );
+  });
+
   it("matches macOS Hyper+B (Option and Option+Shift glyphs) to sidebar.toggleBoring", () => {
     for (const key of ["∫", "ı", "b", "B"]) {
       const hyperB = event({
