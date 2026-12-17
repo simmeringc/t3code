@@ -24,17 +24,13 @@ Boring sidebar groups threads by project, which works well once five or more rep
 
 This proposal covers four opt-in upgrades tested on a local fork: tinted thread groups inside project folders, manual ordering with session undo, header toggles with keybindings, and consistent row states with instant read/unread updates. None requires a database migration or new WebSocket RPCs.
 
-<!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/01-hero-groups-drag-undo.gif -->
+<!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/boring-sidebar-demo.gif -->
 
-_Dragging `Fix dark mode flash` into `Auth`, toggling two-line folder rows on and off, and undoing the move with `Cmd+Z`._
+_Tinted in-folder groups, dragging threads into groups, dragging projects to reorder, two-line and one-line rows, compact hover status icons, instant Mark unread, full project collapse, and cascading `Cmd+Z` session undo._
 
 ### What changes and why
 
 #### 1. Thread groups inside project folders
-
-<!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/02-sidebar-overview.png -->
-
-_`Auth` and `Billing` rendered inside `project-1` and `project-2`, with only the open thread highlighted and full status labels on every row._
 
 Active thread groups render inside their project folder with a soft tint wash behind their rows, keeping related threads clustered without pulling them out of their project. "Add to group" suggests only groups from the current project, and grouping threads across multiple projects creates one independent group per folder so unrelated repositories never link together.
 
@@ -53,10 +49,6 @@ Collapsing a project hides every row inside it, including the currently open thr
 Two compact icon buttons in the sidebar header toggle **Boring sidebar** and **Two-line folder rows** (the second appears while Boring sidebar is active). Turning two-line rows off collapses grouped rows inside project folders to a single line as well. Both actions register as commands (`sidebar.toggleBoring`, `sidebar.toggleBoringMultiline`) for the Command Palette and Keybindings.
 
 #### 4. Consistent row states and instant feedback
-
-<!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/03-hover-read-collapse.gif -->
-
-_Hovering `Working` and `Input` rows keeps their colored status icons beside Snooze and Settle, `Mark unread` updates immediately, and collapsing `project-1` hides the open thread while keeping count `4` and the cyan status dot._
 
 Grouped rows always display the full status word alongside their icon in both one-line and two-line layouts (**Working** cyan, **Input** indigo, **Waiting** orange, **Done** green, **Woke** blue), matching ungrouped rows. On hover, only the status word hides while the colored icon stays beside Snooze and Settle so no text overlaps the action buttons.
 
@@ -112,10 +104,8 @@ We tested a similar approach on a local fork where each thread stays inside its 
 
 ## Captured Local Assets (Gitignored)
 
-All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in full three-pane desktop framing (`1440x820`, `332px` dark graphite sidebar, calm wireframe center and right-panel placeholders, zero dev header artwork, zero tooltip pop-outs) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
+All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in zoomed-in pure sidebar framing (`344x760` logical / `690x1520` Retina cropped to `440x970`, `#1c1c1e` dark graphite surface, zero dev header artwork, zero tooltip pop-outs) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
 
-| File                           | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                     |
-| ------------------------------ | ------ | ---------- | ------------------ | -------- | ------------------------------------------------------------------------------- |
-| `01-hero-groups-drag-undo.gif` | GIF    | `1080x616` | `25 fps` / `9.1s`  | `1.2 MB` | Single-take zero-cut hero clip, seamless loop (MP4: `120 KB`)                   |
-| `02-sidebar-overview.png`      | PNG    | `1600x912` | Retina still       | `374 KB` | Full-window 3-pane rest state                                                   |
-| `03-hover-read-collapse.gif`   | GIF    | `1080x616` | `25 fps` / `11.4s` | `996 KB` | Single-take zero-cut hover icons, instant unread, full collapse (MP4: `124 KB`) |
+| File                      | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                         |
+| ------------------------- | ------ | ---------- | ------------------ | -------- | ----------------------------------------------------------------------------------- |
+| `boring-sidebar-demo.gif` | GIF    | `440x970`  | `25 fps` / `22.9s` | `4.5 MB` | Single zoomed-in sidebar walkthrough covering all 8 features (MP4 backup: `611 KB`) |
