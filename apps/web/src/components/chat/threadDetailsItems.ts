@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import type { ClientSettings } from "@t3tools/contracts";
 import { arrayMove } from "@dnd-kit/sortable";
 import { msg } from "gt-react";
@@ -39,6 +40,10 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: false,
   },
 ] as const;
+
+export const AVAILABLE_THREAD_DETAILS_ITEMS = THREAD_DETAILS_ITEMS.filter(
+  (item) => !RECAP_AND_PLAN_BOARD_DEFERRED || item.id !== "projectPlan",
+);
 
 export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];
 export type ThreadDetailsVisibility = Readonly<Record<ThreadDetailsItemId, boolean>>;

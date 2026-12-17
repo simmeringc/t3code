@@ -17,6 +17,20 @@ import {
   resolveShortcutForComposerModifier,
 } from "./keybindings.ts";
 
+it("matches shifted Option glyphs to the physical Hyper shortcuts on macOS", () => {
+  for (const [key, code, command] of [
+    ["Ó", "KeyH", "privacy.toggle"],
+    ["˛", "KeyX", "thread.toggleRead"],
+  ] as const) {
+    const event = { key, code, metaKey: true, ctrlKey: true, altKey: true, shiftKey: true };
+    expect(
+      DEFAULT_RESOLVED_KEYBINDINGS.filter((rule) =>
+        matchesKeybindingShortcut(event, rule.shortcut, "MacIntel"),
+      ).map((rule) => rule.command),
+    ).toEqual([command]);
+  }
+});
+
 describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
   it("computes a stable deterministic hex digest that changes when defaults change", () => {
     expect(KEYBINDINGS_DEFAULTS_DIGEST).toMatch(/^[0-9a-f]{16}$/);

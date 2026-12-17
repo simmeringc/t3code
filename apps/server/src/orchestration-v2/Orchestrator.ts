@@ -250,7 +250,7 @@ import {
   isForkableSourceRunStatus,
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
-import { newGroupFor } from "./threadGroups.ts";
+import { AUTOMATIC_THREAD_GROUPS, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
@@ -6973,6 +6973,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A fork the user sees as its own thread stays with its source's group, and an ungrouped
     // source joins a new one with it. A side chat does not. The source's lock is held here.
     const groupsFork =
+      AUTOMATIC_THREAD_GROUPS &&
       command.sideChat !== true &&
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled;
     const sourceGroup = sourceProjection.thread.group ?? undefined;

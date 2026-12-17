@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -117,7 +118,9 @@ function startPopoutWindow(view: Window): () => void {
       {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
-        "recap.toggle": revealAndDispatch("recap.toggle"),
+        ...(RECAP_AND_PLAN_BOARD_DEFERRED
+          ? {}
+          : { "recap.toggle": revealAndDispatch("recap.toggle") }),
         "privacy.toggle": (event) => {
           if (!canTogglePrivacyFromKey(event)) return false;
           event.preventDefault();

@@ -74,6 +74,7 @@ function startClientAppearance(): void {
   const root = document.documentElement;
   let applied: ClientSettings | null = null;
   let appliedSeparateFonts: boolean | null = null;
+  let zenFullscreen: boolean | undefined;
   const apply = () => {
     const settings = getClientSettings();
     const previous = applied;
@@ -88,7 +89,16 @@ function startClientAppearance(): void {
     if (previous?.diffColorScheme !== settings.diffColorScheme) {
       root.dataset.diffColorScheme = settings.diffColorScheme;
     }
-    const width = effectiveChatWidth(useZenModeStore.getState().active, settings);
+    const zenActive = useZenModeStore.getState().active;
+    const fullscreen = zenActive && settings.zenModeFullScreen;
+    // The initial false releases a previous document's request after a reload.
+    if (isElectron && zenFullscreen !== fullscreen) {
+      zenFullscreen = fullscreen;
+      void window.desktopBridge
+        ?.syncZenFullscreen?.(fullscreen)
+        .catch((error) => console.warn("Could not synchronize Zen full screen", error));
+    }
+    const width = effectiveChatWidth(zenActive, settings);
     if (root.dataset.chatWidth !== width) root.dataset.chatWidth = width;
     if (previous?.chatWidth !== settings.chatWidth) root.dataset.baseChatWidth = settings.chatWidth;
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {

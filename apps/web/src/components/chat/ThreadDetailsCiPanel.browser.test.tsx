@@ -28,6 +28,7 @@ import "~/index.css";
 const environmentId = EnvironmentId.make("ci-test");
 const projectId = ProjectId.make("project");
 const worktreePath = "/work/example";
+const panelKey = "t3code:ci-status:open:v1";
 const otherKey = "t3code:ci-status:other-repos-open:v1";
 const fetchedAt = "2026-01-01T10:00:00Z";
 const repository = {
@@ -138,6 +139,7 @@ function setup(
     privacyModeEnabled: options.privacy ?? false,
     privacyModeMaskPaths: true,
   });
+  localStorage.removeItem(panelKey);
   localStorage.removeItem(otherKey);
   const connected = Atom.make(true);
   const presentation: EnvironmentPresentation = {
@@ -257,6 +259,7 @@ function setup(
       registry.dispose();
       vi.restoreAllMocks();
       __setClientSettingsForTests(initial);
+      localStorage.removeItem(panelKey);
       localStorage.removeItem(otherKey);
     },
   };
@@ -267,6 +270,10 @@ it("keeps a single header on an empty GitHub repo, with working links and manual
   await using screen = await render(f.panel());
   const region = screen.getByRole("region", { name: "CI & deploys" });
   await expect.element(region).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "CI & deploys", exact: true }))
+    .toHaveAttribute("aria-expanded", "false");
+  expect(region.element().querySelectorAll("[data-github-link-icon]")).toHaveLength(1);
   expect(region.element().clientHeight).toBeLessThanOrEqual(32);
   await expect.element(screen.getByText("No runs")).toBeVisible();
   await screen.getByRole("button", { name: "Open in GitHub" }).click();
@@ -292,6 +299,7 @@ it("keeps manual reads available with both optional sections and polling disable
     ciStatusShowOtherRepos: false,
   });
   localStorage.setItem(otherKey, "true");
+  localStorage.setItem(panelKey, "true");
   await using screen = await render(f.panel());
   expect(f.request).toHaveBeenCalledWith({
     environmentId,
@@ -323,6 +331,7 @@ it.each([
     errorMessage: "Private provider error",
   });
   await using screen = await render(f.panel());
+  await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await expect.element(screen.getByText(expected)).toBeVisible();
   expect(screen.container.textContent).not.toContain("Private provider error");
   await expect.element(screen.getByRole("button", { name: "Open in GitHub" })).toBeVisible();
@@ -336,15 +345,21 @@ it("hides the whole block for a non-GitHub checkout", async () => {
 });
 
 it("loads jobs only on demand and confirms the exact attempt before rerunning", async () => {
-  using f = setup();
+  using f = setup({
+    ...status,
+    deployments: status.deployments.map((item) => ({ ...item, targetUrl: run.htmlUrl })),
+  });
   await using screen = await render(f.panel());
+  await expect.element(screen.getByText("Private staging")).not.toBeInTheDocument();
   expect(f.request).toHaveBeenCalledWith({
     environmentId,
     input: { projectId, worktreePath, includeDeployments: true },
   });
   expect(f.active.calls).toHaveBeenLastCalledWith(false);
   expect(f.details.calls).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await screen.getByRole("button", { name: /Private workflow/ }).click();
+  expect(screen.container.querySelectorAll("[data-github-link-icon]")).toHaveLength(2);
   await expect.element(page.getByText("Private step")).toBeVisible();
   await expect.element(page.getByText("Skipped step")).not.toBeInTheDocument();
   await expect.element(page.getByText("Showing 1 of 2 jobs.")).toBeVisible();
@@ -379,6 +394,7 @@ it.each([
   using f = setup();
   f.rerun.mockReturnValue(Effect.succeed({ outcome, message: "Private provider response" }));
   await using screen = await render(f.panel());
+  await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await screen.getByRole("button", { name: /Private workflow/ }).click();
   await page.getByRole("button", { name: "Re-run failed" }).click();
   await page.getByRole("button", { name: "Confirm rerun" }).click();
@@ -393,7 +409,9 @@ it("masks private labels and URLs, preserves external targets and hides unauthor
     { privacy: true, write: false },
   );
   await using screen = await render(f.panel());
+  await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await screen.getByRole("button", { name: "Other repos" }).click();
+  expect(screen.container.querySelectorAll("[data-github-link-icon]")).toHaveLength(2);
   expect(f.other.calls).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: /Environment/ }).click();
   expect(f.open).toHaveBeenCalledWith("https://private.example.org");
@@ -415,7 +433,9 @@ it("masks private labels and URLs, preserves external targets and hides unauthor
       /private/i,
     );
   }
-  await page.getByRole("button", { name: "Open run on GitHub" }).click();
+  const runLink = page.getByRole("button", { name: "Open run on GitHub" });
+  expect(runLink.element().querySelector("[data-github-link-icon]")).not.toBeNull();
+  await runLink.click();
   expect(f.open).toHaveBeenCalledWith(run.htmlUrl);
 });
 
@@ -442,6 +462,12 @@ it("separates active and rollup polling and stops both while hidden or disconnec
   expect(f.active.calls).not.toHaveBeenCalled();
   expect(f.other.calls).not.toHaveBeenCalled();
   await act(() => f.registry.set(f.read, true));
+  await act(() => {
+    vi.advanceTimersByTime(60_000);
+  });
+  expect(f.active.calls).toHaveBeenCalledOnce();
+  expect(f.other.calls).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await expect.element(screen.getByText("private/api")).toBeVisible();
   const advance = (ms: number) =>
     act(() => {
@@ -466,6 +492,7 @@ it("sends forceRefresh only on manual refresh in place without unmounting or bus
     { poll: true },
   );
   localStorage.setItem(otherKey, "true");
+  localStorage.setItem(panelKey, "true");
   await using screen = await render(f.panel());
   await expect.element(screen.getByText("private/api")).toBeVisible();
   expect(f.active.calls).toHaveBeenLastCalledWith(false);

@@ -15,7 +15,6 @@ import { recapOperateAtom } from "./recapShortcuts";
 import { environmentProjects } from "../../state/projects";
 import { recapEnvironment } from "../../state/recap";
 import { makeThreadFixture } from "../../test-fixtures";
-import { ensureLocalApi } from "../../localApi";
 import { ThreadsSettingsPanel, useSettingsRestore } from "../settings/SettingsPanels";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
 import { CommandCenterOverlay } from "./CommandCenterOverlay";
@@ -304,45 +303,26 @@ function RestoreSettings() {
   return <button onClick={restoreDefaults}>{changedSettingLabels.join(", ")}</button>;
 }
 
-it("resets each plan preference independently and includes both in Restore defaults", async () => {
+it("keeps deferred preferences out of settings and Restore defaults even when saved", async () => {
   using stack = new DisposableStack();
   const initial = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(initial));
   __setClientSettingsForTests({
     ...initial,
-    planBoardEnabled: false,
-    planBoardInferWorktrees: false,
+    planBoardEnabled: true,
+    planBoardInferWorktrees: true,
+    recapAiHighlightsEnabled: true,
+    recapPrewarmEnabled: true,
+    recapSidebarBadgeEnabled: true,
   });
-  const save = vi
-    .spyOn(ensureLocalApi().persistence, "setClientSettings")
-    .mockResolvedValue(undefined);
-  stack.defer(() => save.mockRestore());
-  const confirm = vi.spyOn(ensureLocalApi().dialogs, "confirm").mockResolvedValue(true);
-  stack.defer(() => confirm.mockRestore());
   await using screen = await render(
     <SettingsScopeProvider search={{}} onChange={() => {}} deviceOnly>
       <ThreadsSettingsPanel />
       <RestoreSettings />
     </SettingsScopeProvider>,
   );
-  await expect.element(screen.getByRole("button", { name: "Open Plans" })).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("switch", { name: "Infer worktrees from Git" }))
-    .toBeDisabled();
-  await screen.getByRole("button", { name: "Reset Plan board to default" }).click();
-  await expect.element(screen.getByRole("button", { name: "Open Plans" })).toBeVisible();
-  expect(getClientSettings().planBoardInferWorktrees).toBe(false);
-  await screen.getByRole("button", { name: "Reset Infer worktrees from Git to default" }).click();
-  const inference = screen.getByRole("switch", { name: "Infer worktrees from Git" });
-  const enabled = screen.getByRole("switch", { name: "Plan board", exact: true });
-  await expect.element(inference).toBeChecked();
-  await inference.click();
-  await enabled.click();
-  await screen.getByRole("button", { name: /Plan board, Infer worktrees from Git/ }).click();
-  await expect.element(enabled).toBeChecked();
-  await expect.element(inference).toBeChecked();
-  expect(save).toHaveBeenLastCalledWith(
-    expect.objectContaining({ planBoardEnabled: true, planBoardInferWorktrees: true }),
+  expect(screen.container.textContent).not.toMatch(
+    /Recap|Plan board|Infer worktrees from Git|Open Plans/i,
   );
 });
 
@@ -351,6 +331,13 @@ it("names a filtered project without threads and keeps git inference distinct fr
   stack.defer(() => useRecapOverlayStore.setState(useRecapOverlayStore.getInitialState(), true));
   const { environmentId } = makeThreadFixture();
   const now = "2026-01-01T00:00:00.000Z";
+  const initial = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(initial));
+  __setClientSettingsForTests({
+    ...initial,
+    planBoardEnabled: true,
+    planBoardInferWorktrees: true,
+  });
   const entries = (
     ["inferred", "missing", "unsupported", "inaccessible", "malformed"] as const
   ).map((state) => ({
@@ -439,6 +426,7 @@ it("keeps cached Stop Card badges when switching from Needs You to Plans and re-
     ...initial,
     planBoardEnabled: true,
     planBoardInferWorktrees: true,
+    recapAiHighlightsEnabled: true,
   });
   const thread = makeThreadFixture({ title: "Autopilot: Plan 4" });
   const { environmentId, projectId } = thread;

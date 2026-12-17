@@ -7,6 +7,8 @@ import {
   type ThreadGroup,
 } from "@t3tools/contracts";
 
+export const AUTOMATIC_THREAD_GROUPS = false;
+
 const NAME_MAX_LENGTH = 80;
 
 const nameGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });

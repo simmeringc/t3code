@@ -19,6 +19,15 @@ import {
 } from "./threadDetailsPanelStyles";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
+export function DisclosureIcon({ open }: { open: boolean }) {
+  return (
+    <ChevronDownIcon
+      aria-hidden
+      className={cn("size-3.5 shrink-0 text-muted-foreground", !open && "-rotate-90 rtl:rotate-90")}
+    />
+  );
+}
+
 const parts = {
   row: THREAD_DETAILS_PANEL_ROW_CLASS,
   backgroundAgent: cn(

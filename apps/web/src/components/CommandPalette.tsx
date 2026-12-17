@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { projectKey as entityProjectKey } from "@t3tools/client-runtime/state/entities";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -2037,17 +2038,18 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
 
-  actionItems.push({
-    kind: "action",
-    value: "action:toggle-recap",
-    title: gt`Toggle Recap Command Center`,
-    searchTerms: ["recap", "triage", "needs you", "unread done"],
-    icon: <InboxIcon className={ITEM_ICON_CLASS} />,
-    shortcutCommand: "recap.toggle",
-    run: async () => {
-      dispatchMenuAction("recap.toggle");
-    },
-  });
+  if (!RECAP_AND_PLAN_BOARD_DEFERRED)
+    actionItems.push({
+      kind: "action",
+      value: "action:toggle-recap",
+      title: gt`Toggle Recap Command Center`,
+      searchTerms: ["recap", "triage", "needs you", "unread done"],
+      icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "recap.toggle",
+      run: async () => {
+        dispatchMenuAction("recap.toggle");
+      },
+    });
 
   actionItems.push({
     kind: "action",

@@ -371,12 +371,16 @@ it("defaults privacy off with path masking ready and preserves independent choic
 });
 
 it("defaults Zen preferences without persisting the session", () => {
-  const defaults = { zenModeScope: "sidebars-and-right-panel", zenModeExpandChat: false };
+  const defaults = {
+    zenModeScope: "sidebars-and-right-panel",
+    zenModeExpandChat: false,
+    zenModeFullScreen: true,
+  };
   expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
   expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
   expect(decodeClientSettings({})).toMatchObject(defaults);
   for (const zenModeScope of ["sidebars", "sidebars-and-right-panel", "all"]) {
-    const choices = { zenModeScope, zenModeExpandChat: true };
+    const choices = { zenModeScope, zenModeExpandChat: true, zenModeFullScreen: false };
     const encoded = encodeClientSettings(decodeClientSettings({ ...choices, zenModeActive: true }));
     expect(encoded).toMatchObject(choices);
     expect(encoded).not.toHaveProperty("zenModeActive");
@@ -386,21 +390,21 @@ it("defaults Zen preferences without persisting the session", () => {
 
 it("defaults missing Recap and plan board settings and preserves explicit choices across versions", () => {
   const defaults = {
-    recapSidebarBadgeEnabled: true,
-    recapAiHighlightsEnabled: true,
+    recapSidebarBadgeEnabled: false,
+    recapAiHighlightsEnabled: false,
     recapPrewarmEnabled: false,
-    planBoardEnabled: true,
-    planBoardInferWorktrees: true,
+    planBoardEnabled: false,
+    planBoardInferWorktrees: false,
   };
   expect(decodeClientSettings({})).toMatchObject(defaults);
   expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
   expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
   const overrides = {
-    recapSidebarBadgeEnabled: false,
-    recapAiHighlightsEnabled: false,
+    recapSidebarBadgeEnabled: true,
+    recapAiHighlightsEnabled: true,
     recapPrewarmEnabled: true,
-    planBoardEnabled: false,
-    planBoardInferWorktrees: false,
+    planBoardEnabled: true,
+    planBoardInferWorktrees: true,
   };
   expect(
     encodeClientSettings(decodeClientSettings({ ...overrides, futureField: true })),
@@ -445,6 +449,7 @@ it("distinguishes unmigrated and cleared sidebar orders across client versions",
     boringSidebarThreadGroups: true,
     boringSidebarManualOrder: true,
     boringSidebarFloatOnStateChange: true,
+    boringSidebarFloatGroupedOnStateChange: true,
     sidebarPersistentMovementUndo: true,
     sidebarManualProjectOrder: null,
   };
@@ -454,6 +459,7 @@ it("distinguishes unmigrated and cleared sidebar orders across client versions",
       "boringSidebarThreadGroups",
       "boringSidebarManualOrder",
       "boringSidebarFloatOnStateChange",
+      "boringSidebarFloatGroupedOnStateChange",
       "sidebarPersistentMovementUndo",
       "sidebarManualProjectOrder",
     ]),
@@ -464,6 +470,7 @@ it("distinguishes unmigrated and cleared sidebar orders across client versions",
       boringSidebarThreadGroups: false,
       boringSidebarManualOrder: false,
       boringSidebarFloatOnStateChange: false,
+      boringSidebarFloatGroupedOnStateChange: false,
       sidebarPersistentMovementUndo: false,
       sidebarManualProjectOrder,
     };

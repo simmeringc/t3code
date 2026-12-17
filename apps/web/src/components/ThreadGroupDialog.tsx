@@ -17,7 +17,16 @@ import { ListTreeIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { create } from "zustand";
 
-import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
+import { getClientSettings, useClientSettings } from "../hooks/useSettings";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { folderGroupSuggestions } from "./sidebar/boringSidebarProjection";
+import {
+  readEnvironmentThreadGroupsEnabled,
+  readThreadShells,
+  readProjects,
+  useProjects,
+  readDelegatedUnderParent,
+} from "../state/entities";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
@@ -42,7 +51,7 @@ const GroupIconEditor = lazy(() => import("./ThreadGroupIconEditor"));
 type Thread = EnvironmentThreadShell;
 type Request =
   | { kind: "add"; threads: readonly Thread[] }
-  | { kind: "rename" | "dissolve"; threads: readonly Thread[]; group: ThreadGroup };
+  | { kind: "rename"; threads: readonly Thread[]; group: ThreadGroup };
 
 const useRequest = create<{ request: (Request & { key: string }) | null }>(() => ({
   request: null,
@@ -79,9 +88,16 @@ export function ungrouped(threads: readonly Thread[]): GroupChange[] {
 export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
   if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
-  return listedThreadGroups(filterVisibleThreadListThreads(readThreadShells())).filter((group) =>
-    threads.some((thread) => thread.group?.id !== group.id),
+  const settings = getClientSettings();
+  const scoped = settings.boringSidebarEnabled && settings.boringSidebarThreadGroups;
+  const visible = filterVisibleThreadListThreads(
+    readThreadShells(),
+    scoped ? { delegatedUnderParent: readDelegatedUnderParent() } : undefined,
   );
+  const groups = scoped
+    ? folderGroupSuggestions(threads, visible, readProjects(), settings)
+    : listedThreadGroups(visible);
+  return groups.filter((group) => threads.some((thread) => thread.group?.id !== group.id));
 }
 
 /**
@@ -122,6 +138,7 @@ export function useSetThreadGroups() {
   };
 }
 
+const EMPTY_THREADS_ATOM = Atom.make<readonly Thread[]>([]);
 const EMPTY_THREAD_GROUPS_ATOM = Atom.make<ReadonlyArray<ThreadGroup>>(Object.freeze([]));
 const ZERO_MEMBER_COUNT_ATOM = Atom.make(0);
 
@@ -143,9 +160,18 @@ const visibleGroupMemberCountAtom = Atom.family((groupId: string) =>
 function ThreadGroupDialog({ request, close }: { request: Request; close: () => void }) {
   const mask = usePrivacyMask();
   const gt = useGT();
-  const groups = useAtomValue(
-    request.kind === "add" ? listedThreadGroupsAtom : EMPTY_THREAD_GROUPS_ATOM,
+  const scoped =
+    useClientSettings((s) => s.boringSidebarEnabled && s.boringSidebarThreadGroups) &&
+    request.kind === "add";
+  const settings = useClientSettings(selectProjectGroupingSettings);
+  const projects = useProjects();
+  const visible = useAtomValue(scoped ? visibleThreadsAtom : EMPTY_THREADS_ATOM);
+  const allGroups = useAtomValue(
+    request.kind === "add" && !scoped ? listedThreadGroupsAtom : EMPTY_THREAD_GROUPS_ATOM,
   );
+  const groups = scoped
+    ? folderGroupSuggestions(request.threads, visible, projects, settings)
+    : allGroups;
   const memberCount = useAtomValue(
     request.kind === "rename"
       ? visibleGroupMemberCountAtom(request.group.id)
@@ -163,16 +189,15 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   );
   const [busy, setBusy] = useState(false);
   const setGroups = useSetThreadGroups();
-  const removing = request.kind === "dissolve";
   // Match only offered groups so typing a name cannot silently reopen a settled group.
   const namedGroup =
     request.kind === "add"
       ? groups.find((g) => g.name.toLowerCase() === name.trim().toLowerCase())
       : undefined;
 
-  const apply = async (target: ThreadGroup | null) => {
+  const apply = async (target: ThreadGroup) => {
     setBusy(true);
-    // A rename or ungroup covers every member, including threads a filter or the archive hides.
+    // A rename covers every member, including threads a filter or the archive hides.
     const targets =
       request.kind === "add"
         ? request.threads
@@ -181,11 +206,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     close();
   };
 
-  const title =
-    request.kind === "rename" ? gt`Edit group` : removing ? gt`Ungroup threads` : gt`Add to group`;
+  const title = request.kind === "rename" ? gt`Edit group` : gt`Add to group`;
   const submit = () => {
     if (busy) return;
-    if (removing) return void apply(null);
     if (!name.trim() || icon === null) return;
     void apply(
       request.kind === "rename"
@@ -215,11 +238,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                 {title}
               </span>
             </DialogTitle>
-            {removing ? (
-              <DialogDescription>
-                <T>Threads stay in their current lists.</T>
-              </DialogDescription>
-            ) : request.kind === "rename" ? (
+            {request.kind === "rename" ? (
               <DialogDescription>
                 <T>Change the group's name, icon, and color.</T>
               </DialogDescription>
@@ -238,7 +257,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                   count={memberCount}
                 />
               </Suspense>
-            ) : removing ? null : (
+            ) : (
               <Input
                 aria-label={gt`Group name`}
                 dir="auto"
@@ -281,14 +300,12 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={busy || (!removing && (!name.trim() || icon === null))}>
-              {removing
-                ? title
-                : request.kind === "rename"
-                  ? gt`Save`
-                  : namedGroup
-                    ? gt`Add to group`
-                    : gt`Create group`}
+            <Button type="submit" disabled={busy || !name.trim() || icon === null}>
+              {request.kind === "rename"
+                ? gt`Save`
+                : namedGroup
+                  ? gt`Add to group`
+                  : gt`Create group`}
             </Button>
           </DialogFooter>
         </form>

@@ -92,50 +92,104 @@ export function indexBoringFolders(folders: readonly { projection: Folder }[]) {
 export function boringMoveNeighbor(folder: Folder, key: string, direction: Direction) {
   const row = folder.items.find((item) => item.key === key);
   if (!row || folder.collapsed) return undefined;
-  const siblings = folder.items.filter(
-    (item) => item.kind === row.kind && (row.kind === "group" || item.group === row.group),
+  const member = row.kind === "thread" && row.group !== undefined;
+  const siblings = folder.items.filter((item) =>
+    member
+      ? item.kind === "thread" && item.group === row.group
+      : item.kind === "group" || item.group === undefined,
   );
-  return siblings[siblings.indexOf(row) + (direction === "up" ? -1 : 1)]?.key;
+  const neighbor = siblings[siblings.indexOf(row) + (direction === "up" ? -1 : 1)];
+  if (row.kind === "thread" && neighbor?.kind === "group") {
+    return direction === "up" ? beforeGroup(neighbor.key) : "after:" + neighbor.key;
+  }
+  return neighbor?.key;
+}
+
+export const beforeGroup = (id: string) => "before:" + id;
+
+export function isFolderTarget(folder: Folder, activeKey: string, overId: string) {
+  return (
+    overId === folder.folderRowId ||
+    overId === ungroupedSlot(folder, activeKey) ||
+    folder.items.some(
+      (row) =>
+        row.key === overId ||
+        (row.kind === "group" &&
+          (beforeGroup(row.key) === overId || "after:" + row.key === overId)),
+    )
+  );
 }
 
 function folderPlacement(folder: Folder, activeKey: string, overId: string) {
   const source = folder.items.find((row) => row.key === activeKey);
-  const over = folder.items.find((row) => row.key === overId);
+  if (!source || folder.collapsed || activeKey === overId) return null;
+  const top = overId === folder.folderRowId;
   const slot = ungroupedSlot(folder, activeKey) === overId;
-  if (!source || (!over && !slot) || folder.collapsed || activeKey === overId) return null;
-  const groups = folder.groups.map((block) => ({ ...block, ids: block.members.map(keyOf) }));
-  const loose = folder.ungrouped.map(keyOf);
+  const over = folder.items.find(
+    (row) =>
+      row.key === overId ||
+      (row.kind === "group" && (beforeGroup(row.key) === overId || "after:" + row.key === overId)),
+  );
+  if (!over && !top && !slot) return null;
+
+  const entries = folder.entries.map((entry) =>
+    entry.kind === "group"
+      ? { ...entry, ids: entry.members.map(keyOf) }
+      : { ...entry, ids: [keyOf(entry.thread)] },
+  );
+  const groups = entries.filter((entry) => entry.kind === "group");
   const from = groups.find((block) => block.groupId === source.group);
-  const to = groups.find((block) => block.groupId === over?.group);
+  const destination = groups.find((block) => block.groupId === over?.group);
+  const edge = over && over.key !== overId;
   const heading = source.kind === "group";
-  if (heading) {
-    if (!from || !to || from === to) return null;
-    const at = groups.indexOf(to);
-    groups.splice(groups.indexOf(from), 1);
-    groups.splice(at, 0, from);
+  const to = edge || heading ? undefined : destination;
+  const sourceEntry = from ?? entries.find((entry) => entry.ids[0] === activeKey);
+  const destinationEntry = destination ?? entries.find((entry) => entry.ids[0] === overId);
+  if (!sourceEntry) return null;
+  if (heading || !to) {
+    const at = destinationEntry ? entries.indexOf(destinationEntry) : -1;
+    if (heading && (from === destination || !from)) return null;
+    const moving =
+      heading || !from
+        ? sourceEntry
+        : {
+            kind: "thread" as const,
+            thread: from.members.find((t) => keyOf(t) === activeKey)!,
+            ids: [activeKey],
+            anchorKey: undefined,
+          };
+    const index = entries.indexOf(sourceEntry);
+    if (from && !heading) from.ids.splice(from.ids.indexOf(activeKey), 1);
+    if (moving === sourceEntry || !sourceEntry.ids.length) entries.splice(index, 1);
+    const insertAt = top
+      ? 0
+      : slot
+        ? entries.length
+        : edge && destination
+          ? destination === from && !from.ids.length
+            ? index
+            : entries.indexOf(destination) + Number(overId.startsWith("after:"))
+          : at;
+    if (insertAt < 0 || (moving === sourceEntry && index === insertAt)) return null;
+    entries.splice(insertAt, 0, moving);
   } else {
-    const before = from?.ids ?? loose;
-    const after = to?.ids ?? loose;
-    const index = before.indexOf(activeKey);
-    if (index < 0) return null;
-    const at = slot || over?.kind === "group" ? 0 : after.indexOf(overId);
-    if (at < 0 || (before === after && index === at)) return null;
-    before.splice(index, 1);
-    after.splice(at, 0, activeKey);
+    const at = over?.kind === "group" ? 0 : to.ids.indexOf(overId);
+    const index = sourceEntry.ids.indexOf(activeKey);
+    if (index < 0 || at < 0 || (from === to && index === at)) return null;
+    sourceEntry.ids.splice(index, 1);
+    if (!sourceEntry.ids.length) entries.splice(entries.indexOf(sourceEntry), 1);
+    to.ids.splice(at, 0, activeKey);
   }
   const rows: string[] = [];
   const order: string[] = [];
   const visible = new Set(folder.sortableIds);
   const headings = new Map(folder.outlines.map((o) => [o.group.id, o.id]));
-  for (const block of groups) {
-    if (!block.ids.length) continue;
-    const headingId = headings.get(block.groupId);
+  for (const entry of entries) {
+    const headingId = entry.kind === "group" && headings.get(entry.groupId);
     if (headingId) rows.push(headingId);
-    rows.push(...block.ids.filter((k) => visible.has(k)));
-    order.push(...block.ids);
+    rows.push(...entry.ids.filter((k) => visible.has(k)));
+    order.push(...entry.ids);
   }
-  rows.push(...loose.filter((k) => visible.has(k)));
-  order.push(...loose);
   const target: Target = {
     section: "active",
     activeOrder: order,
@@ -143,7 +197,7 @@ function folderPlacement(folder: Folder, activeKey: string, overId: string) {
     rows,
     group: heading ? source.group : (to?.groupId ?? null),
   };
-  return { target, groups, loose, from, to, source };
+  return { target, entries, from, to, source };
 }
 
 // The lifted row may cover the destination button in the hit-test stack.
@@ -177,7 +231,7 @@ export function resolveBoringDropTarget(
   canChangeGroup?: (activeKey: string) => boolean,
 ) {
   const folder = folders.get(activeKey);
-  if (folder && (folders.has(overId) || overId === ungroupedSlot(folder, activeKey))) {
+  if (folder && (folders.has(overId) || isFolderTarget(folder, activeKey, overId))) {
     const placement = folderPlacement(folder, activeKey, overId);
     if (
       !placement ||
@@ -214,8 +268,18 @@ export function createBoringSidebarCollisionDetection(
           ? (node.current?.firstElementChild?.getBoundingClientRect().bottom ?? rect.bottom)
           : rect.bottom;
       if (point.y < rect.top || point.y >= bottom) continue;
-      return resolveBoringDropTarget(folders, items, key, String(id), canChangeGroup)
-        ? [{ id }]
+      // The heading owns the full measured row. Its upper edge is a separate
+      // destination so the insertion line and the group body never compete.
+      const rowId = String(id);
+      if (rowId.startsWith("before:group:folder:")) continue;
+      const targetId =
+        rowId.startsWith("group:folder:") &&
+        !key.startsWith("group:") &&
+        point.y < rect.top + rect.height * 0.3
+          ? beforeGroup(rowId)
+          : rowId;
+      return resolveBoringDropTarget(folders, items, key, targetId, canChangeGroup)
+        ? [{ id: targetId }]
         : [];
     }
     return [];
@@ -327,37 +391,35 @@ export function planBoringFolderDrop(input: {
   const { folder, activeKey, overId, manualOrder, allThreadByKey, writable, reservedKeys } = input;
   const placement = folderPlacement(folder, activeKey, overId);
   if (!placement) return null;
-  const { target, groups, loose, source, from, to } = placement;
+  const { target, entries, source, from, to } = placement;
   const heading = source.kind === "group";
   const thread = heading ? from?.members[0] : allThreadByKey.get(activeKey);
   if (!thread) return null;
+  if (target.activeOrder.some((id) => !allThreadByKey.has(id))) return null;
   const options = { ...manualOrder, groupEnabled: true };
   const member = (id: string) => ({
     ids: [id],
     key: resolveBoringFolderEffectiveSortKey(allThreadByKey.get(id)!, options),
   });
-  const blocks = groups
-    .filter((block) => block.ids.length)
-    .map((block) => ({ ids: block.ids, key: block.anchorKey! }));
-  const ids = to?.ids ?? loose;
+  const blocks = entries.map((entry) => ({ ids: entry.ids, key: entry.anchorKey! }));
   const indexOfBlock = (ids: string[]) => blocks.findIndex((unit) => unit.ids === ids);
-  const previousAnchor = to ? blocks[indexOfBlock(to.ids) - 1]?.key : undefined;
-  if (target.activeOrder.some((id) => !allThreadByKey.has(id))) return null;
-  const assignments = heading
+  const assignments = to
     ? allocate(
-        blocks,
-        blocks.findIndex((unit) => unit.ids === from?.ids),
+        to.ids.map(member),
+        to.ids.indexOf(activeKey),
         writable,
         reservedKeys,
         manualOrder.now,
+        blocks[indexOfBlock(to.ids) - 1]?.key,
       )
     : allocate(
-        ids.map(member),
-        ids.indexOf(activeKey),
+        blocks,
+        blocks.findIndex((unit) =>
+          heading ? unit.ids === from?.ids : unit.ids.includes(activeKey),
+        ),
         writable,
         reservedKeys,
         manualOrder.now,
-        previousAnchor,
       );
   if (!assignments) return null;
   let group: { from: string | null; to: ThreadGroup | null } | undefined;
@@ -379,14 +441,12 @@ export function planBoringFolderDrop(input: {
     const nextBlock = blocks[indexOfBlock(from.ids) + 1];
     let following = nextBlock?.key;
     if (nextBlock) {
-      for (const assignment of assignments) {
-        if (
-          nextBlock.ids.includes(assignment.id) &&
-          (following === undefined || assignment.orderKey < following)
-        ) {
-          following = assignment.orderKey;
-        }
-      }
+      const nextKeys = assignments
+        .filter((a) => nextBlock.ids.includes(a.id))
+        .map((a) => a.orderKey);
+      if (nextKeys.length === nextBlock.ids.length) following = nextKeys[0];
+      else
+        for (const key of nextKeys) if (following === undefined || key < following) following = key;
     }
     if (
       next > anchor &&

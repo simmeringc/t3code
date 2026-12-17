@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -217,20 +218,22 @@ export function keybindingSearchAnchorId<Command extends KeybindingCommand>(comm
 
 const untranslated = ((message) => message) as MessageResolver;
 
-const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right) =>
-  commandLabel(left).localeCompare(commandLabel(right)),
-).map((command) => {
-  const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
-    (binding) => binding.key,
-  );
-  return {
-    id: keybindingSearchAnchorId(command),
-    title: commandLabel(command, untranslated),
-    to: "/settings/keybindings" as const,
-    searchTerms: [command, ...defaultKeys],
-    secondary: true,
-  };
-});
+const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.filter(
+  (command) => !RECAP_AND_PLAN_BOARD_DEFERRED || command !== "recap.toggle",
+)
+  .toSorted((left, right) => commandLabel(left).localeCompare(commandLabel(right)))
+  .map((command) => {
+    const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
+      (binding) => binding.key,
+    );
+    return {
+      id: keybindingSearchAnchorId(command),
+      title: commandLabel(command, untranslated),
+      to: "/settings/keybindings" as const,
+      searchTerms: [command, ...defaultKeys],
+      secondary: true,
+    };
+  });
 
 export function sourceControlHostSettingsSearchId(kind: string) {
   return `source-control-host-${kind}` as const;
@@ -273,7 +276,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
-const SETTINGS_SEARCH_ITEMS = [
+const ALL_SETTINGS_SEARCH_ITEMS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -421,6 +424,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("focus sidebars thread details right panel terminal drawer")],
   },
   {
+    id: "zen-mode-full-screen",
+    title: msg("Enter full screen in Zen mode"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus fullscreen desktop main window")],
+  },
+  {
     id: "zen-mode-expand-chat",
     title: msg("Expand chat width in Zen mode"),
     to: "/settings/appearance",
@@ -444,7 +453,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
     searchTerms: [
       msg(
-        "customize show hide panel card environment editor scripts branch pull request git changes ci deploys servers automations project plan autopilot slices lineage usage limits 5 hour weekly quota tokens context window",
+        "customize show hide panel card environment editor scripts branch pull request git changes ci deploys servers automations lineage usage limits 5 hour weekly quota tokens context window",
       ),
     ],
   },
@@ -674,10 +683,17 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "boring-sidebar-float-on-state-change",
-    title: msg("Move threads to the top on state change"),
+    title: msg("Float project threads on state change"),
     to: "/settings/labs",
     targetId: "boring-sidebar",
-    searchTerms: [msg("beta boring sidebar project folders float status manual order groups")],
+    searchTerms: [msg("beta boring sidebar project folders float status manual order ungrouped")],
+  },
+  {
+    id: "boring-sidebar-float-grouped-on-state-change",
+    title: msg("Float grouped threads on state change"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar folders float status manual order groups")],
   },
   {
     id: "boring-sidebar-multiline",
@@ -1895,6 +1911,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("restore reopen deleted history projects")],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
+
+const SETTINGS_SEARCH_ITEMS = ALL_SETTINGS_SEARCH_ITEMS.filter(
+  (item) =>
+    !RECAP_AND_PLAN_BOARD_DEFERRED ||
+    (!item.id.startsWith("recap-") && !item.id.startsWith("plan-board-")),
+);
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 

@@ -49,7 +49,8 @@ describe("searchSettings", () => {
     for (const [query, id] of [
       ["boring thread groups", "boring-sidebar-thread-groups"],
       ["boring manual thread order", "boring-sidebar-manual-order"],
-      ["boring float", "boring-sidebar-float-on-state-change"],
+      ["float grouped threads", "boring-sidebar-float-grouped-on-state-change"],
+      ["float project threads", "boring-sidebar-float-on-state-change"],
     ] as const) {
       expect(searchSettings(query)).toContainEqual(
         expect.objectContaining({ id, to: "/settings/labs", targetId: "boring-sidebar" }),
@@ -244,26 +245,26 @@ describe("searchSettings", () => {
     }
   });
 
-  it("finds the session switch and both Zen preferences in Appearance", () => {
+  it("finds the session switch and all Zen preferences in Appearance", () => {
     for (const [query, id] of [
       ["focus mode", "zen-mode"],
       ["zen mode scope", "zen-mode-scope"],
+      ["enter full screen in zen mode", "zen-mode-full-screen"],
       ["expand chat width in zen mode", "zen-mode-expand-chat"],
     ] as const) {
       expect(searchSettings(query)[0]).toMatchObject({ id, to: "/settings/appearance" });
     }
   });
 
-  it("routes Recap preferences to their matching settings pages", () => {
-    for (const [query, id, section] of [
-      ["recap sidebar badge", "recap-sidebar-badge", "general"],
-      ["recap text generation", "recap-ai-highlights", "threads"],
-      ["plan board", "plan-board-enabled", "threads"],
-      ["infer worktrees", "plan-board-infer-worktrees", "threads"],
-      ["project plan autopilot slices", "thread-details-items", "appearance"],
-      ["prewarm recap", "recap-prewarm", "threads"],
-    ] as const) {
-      expect(searchSettings(query)[0]).toMatchObject({ id, to: `/settings/${section}` });
+  it("omits deferred Recap and plan board preferences and shortcuts", () => {
+    for (const query of [
+      "recap",
+      "plan board",
+      "infer worktrees",
+      "project plan autopilot slices",
+      "toggle recap command center",
+    ]) {
+      expect(searchSettings(query)).toEqual([]);
     }
   });
 

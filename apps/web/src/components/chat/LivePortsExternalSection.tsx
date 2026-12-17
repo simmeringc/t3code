@@ -6,7 +6,6 @@ import {
   ArrowUpRightIcon,
   CableIcon,
   CheckIcon,
-  ChevronDownIcon,
   CopyIcon,
   GlobeIcon,
   NetworkIcon,
@@ -21,7 +20,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { DisclosureIcon, ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
 import {
   displayProcessName,
@@ -296,15 +295,6 @@ export function LivePortRow({
         </div>
       )}
     </li>
-  );
-}
-
-function DisclosureIcon({ open }: { open: boolean }) {
-  return (
-    <ChevronDownIcon
-      aria-hidden
-      className={cn("size-3.5 shrink-0 text-muted-foreground", !open && "-rotate-90 rtl:rotate-90")}
-    />
   );
 }
 

@@ -63,7 +63,7 @@ type WhenToken =
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+b", command: "sidebar.toggle" },
   { key: "cmd+ctrl+alt+shift+z", command: "workspace.toggleZen", when: "isMac" },
-  { key: "cmd+ctrl+alt+shift+i", command: "recap.toggle", when: "isMac" },
+  { key: "cmd+ctrl+alt+shift+h", command: "privacy.toggle", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+b", command: "sidebar.toggleBoring", when: "isMac" },
   { key: "f6", command: "workspace.focusNext" },
   { key: "shift+f6", command: "workspace.focusPrevious" },
@@ -175,7 +175,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   { key: "cmd+ctrl+alt+shift+r", command: "thread.rename", when: "isMac" },
-  { key: "cmd+ctrl+alt+shift+u", command: "thread.toggleRead", when: "isMac" },
+  { key: "cmd+ctrl+alt+shift+x", command: "thread.toggleRead", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+v", command: "thread.archive", when: "isMac" },
   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
   ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({

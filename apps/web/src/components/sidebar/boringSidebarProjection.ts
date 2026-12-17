@@ -1,4 +1,8 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import {
   createBoringStateFloatTracker,
   orderBoringFolderBlocks,
@@ -6,7 +10,12 @@ import {
 } from "@t3tools/client-runtime/state/boring-folder-order";
 import { arrayElementsEqual, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
-import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
+import {
+  buildProjectGroups,
+  type ProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { listedThreadGroups, threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
 import type { PrivacyMasker } from "@t3tools/shared/privacyMask";
@@ -40,6 +49,26 @@ export function sidebarThreadLabel(
   thread: Pick<Thread, "title" | "id" | "environmentId">,
 ) {
   return mask.thread(thread.title, threadKey(scopeThreadRef(thread.environmentId, thread.id)));
+}
+
+export function folderGroupSuggestions(
+  targets: readonly Thread[],
+  visible: readonly Thread[],
+  projects: readonly EnvironmentProject[],
+  settings: ProjectGroupingSettings,
+) {
+  const folders = buildProjectGroups({ projects, settings, groupScratchProjects: true });
+  const folderByRef = new Map(
+    folders.flatMap((folder) =>
+      folder.memberProjectRefs.map((ref) => [scopedProjectKey(ref), folder.key] as const),
+    ),
+  );
+  const folderOf = (thread: Thread) =>
+    folderByRef.get(scopedProjectKey(thread)) ?? scopedProjectKey(thread);
+  const selected = new Set(targets.map(folderOf));
+  return listedThreadGroups(
+    selected.size === 1 ? visible.filter((thread) => selected.has(folderOf(thread))) : visible,
+  );
 }
 
 export function folderGroupDestinations(
@@ -92,31 +121,25 @@ function orderedBlocks(input: FolderInput) {
   const enabled = (thread: Thread) => input.environmentGroupsEnabled(thread.environmentId);
   const grouped = (thread: Thread) => groupEnabled && thread.group && enabled(thread);
   if (!manualOrder) {
-    const groups = threadGroups(threads.filter(grouped));
-    return {
-      groups: Array.from(groups, ([groupId, members]) => ({
-        groupId,
-        members,
-        anchorKey: undefined,
-      })),
-      ungrouped: threads.filter((thread) => !grouped(thread)),
-    };
+    const groups = Array.from(threadGroups(threads.filter(grouped)), ([groupId, members]) => ({
+      kind: "group" as const,
+      groupId,
+      members,
+      anchorKey: undefined,
+    }));
+    const ungrouped = threads.filter((thread) => !grouped(thread));
+    const entries = [
+      ...groups,
+      ...ungrouped.map((thread) => ({ kind: "thread" as const, thread, anchorKey: undefined })),
+    ];
+    return { groups, ungrouped, entries };
   }
-  // The runtime normally strips disabled groups. Keep the original shells even if a
-  // settings change reaches the view before that environment's shells catch up.
-  const options = { ...manualOrder, groupEnabled, folderKey: () => input.folderKey };
-  if (groupEnabled && threads.some((thread) => thread.group && !enabled(thread))) {
-    const { groups } = orderBoringFolderBlocks(
-      threads.filter(grouped),
-      options,
-      input.context.filter(enabled),
-    );
-    const { ungrouped } = orderBoringFolderBlocks(
-      threads.filter((thread) => !grouped(thread)),
-      { ...options, groupEnabled: false },
-    );
-    return { groups, ungrouped };
-  }
+  const options = {
+    ...manualOrder,
+    groupEnabled,
+    environmentGroupsEnabled: input.environmentGroupsEnabled,
+    folderKey: () => input.folderKey,
+  };
   return orderBoringFolderBlocks(
     threads,
     options,
@@ -130,7 +153,7 @@ type FolderItem = Exclude<SidebarListItem, { kind: "marker" }> & {
 
 export function projectBoringFolder(input: FolderInput) {
   const { folderKey, folderRowId, collapsed, routeRowThreadKey } = input;
-  const { groups, ungrouped } = orderedBlocks(input);
+  const { groups, ungrouped, entries } = orderedBlocks(input);
   const items: FolderItem[] = [];
   const visibleThreads: Thread[] = [];
   const hiddenThreads: Thread[] = [];
@@ -148,7 +171,18 @@ export function projectBoringFolder(input: FolderInput) {
       ...(outline ? { group: outline.group.id } : {}),
     });
   };
-  for (const { groupId, members, anchorKey } of groups) {
+  for (const entry of entries) {
+    if (entry.kind === "thread") {
+      const { thread } = entry;
+      const active = rowKey(thread) === routeRowThreadKey;
+      const preview = slots++ < PROJECT_FOLDER_PREVIEW_COUNT;
+      if (!preview && !active) overflow++;
+      if (active || (!collapsed && (showAll || preview))) addRow(thread);
+      else hiddenThreads.push(thread);
+
+      continue;
+    }
+    const { groupId, members, anchorKey } = entry;
     const collapseKey = `folder:${folderKey}:${groupId}`;
     const groupCollapsed = input.collapsedGroups.has(collapseKey);
     const active =
@@ -195,13 +229,6 @@ export function projectBoringFolder(input: FolderInput) {
       else addRow(thread, collapsed ? undefined : outline);
     }
   }
-  for (const thread of ungrouped) {
-    const active = rowKey(thread) === routeRowThreadKey;
-    const preview = slots++ < PROJECT_FOLDER_PREVIEW_COUNT;
-    if (!preview && !active) overflow++;
-    if (active || (!collapsed && (showAll || preview))) addRow(thread);
-    else hiddenThreads.push(thread);
-  }
   const sortableIds = items.map((item) => item.key);
   const showMoreCount = !collapsed && !showAll ? overflow : 0;
   const canShowLess = showAll && overflow > 0;
@@ -211,6 +238,7 @@ export function projectBoringFolder(input: FolderInput) {
     collapsed,
     singleProject: input.singleProject,
     items,
+    entries,
     groups,
     ungrouped,
     outlines,
@@ -260,6 +288,15 @@ export function createBoringFolderProjector() {
         old.folderRowId === folder.folderRowId &&
         old.singleProject === folder.singleProject &&
         arrayElementsEqual(old.ungrouped, folder.ungrouped) &&
+        folder.entries.every((entry, i) => {
+          const prior = old.entries[i];
+          return (
+            prior?.anchorKey === entry.anchorKey &&
+            (entry.kind === "thread"
+              ? prior?.kind === "thread" && prior.thread === entry.thread
+              : prior?.kind === "group" && prior.groupId === entry.groupId)
+          );
+        }) &&
         old.groups.length === folder.groups.length &&
         folder.groups.every(
           (block, i) =>

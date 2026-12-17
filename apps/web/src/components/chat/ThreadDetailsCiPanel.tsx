@@ -11,13 +11,7 @@ import type {
 import { useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { msg, useGT, useMessages } from "gt-react";
-import {
-  ArrowUpRightIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  RefreshCwIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, RefreshCwIcon, SettingsIcon } from "lucide-react";
 import { use, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { useDocumentVisible } from "~/hooks/useDocumentVisible";
@@ -36,7 +30,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { HiddenThreadContext } from "./backgroundThread";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { DisclosureIcon, ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   branchGroups,
   canRetry,
@@ -145,6 +139,15 @@ export function ThreadDetailsCiPanel(checkout: Checkout) {
   ) : null;
 }
 
+function GitHubLinkIcon() {
+  return (
+    <span aria-hidden data-github-link-icon="" className="relative inline-flex size-4 shrink-0">
+      <GitHubIcon className="size-3.5 self-end" />
+      <ArrowUpRightIcon className="absolute -end-1 -top-0.5 size-2.5" />
+    </span>
+  );
+}
+
 function RepoStatus({ checkout }: { checkout: Checkout }) {
   const gt = useGT();
   const router = useRouter();
@@ -153,6 +156,11 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
   const polling = useClientSettings((s) => s.ciStatusPollingEnabled);
   const includeDeployments = useClientSettings((s) => s.ciStatusShowDeployments);
   const showOthers = useClientSettings((s) => s.ciStatusShowOtherRepos);
+  const [panelOpen, setPanelOpen] = useLocalStorage(
+    "t3code:ci-status:open:v1",
+    false,
+    Schema.Boolean,
+  );
   const [expanded, setExpanded] = useLocalStorage(
     "t3code:ci-status:other-repos-open:v1",
     false,
@@ -168,14 +176,18 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
   const repository = status?.repository;
   const hiddenRepo =
     status?.state === "not_github" || (status?.state === "ok" && !repository && !query.error);
-  useCiPolling(polling && !hiddenRepo && !query.isPending, ciInterval(status), query.refresh);
+  useCiPolling(
+    panelOpen && polling && !hiddenRepo && !query.isPending,
+    ciInterval(status),
+    query.refresh,
+  );
   const open = useOpenCiLink();
   if (hiddenRepo) return null;
 
   const toggleExpanded = () => setExpanded(!expanded);
   const refresh = () => {
     repoCiEnvironment.forceRefresh(registry, repoStatusAtom);
-    if (showOthers && repository && expanded) {
+    if (panelOpen && showOthers && repository && expanded) {
       otherRefreshRef.current?.forceRefresh();
     }
   };
@@ -185,29 +197,23 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
     !status.currentBranchRuns.length &&
     !status.defaultBranchRuns.length &&
     !(includeDeployments && status.deployments.length);
-  const chevron = expanded ? <ChevronDownIcon /> : <ChevronRightIcon />;
   const otherLabel = gt`Other repos`;
   const github = gt`Open in GitHub`;
   const settings = gt`CI & deploys settings`;
   const refreshLabel = gt`Refresh CI status`;
   return (
     <div role="region" aria-label={gt`CI & deploys`}>
-      <div className="flex min-h-8 items-center gap-1 ps-2.5 pe-1">
-        <h3 className="truncate text-xs font-medium">{gt`CI & deploys`}</h3>
-        <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-          {empty ? gt`No runs` : query.isPending ? gt`Loading…` : null}
-        </span>
-        {empty && showOthers && (
-          <ThreadDetailsControl
-            part="icon"
-            tone="muted"
-            aria-expanded={expanded}
-            aria-label={otherLabel}
-            title={otherLabel}
-            onClick={toggleExpanded}
-          >
-            {chevron}
+      <div className="flex min-h-8 items-center gap-1 pe-1">
+        <h3 className="min-w-0 flex-1">
+          <ThreadDetailsControl aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
+            <DisclosureIcon open={panelOpen} />
+            <span className="truncate text-xs">{gt`CI & deploys`}</span>
           </ThreadDetailsControl>
+        </h3>
+        {(empty || query.isPending) && (
+          <span className="truncate text-2xs text-muted-foreground">
+            {empty ? gt`No runs` : gt`Loading…`}
+          </span>
         )}
         {repository && isCiLink(repository.repositoryUrl) && (
           <ThreadDetailsControl
@@ -216,8 +222,7 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
             title={github}
             onClick={() => open(repository.repositoryUrl)}
           >
-            <GitHubIcon aria-hidden />
-            <ArrowUpRightIcon aria-hidden className="absolute -end-0.5 top-0 size-2.5" />
+            <GitHubLinkIcon />
           </ThreadDetailsControl>
         )}
         <ThreadDetailsControl
@@ -240,35 +245,37 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
           <SettingsIcon />
         </ThreadDetailsControl>
       </div>
-      <div data-thread-details-repository-overflow>
-        {query.error ? (
-          <Hint>
-            <Notice state="error" />
-          </Hint>
-        ) : status && status.state !== "ok" ? (
-          <Hint>
-            <Notice state={status.state} resetAt={status.rateLimitResetAt} />
-          </Hint>
-        ) : null}
-        {!query.error && status && repository && !empty && status.state === "ok" && (
-          <ThisRepo
-            checkout={checkout}
-            status={status}
-            repository={repository}
-            refresh={refresh}
-            includeDeployments={includeDeployments}
-          />
-        )}
-        {showOthers && repository && !empty && (
-          <ThreadDetailsControl tone="muted" aria-expanded={expanded} onClick={toggleExpanded}>
-            {chevron}
-            {otherLabel}
-          </ThreadDetailsControl>
-        )}
-        {showOthers && repository && expanded && (
-          <OtherRepos checkout={checkout} polling={polling} refreshRef={otherRefreshRef} />
-        )}
-      </div>
+      {panelOpen && (
+        <div data-thread-details-repository-overflow>
+          {query.error ? (
+            <Hint>
+              <Notice state="error" />
+            </Hint>
+          ) : status && status.state !== "ok" ? (
+            <Hint>
+              <Notice state={status.state} resetAt={status.rateLimitResetAt} />
+            </Hint>
+          ) : null}
+          {!query.error && status && repository && !empty && status.state === "ok" && (
+            <ThisRepo
+              checkout={checkout}
+              status={status}
+              repository={repository}
+              refresh={refresh}
+              includeDeployments={includeDeployments}
+            />
+          )}
+          {showOthers && repository && (
+            <ThreadDetailsControl tone="muted" aria-expanded={expanded} onClick={toggleExpanded}>
+              <DisclosureIcon open={expanded} />
+              <span className="truncate">{otherLabel}</span>
+            </ThreadDetailsControl>
+          )}
+          {showOthers && repository && expanded && (
+            <OtherRepos checkout={checkout} polling={polling} refreshRef={otherRefreshRef} />
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -316,6 +323,7 @@ function ThisRepo({
           <Hint>{gt`Deployments`}</Hint>
           {status.deployments.map((deployment) => {
             const url = deploymentLink(deployment);
+            const host = url && new URL(url).hostname;
             const name = mask.environment(deployment.environment);
             const content = (
               <>
@@ -330,7 +338,11 @@ function ThisRepo({
                 title={mask.url(url)}
               >
                 {content}
-                <ArrowUpRightIcon />
+                {host === repository.host || host === "github.com" ? (
+                  <GitHubLinkIcon />
+                ) : (
+                  <ArrowUpRightIcon />
+                )}
               </ThreadDetailsControl>
             ) : (
               <div key={deployment.id} className="flex min-h-8 items-center gap-2 px-2.5 text-xs">
@@ -394,7 +406,7 @@ function OtherRepos({
             ) : (
               <span className="shrink-0 text-xs text-muted-foreground">{gt`No runs`}</span>
             )}
-            <ArrowUpRightIcon />
+            <GitHubLinkIcon />
           </ThreadDetailsControl>
         );
       })}
@@ -479,7 +491,7 @@ function RunDetails({ checkout, repository, run, refresh, label }: RunProps & { 
       {isCiLink(url) && (
         <Button size="xs" variant="outline" onClick={() => open(url)}>
           {gt`Open run on GitHub`}
-          <ArrowUpRightIcon />
+          <GitHubLinkIcon />
         </Button>
       )}
       {canRerun && canRetry(run.conclusion) && (

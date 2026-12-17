@@ -1,3 +1,4 @@
+import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import {
   type KeybindingCommand,
   type KeybindingShortcut,
@@ -562,7 +563,10 @@ export function isRecapToggleShortcut(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutResolveOptions,
 ): boolean {
-  return matchesCommandShortcut(event, keybindings, "recap.toggle", options);
+  return (
+    !RECAP_AND_PLAN_BOARD_DEFERRED &&
+    matchesCommandShortcut(event, keybindings, "recap.toggle", options)
+  );
 }
 
 export function isBoringSidebarToggleShortcut(
