@@ -2067,8 +2067,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       {props.snoozeWakeLabelText}
                     </span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
-                    // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone.
+                    // Folder and grouped rows share the time slot for status so every row shows the same label.
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 text-xs font-medium",
@@ -2076,7 +2075,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {outline && multiline ? null : topStatus.label}
+                      {topStatus.label}
                     </span>
                   ) : outline && multiline ? null : (
                     <span className="text-xs">
