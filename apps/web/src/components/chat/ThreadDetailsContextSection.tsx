@@ -4,6 +4,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { canDetachThreadProviderSession } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   THREAD_CONTEXT_SUMMARY_MAX_IDS,
   type EnvironmentId,
@@ -11,9 +12,17 @@ import {
   type ThreadContextSummaryEntry,
   type ThreadId,
 } from "@t3tools/contracts";
+import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { BotIcon, ChevronDownIcon } from "lucide-react";
-import { use, useEffect, useState, type ReactNode } from "react";
+import {
+  BotIcon,
+  ChevronDownIcon,
+  MoreHorizontalIcon,
+  PanelRightIcon,
+  SquareIcon,
+  UnplugIcon,
+} from "lucide-react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { usePrivacyMask } from "../../hooks/usePrivacyMask";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -23,14 +32,28 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openSideThread } from "../../lib/sideChatPane";
 import { cn } from "../../lib/utils";
+import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
+import {
+  rightPanelHostRef,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+  withoutConversationSurfaces,
+} from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useQuietThreadProjection } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadContextSummariesEnvironment } from "../../state/threadContextSummaries";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { AgentElapsed } from "./AgentElapsed";
 import { HiddenThreadContext } from "./backgroundThread";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import {
@@ -51,6 +74,7 @@ import {
 } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import type { ThreadDetailsUsageInput, UsageTone } from "./ThreadDetailsUsage";
+import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 
 const ACTIVE_SUBAGENT_CONTEXT_POLL_MS = 4_000;
 
@@ -89,6 +113,7 @@ function ContextTooltipBreakdown({
   modelDisplay,
   header,
   subtitle,
+  elapsed,
   handoffPreview,
   freshSessionPending,
   footerHint,
@@ -97,6 +122,7 @@ function ContextTooltipBreakdown({
   readonly modelDisplay: ContextModelDisplay;
   readonly header?: ReactNode;
   readonly subtitle?: ReactNode;
+  readonly elapsed?: ReactNode;
   readonly handoffPreview?: PendingHandoffContextPreview | null;
   readonly freshSessionPending?: boolean;
   readonly footerHint?: string | null;
@@ -129,40 +155,54 @@ function ContextTooltipBreakdown({
       <span className={header ? "text-muted-foreground" : "font-medium text-foreground"}>
         {modelMeta}
       </span>
-      {subtitle ? <span className="text-muted-foreground">{subtitle}</span> : null}
-      {usage ? (
-        <>
-          <span className="text-foreground">
-            {usedPercent !== null
-              ? gt`Context: ${{ used: usedPercent }}% used`
-              : gt`Context: ${{ usedTokens: usedTokens ?? "" }} tokens used`}
-          </span>
-          {maxTokens !== null ? (
-            <span className="text-muted-foreground">
-              {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+      {subtitle || elapsed ? (
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          {subtitle}
+          {subtitle && elapsed ? <span aria-hidden>·</span> : null}
+          {elapsed}
+        </span>
+      ) : null}
+      <div
+        className={
+          header
+            ? "mt-1 flex flex-col gap-0.5 border-t border-border/60 pt-1"
+            : "flex flex-col gap-0.5"
+        }
+      >
+        {usage ? (
+          <>
+            <span className="text-foreground">
+              {usedPercent !== null
+                ? gt`Context: ${{ used: usedPercent }}% used`
+                : gt`Context: ${{ usedTokens: usedTokens ?? "" }} tokens used`}
             </span>
-          ) : null}
-          {inputTokens !== null ? (
-            <span className="text-muted-foreground">
-              {cachedInputTokens !== null && cachedInputTokens > 0
-                ? gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}, ${{ cached: cachedInputTokens.toLocaleString(locale) }} cached`
-                : gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}`}
-            </span>
-          ) : null}
-          {outputTokens !== null ? (
-            <span className="text-muted-foreground">
-              {gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }}`}
-            </span>
-          ) : null}
-          {threshold !== null && threshold > 0 ? (
-            <span className="text-muted-foreground">
-              {formatContextWindowCompactionMessage(threshold, m, locale)}
-            </span>
-          ) : null}
-        </>
-      ) : (
-        <span className="text-muted-foreground">{gt`Waiting for context usage…`}</span>
-      )}
+            {maxTokens !== null ? (
+              <span className="text-muted-foreground">
+                {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+              </span>
+            ) : null}
+            {inputTokens !== null ? (
+              <span className="text-muted-foreground">
+                {cachedInputTokens !== null && cachedInputTokens > 0
+                  ? gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}, ${{ cached: cachedInputTokens.toLocaleString(locale) }} cached`
+                  : gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}`}
+              </span>
+            ) : null}
+            {outputTokens !== null ? (
+              <span className="text-muted-foreground">
+                {gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }}`}
+              </span>
+            ) : null}
+            {threshold !== null && threshold > 0 ? (
+              <span className="text-muted-foreground">
+                {formatContextWindowCompactionMessage(threshold, m, locale)}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <span className="text-muted-foreground">{gt`Waiting for context usage…`}</span>
+        )}
+      </div>
       {handoffPreview ? (
         <span className="mt-0.5 border-t border-border/60 pt-1 text-foreground">
           {handoffPreview.kind === "resume" && handoffPreview.previousUsage
@@ -180,29 +220,61 @@ function ContextTooltipBreakdown({
   );
 }
 
-function ContextMeterRow({
-  label,
+function ContextBarTrack({
+  fill,
+  tick,
+  tone,
   barColor,
-  usage,
   striped = false,
   dimmed = false,
-  indent = false,
-  statusDot,
-  tooltip,
-  interactiveProps,
 }: {
-  readonly label: string;
+  readonly fill: number | null;
+  readonly tick: number | null;
+  readonly tone: UsageTone;
   readonly barColor: string;
-  readonly usage: ContextWindowSnapshot | null;
   readonly striped?: boolean;
   readonly dimmed?: boolean;
-  readonly indent?: boolean;
-  readonly statusDot?: string | null;
-  readonly tooltip: ReactNode;
-  readonly interactiveProps?: Record<string, unknown> | undefined;
 }) {
-  const gt = useGT();
-  const locale = useFormattingLocale();
+  const fillColorStyle = tone === null ? { color: barColor } : undefined;
+  const fillToneClass =
+    tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : undefined;
+
+  return (
+    <span className="relative block h-[3px] w-full min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+      {fill !== null && fill > 0 ? (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute inset-y-0 start-0 rounded-full forced-colors:bg-[Highlight]",
+            !striped && "bg-current",
+            fillToneClass,
+            striped ? "opacity-65" : dimmed ? "opacity-60" : "opacity-100",
+          )}
+          style={{
+            ...fillColorStyle,
+            width: `max(${fill}%, 6px)`,
+            ...(striped
+              ? {
+                  backgroundImage:
+                    "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 50%)",
+                  backgroundSize: "7px 7px",
+                }
+              : {}),
+          }}
+        />
+      ) : null}
+      {tick !== null ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -top-[3px] h-[9px] w-[1.5px] -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background"
+          style={{ insetInlineStart: `clamp(1px, ${tick}%, calc(100% - 1px))` }}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+function resolveMeterMetrics(usage: ContextWindowSnapshot | null) {
   const maxTokens =
     usage && usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
   const fill =
@@ -215,6 +287,25 @@ function ContextMeterRow({
       ? (threshold / maxTokens) * 100
       : null;
   const tone: UsageTone = contextBarTone(fill, tick);
+  return { fill, tick, tone };
+}
+
+function MainContextRow({
+  label,
+  barColor,
+  usage,
+  striped = false,
+  tooltip,
+}: {
+  readonly label: string;
+  readonly barColor: string;
+  readonly usage: ContextWindowSnapshot | null;
+  readonly striped?: boolean;
+  readonly tooltip: ReactNode;
+}) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const { fill, tick, tone } = resolveMeterMetrics(usage);
   const value = formatFraction(usage, locale, "-");
   const ariaValue =
     fill !== null
@@ -222,85 +313,26 @@ function ContextMeterRow({
       : usage !== null
         ? gt`${{ value }} tokens used`
         : gt`Waiting for context usage`;
-  const isInteractive = interactiveProps !== undefined;
-  const rowClassName = cn(
-    "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-    isInteractive
-      ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
-      : "cursor-default",
-  );
-
-  const fillColorStyle = tone === null ? { color: barColor } : undefined;
-  const fillToneClass =
-    tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : undefined;
 
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          isInteractive ? (
-            <button
-              type="button"
-              aria-label={gt`${{ label }}: ${{ value: ariaValue }}`}
-              className={rowClassName}
-              {...interactiveProps}
-            />
-          ) : (
-            <div
-              tabIndex={0}
-              aria-label={gt`${{ label }}: ${{ value: ariaValue }}`}
-              className={rowClassName}
-            />
-          )
+          <div
+            tabIndex={0}
+            aria-label={gt`${{ label }}: ${{ value: ariaValue }}`}
+            className="grid h-6.5 cursor-default grid-cols-[4rem_minmax(2.75rem,1fr)_auto] items-center gap-x-2 rounded-lg px-2.5 text-xs outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
+          />
         }
       >
-        <span
-          className={cn(
-            "flex min-w-0 max-w-28 items-center gap-1.5",
-            indent && "ps-1.5",
-            dimmed
-              ? "text-muted-foreground/80 group-hover:text-foreground"
-              : indent
-                ? "text-muted-foreground group-hover:text-foreground"
-                : "text-foreground/85 group-hover:text-foreground",
-          )}
-        >
-          {statusDot ? (
-            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", statusDot)} />
-          ) : null}
-          <span className="truncate">{label}</span>
-        </span>
-        <span className="relative block h-[3px] w-full min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
-          {fill !== null && fill > 0 ? (
-            <span
-              aria-hidden
-              className={cn(
-                "absolute inset-y-0 start-0 rounded-full forced-colors:bg-[Highlight]",
-                !striped && "bg-current",
-                fillToneClass,
-                striped ? "opacity-65" : dimmed ? "opacity-65" : "opacity-100",
-              )}
-              style={{
-                ...fillColorStyle,
-                width: `max(${fill}%, 6px)`,
-                ...(striped
-                  ? {
-                      backgroundImage:
-                        "repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 50%)",
-                      backgroundSize: "7px 7px",
-                    }
-                  : {}),
-              }}
-            />
-          ) : null}
-          {tick !== null ? (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute -top-[3px] h-[9px] w-[1.5px] -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background"
-              style={{ insetInlineStart: `clamp(1px, ${tick}%, calc(100% - 1px))` }}
-            />
-          ) : null}
-        </span>
+        <span className="truncate font-medium text-foreground/90">{label}</span>
+        <ContextBarTrack
+          fill={fill}
+          tick={tick}
+          tone={tone}
+          barColor={barColor}
+          striped={striped}
+        />
         <span
           className={cn(
             "text-end font-medium whitespace-nowrap tabular-nums",
@@ -308,7 +340,7 @@ function ContextMeterRow({
               ? "text-error-foreground"
               : tone === "warning"
                 ? "text-warning-foreground"
-                : usage === null || dimmed
+                : usage === null || striped
                   ? "text-muted-foreground"
                   : "text-foreground/80",
           )}
@@ -320,6 +352,169 @@ function ContextMeterRow({
         {tooltip}
       </TooltipPopup>
     </Tooltip>
+  );
+}
+
+function SubagentContextRow({
+  item,
+  title,
+  modelDisplay,
+  usage,
+  dimmed,
+  stopping,
+  stopDisabled,
+  onStop,
+  interactiveProps,
+}: {
+  readonly item: ContextSubagentItem;
+  readonly title: string;
+  readonly modelDisplay: ContextModelDisplay;
+  readonly usage: ContextWindowSnapshot | null;
+  readonly dimmed: boolean;
+  readonly stopping: boolean;
+  readonly stopDisabled: boolean;
+  readonly onStop?: (() => void) | undefined;
+  readonly interactiveProps?: Record<string, unknown> | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const { fill, tick, tone } = resolveMeterMetrics(usage);
+  const value = formatFraction(usage, locale, "-");
+  const hasElapsed =
+    !item.isFailed && !item.parked && deriveSubagentElapsedMs(item.timing, 0) !== null;
+  const statusLabel = threadRelationshipStatusLabel(item.displayStatus, m);
+  const originLabel = item.subagent.origin === "app_owned" ? gt`Delegated` : gt`Subagent`;
+  const trailingVisibilityClass = onStop
+    ? "group-hover/ctx-agent:opacity-0 group-focus-within/ctx-agent:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0"
+    : "";
+  const ariaValue =
+    fill !== null
+      ? gt`${{ used: fill }}% used, ${{ value }}`
+      : usage !== null
+        ? gt`${{ value }} tokens used`
+        : gt`Waiting for context usage`;
+  const isInteractive = interactiveProps !== undefined;
+  const triggerClassName = cn(
+    "flex w-full flex-col gap-1 rounded-lg px-2.5 py-1.5 text-left outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+    isInteractive
+      ? "cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
+      : "cursor-default",
+    dimmed && "opacity-80 hover:opacity-100",
+  );
+
+  return (
+    <div className="group/ctx-agent relative rounded-lg">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            isInteractive ? (
+              <button
+                type="button"
+                aria-label={gt`${{ label: title }} (${{ model: modelDisplay.shortLabel }}): ${{ value: ariaValue }}`}
+                className={triggerClassName}
+                {...interactiveProps}
+              />
+            ) : (
+              <div
+                tabIndex={0}
+                aria-label={gt`${{ label: title }} (${{ model: modelDisplay.shortLabel }}): ${{ value: ariaValue }}`}
+                className={triggerClassName}
+              />
+            )
+          }
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                statusDotClass(item.displayStatus, item.isActive),
+              )}
+            />
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs leading-4",
+                dimmed ? "font-normal text-foreground/75" : "font-medium text-foreground/88",
+              )}
+            >
+              {title}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 text-2xs tabular-nums",
+                item.isFailed ? "text-destructive" : "text-muted-foreground",
+                trailingVisibilityClass,
+              )}
+            >
+              {hasElapsed ? <AgentElapsed agent={item.timing} compact /> : statusLabel}
+            </span>
+          </div>
+          <div className="grid grid-cols-[3.25rem_minmax(2.75rem,1fr)_auto] items-center gap-x-2 ps-3 text-2xs">
+            <span className="truncate text-muted-foreground">{modelDisplay.shortLabel}</span>
+            <ContextBarTrack
+              fill={fill}
+              tick={tick}
+              tone={tone}
+              barColor={modelDisplay.barColor}
+              dimmed={dimmed}
+            />
+            <span
+              className={cn(
+                "text-end font-medium whitespace-nowrap tabular-nums",
+                tone === "error"
+                  ? "text-error-foreground"
+                  : tone === "warning"
+                    ? "text-warning-foreground"
+                    : usage === null || dimmed
+                      ? "text-muted-foreground"
+                      : "text-foreground/80",
+              )}
+            >
+              {value}
+            </span>
+          </div>
+        </TooltipTrigger>
+        <TooltipPopup side="left" sideOffset={16}>
+          <ContextTooltipBreakdown
+            usage={usage}
+            modelDisplay={modelDisplay}
+            header={title}
+            subtitle={`${originLabel} · ${statusLabel}`}
+            elapsed={hasElapsed ? <AgentElapsed agent={item.timing} /> : null}
+            footerHint={item.childThreadId ? gt`Click to open` : null}
+          />
+        </TooltipPopup>
+      </Tooltip>
+      {onStop ? (
+        <div className="pointer-events-none absolute top-1 end-1.5 flex items-center opacity-0 transition-opacity group-hover/ctx-agent:pointer-events-auto group-hover/ctx-agent:opacity-100 group-focus-within/ctx-agent:pointer-events-auto group-focus-within/ctx-agent:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+          <SharedTooltipTrigger
+            render={
+              <ThreadDetailsControl
+                size="icon-xs"
+                variant="ghost"
+                part="icon"
+                tone="destructive"
+                aria-label={gt`Stop ${{ title }}`}
+                disabled={stopDisabled}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onStop();
+                }}
+              />
+            }
+            label={gt`Stop subagent`}
+            side="left"
+          >
+            {stopping ? (
+              <Spinner aria-hidden size="xs" />
+            ) : (
+              <SquareIcon aria-hidden className="size-2.5 fill-current" />
+            )}
+          </SharedTooltipTrigger>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -335,6 +530,7 @@ export function ThreadDetailsContextSection({
   const gt = useGT();
   const mask = usePrivacyMask();
   const navigate = useNavigate();
+  const view = useOwnerWindow();
   const trigger = useSideThreadTrigger();
   const hiddenThread = use(HiddenThreadContext);
   const documentVisible = useDocumentVisible();
@@ -348,8 +544,35 @@ export function ThreadDetailsContextSection({
   const canReadSummaries = useAtomValue(
     threadContextSummariesEnvironment.canReadAtom(environmentId),
   );
+  const stopSession = useAtomCommand(threadEnvironment.stopSession);
+  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn);
+  const detachErrorToastId = useRef<string | null>(null);
+  const [detaching, setDetaching] = useState(false);
+  const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [expandedPreviousKey, setExpandedPreviousKey] = useState<string | null>(null);
   const previousExpanded = expandedPreviousKey === threadScopeKey;
+
+  const subagentsOpen = useRightPanelStore((state) => {
+    const stored = selectThreadRightPanelState(state.byThreadKey, rightPanelHostRef(ref));
+    const panel = view !== window ? withoutConversationSurfaces(stored) : stored;
+    return panel.isOpen && panel.activeSurfaceId === "subagents";
+  });
+  const onToggleSubagents = useStableCallback(() => {
+    const panels = useRightPanelStore.getState();
+    if (subagentsOpen) {
+      panels.setMaximized(rightPanelHostRef(ref), false);
+      panels.close(ref);
+      requestWorkspaceFocus(
+        {
+          area: "details",
+          selector: '[data-thread-details-panel="inline"] [data-lineage-subagents]',
+        },
+        view.document,
+      );
+    } else {
+      panels.open(ref, "subagents");
+    }
+  });
 
   const { active: activeSubagents, previous: previousSubagents } =
     partitionContextSubagents(projection);
@@ -417,6 +640,7 @@ export function ThreadDetailsContextSection({
     fallbackLabel: gt({ context: "context window row label" })`Context`,
   });
 
+  const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
   const hasSubagents = activeSubagents.length > 0 || previousSubagents.length > 0;
   const hasMainContext = usage.contextWindow !== null;
   const isMidHandoffOrFresh =
@@ -424,7 +648,7 @@ export function ThreadDetailsContextSection({
     projection !== null &&
     projection.runs.some((run) => run.status !== "rolled_back" && run.startedAt !== null);
 
-  if (!hasMainContext && !hasSubagents && !isMidHandoffOrFresh) {
+  if (!hasMainContext && !hasSubagents && !isMidHandoffOrFresh && !canDetach) {
     return null;
   }
 
@@ -432,6 +656,40 @@ export function ThreadDetailsContextSection({
     (item) => item.displayStatus === "running" || item.displayStatus === "pending",
   ).length;
   const previousFailedCount = previousSubagents.filter((item) => item.isFailed).length;
+  const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
+
+  const detach = async () => {
+    if (!canDetach || detaching) return;
+    if (detachErrorToastId.current !== null) {
+      toastManager.close(detachErrorToastId.current);
+      detachErrorToastId.current = null;
+    }
+    setDetaching(true);
+    const result = await stopSession({
+      environmentId,
+      input: { threadId },
+    });
+    setDetaching(false);
+    if (result._tag === "Failure") {
+      detachErrorToastId.current = toastManager.add({
+        type: "error",
+        title: gt`Could not disconnect agent session`,
+      });
+    }
+  };
+
+  const stopSubagent = async (item: ContextSubagentItem) => {
+    if (stoppingId !== null) return;
+    setStoppingId(item.key);
+    const result = await interruptTurn({
+      environmentId,
+      input: { threadId: item.subagent.threadId, subagentId: item.subagent.id },
+    });
+    setStoppingId(null);
+    if (result._tag === "Failure") {
+      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
+    }
+  };
 
   const openChildThread = (childThreadId: ThreadId, intent: SideThreadOpenIntent) => {
     openSideThread({
@@ -446,7 +704,7 @@ export function ThreadDetailsContextSection({
     });
   };
 
-  const renderSubagentRow = (item: ContextSubagentItem, dimmed: boolean) => {
+  const renderSubagent = (item: ContextSubagentItem, dimmed: boolean) => {
     const summary = item.childThreadId ? summaryByThreadId.get(item.childThreadId) : undefined;
     const subagentUsage = snapshotFromContextSummary(summary);
     const subagentProviderInstanceId =
@@ -470,32 +728,23 @@ export function ThreadDetailsContextSection({
     const maskedTitle = item.childThreadId
       ? mask.thread(item.title, threadKey(scopeThreadRef(environmentId, item.childThreadId)))
       : item.title;
-    const originLabel = item.subagent.origin === "app_owned" ? gt`Delegated` : gt`Subagent`;
-    const statusText = `${originLabel} · ${item.displayStatus}`;
     const childId = item.childThreadId;
     const interactiveProps = childId
       ? trigger((intent) => openChildThread(childId, intent))
       : undefined;
 
     return (
-      <ContextMeterRow
+      <SubagentContextRow
         key={item.key}
-        label={subagentModelDisplay.shortLabel}
-        barColor={subagentModelDisplay.barColor}
+        item={item}
+        title={maskedTitle}
+        modelDisplay={subagentModelDisplay}
         usage={subagentUsage}
         dimmed={dimmed}
-        indent
-        statusDot={statusDotClass(item.displayStatus, item.isActive)}
+        stopping={stoppingId === item.key}
+        stopDisabled={stoppingId !== null}
+        onStop={item.canStop ? () => void stopSubagent(item) : undefined}
         interactiveProps={interactiveProps}
-        tooltip={
-          <ContextTooltipBreakdown
-            usage={subagentUsage}
-            modelDisplay={subagentModelDisplay}
-            header={maskedTitle}
-            subtitle={statusText}
-            footerHint={childId ? gt`Click to open` : null}
-          />
-        }
       />
     );
   };
@@ -510,9 +759,57 @@ export function ThreadDetailsContextSection({
       }
       showHeading
       data-thread-details-compact-rows
+      actions={
+        hasSubagents || canDetach ? (
+          <div className="flex items-center gap-0.5">
+            {hasSubagents ? (
+              <SharedTooltipTrigger
+                render={
+                  <ThreadDetailsControl
+                    size="icon-xs"
+                    variant="ghost"
+                    part="icon"
+                    data-lineage-subagents
+                    aria-label={panelLabel}
+                    aria-expanded={subagentsOpen}
+                    onClick={onToggleSubagents}
+                  />
+                }
+                label={panelLabel}
+                side="left"
+              >
+                <PanelRightIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+            ) : null}
+            {canDetach ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <ThreadDetailsControl
+                      size="icon-xs"
+                      variant="ghost"
+                      part="icon"
+                      aria-label={gt`More thread actions`}
+                      disabled={detaching}
+                    />
+                  }
+                >
+                  <MoreHorizontalIcon className="size-3.5" />
+                </MenuTrigger>
+                <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
+                  <MenuItem onClick={() => void detach()}>
+                    <UnplugIcon className="size-3.5" />
+                    <T>Disconnect agent session</T>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            ) : null}
+          </div>
+        ) : null
+      }
     >
-      <div className="grid grid-cols-[minmax(0,auto)_minmax(2.25rem,1fr)_auto] gap-x-2.5 text-xs">
-        <ContextMeterRow
+      <div className="flex flex-col gap-0.5">
+        <MainContextRow
           label={mainModelDisplay.shortLabel}
           barColor={mainModelDisplay.barColor}
           usage={usage.contextWindow}
@@ -526,46 +823,50 @@ export function ThreadDetailsContextSection({
             />
           }
         />
-        {activeSubagents.map((item) => renderSubagentRow(item, false))}
-      </div>
-      {previousSubagents.length > 0 ? (
-        <div className="mt-0.5">
-          <ThreadDetailsControl
-            aria-expanded={previousExpanded}
-            onClick={() => setExpandedPreviousKey(previousExpanded ? null : threadScopeKey)}
-          >
-            <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-              {gt`Previous agents`}
-            </span>
-            {previousFailedCount > 0 ? (
-              <SectionHeaderStatus>
-                <T>
-                  <Var>{previousFailedCount}</Var> failed
-                </T>
-              </SectionHeaderStatus>
-            ) : null}
-            {previousExpanded ? null : (
-              <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                {previousSubagents.length}
+        {activeSubagents.length > 0 ? (
+          <div className="mt-0.5 flex flex-col gap-0.5">
+            {activeSubagents.map((item) => renderSubagent(item, false))}
+          </div>
+        ) : null}
+        {previousSubagents.length > 0 ? (
+          <div className="mt-0.5">
+            <ThreadDetailsControl
+              aria-expanded={previousExpanded}
+              onClick={() => setExpandedPreviousKey(previousExpanded ? null : threadScopeKey)}
+            >
+              <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                {gt`Previous agents`}
               </span>
-            )}
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-                "transition-transform",
-                !previousExpanded && "-rotate-90",
+              {previousFailedCount > 0 ? (
+                <SectionHeaderStatus>
+                  <T>
+                    <Var>{previousFailedCount}</Var> failed
+                  </T>
+                </SectionHeaderStatus>
+              ) : null}
+              {previousExpanded ? null : (
+                <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                  {previousSubagents.length}
+                </span>
               )}
-            />
-          </ThreadDetailsControl>
-          {previousExpanded ? (
-            <div className="grid grid-cols-[minmax(0,auto)_minmax(2.25rem,1fr)_auto] gap-x-2.5 text-xs">
-              {previousSubagents.map((item) => renderSubagentRow(item, true))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+              <ChevronDownIcon
+                aria-hidden
+                className={cn(
+                  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                  "transition-transform",
+                  !previousExpanded && "-rotate-90",
+                )}
+              />
+            </ThreadDetailsControl>
+            {previousExpanded ? (
+              <div className="mt-0.5 flex flex-col gap-0.5">
+                {previousSubagents.map((item) => renderSubagent(item, true))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </ThreadDetailsSection>
   );
 }

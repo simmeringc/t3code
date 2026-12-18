@@ -534,6 +534,7 @@ export function ThreadRelationshipsPanel(props: {
   readonly threadId: ThreadId;
   readonly showLineage: boolean;
   readonly showSideChats: boolean;
+  readonly hideSubagents?: boolean | undefined;
 }) {
   const mask = usePrivacyMask();
   const gt = useGT();
@@ -758,44 +759,51 @@ export function ThreadRelationshipsPanel(props: {
       })),
     ({ remote }) => (isFinishedAgentStatus(remote.status) ? "remotePrevious" : "remoteActive"),
   );
+  const hideSubagents = props.hideSubagents === true;
   const groups: ReadonlyArray<{
     id: string;
     label: string | null;
     rows: ReadonlyArray<LineageRow>;
     expanded: boolean;
-  }> = [
-    { id: "related", label: null, rows: related, expanded: true },
-    { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
-    {
-      id: "previous",
-      label: gt`Previous agents`,
-      rows: [...previous, ...remotePrevious],
-      expanded: previousExpanded,
-    },
-  ];
-  const runningCount =
-    (projection?.subagents.filter(
-      (agent) => agent.childThreadId === null && agent.status === "running",
-    ).length ?? 0) +
-    active.filter(({ edge }) => edge.status === "running").length +
-    reopened.size;
+  }> = hideSubagents
+    ? [{ id: "related", label: null, rows: related, expanded: true }]
+    : [
+        { id: "related", label: null, rows: related, expanded: true },
+        { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
+        {
+          id: "previous",
+          label: gt`Previous agents`,
+          rows: [...previous, ...remotePrevious],
+          expanded: previousExpanded,
+        },
+      ];
+  const runningCount = hideSubagents
+    ? 0
+    : (projection?.subagents.filter(
+        (agent) => agent.childThreadId === null && agent.status === "running",
+      ).length ?? 0) +
+      active.filter(({ edge }) => edge.status === "running").length +
+      reopened.size;
 
   // A linked environment's agent may have delegated this thread from there.
   const delegatedFrom = currentThread?.delegatedFrom;
-  const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.length > 0;
+  const hasProjectionSubagents =
+    !hideSubagents && partitionProjectionSubagents(projection).eligible.length > 0;
+  const showDisconnect = !hideSubagents && canDetach;
 
   const lineageVisible =
     props.showLineage &&
     (related.length > 0 ||
-      active.length > 0 ||
-      previous.length > 0 ||
-      runningCount > 0 ||
-      remoteActive.length > 0 ||
-      remotePrevious.length > 0 ||
-      hasProjectionSubagents ||
       delegatedFrom !== undefined ||
+      (!hideSubagents &&
+        (active.length > 0 ||
+          previous.length > 0 ||
+          runningCount > 0 ||
+          remoteActive.length > 0 ||
+          remotePrevious.length > 0 ||
+          hasProjectionSubagents)) ||
       // Disconnect lives in this heading, so a thread with only side chats still shows it.
-      (canDetach && sideChats.length > 0));
+      (showDisconnect && sideChats.length > 0));
   const sideChatsVisible = props.showSideChats && sideChats.length > 0;
   const runningSideChats = sideChats.filter(({ edge }) => edge.status === "running").length;
 
@@ -1193,11 +1201,12 @@ export function ThreadRelationshipsPanel(props: {
   };
 
   const hasSubagents =
-    active.length > 0 ||
-    previous.length > 0 ||
-    remoteActive.length > 0 ||
-    remotePrevious.length > 0 ||
-    hasProjectionSubagents;
+    !hideSubagents &&
+    (active.length > 0 ||
+      previous.length > 0 ||
+      remoteActive.length > 0 ||
+      remotePrevious.length > 0 ||
+      hasProjectionSubagents);
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
 
   return (
@@ -1214,15 +1223,14 @@ export function ThreadRelationshipsPanel(props: {
           showHeading={
             hasSubagents ||
             runningCount > 0 ||
-            canDetach ||
+            showDisconnect ||
             related.length > 0 ||
-            active.length > 0 ||
-            remoteActive.length > 0 ||
+            (!hideSubagents && (active.length > 0 || remoteActive.length > 0)) ||
             delegatedFrom !== undefined
           }
           data-thread-relationships-panel
           actions={
-            hasSubagents || canDetach ? (
+            hasSubagents || showDisconnect ? (
               <div className="flex items-center gap-0.5">
                 {hasSubagents ? (
                   <SharedTooltipTrigger
@@ -1243,7 +1251,7 @@ export function ThreadRelationshipsPanel(props: {
                     <PanelRightIcon className="size-3.5" />
                   </SharedTooltipTrigger>
                 ) : null}
-                {canDetach ? (
+                {showDisconnect ? (
                   <Menu>
                     <MenuTrigger
                       render={

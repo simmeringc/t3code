@@ -592,6 +592,10 @@ export function useSettingsRestore(onRestored?: () => void) {
             ? [gt`Prewarm Recap highlights`]
             : []),
         ]),
+    ...(settings.livePortsShowOtherLocalPorts !==
+    DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts
+      ? [gt`Show other local ports in Servers`]
+      : []),
     ...(settings.livePortsTcpDiscoveryEnabled !==
     DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled
       ? [gt`API & DB TCP port discovery`]
@@ -837,6 +841,7 @@ export function useSettingsRestore(onRestored?: () => void) {
             recapAiHighlightsEnabled: DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled,
             recapPrewarmEnabled: DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled,
           }),
+      livePortsShowOtherLocalPorts: DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts,
       livePortsTcpDiscoveryEnabled: DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
       livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,

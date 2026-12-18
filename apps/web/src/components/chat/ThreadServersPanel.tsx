@@ -95,6 +95,9 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     false,
     Schema.Boolean,
   );
+  const showOtherLocalPorts = useClientSettings(
+    (settings) => settings.livePortsShowOtherLocalPorts,
+  );
   const tcpEnabled = useClientSettings((settings) => settings.livePortsTcpDiscoveryEnabled);
   const documentVisible = useDocumentVisible();
   const hiddenThread = use(HiddenThreadContext);
@@ -102,7 +105,13 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   const connected = environment?.connection.phase === "connected";
   const canReadTcp = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const tcpPollingActive =
-    tcpEnabled && otherOpen && documentVisible && !hiddenThread && connected && canReadTcp;
+    showOtherLocalPorts &&
+    tcpEnabled &&
+    otherOpen &&
+    documentVisible &&
+    !hiddenThread &&
+    connected &&
+    canReadTcp;
   const tcpResult = useAtomValue(
     tcpPollingActive
       ? previewEnvironment.localTcpPorts({ environmentId, input: {} })
@@ -337,6 +346,10 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     );
   };
 
+  if (!showOtherLocalPorts && groups.thisThread.length === 0) {
+    return null;
+  }
+
   return (
     <ThreadDetailsSection
       headingId="thread-details-servers-heading"
@@ -344,9 +357,11 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     >
       {groups.thisThread.length > 0 && (
         <>
-          <h4 className="px-2.5 text-2xs font-medium text-muted-foreground">
-            <T>This thread</T>
-          </h4>
+          {showOtherLocalPorts ? (
+            <h4 className="px-2.5 text-2xs font-medium text-muted-foreground">
+              <T>This thread</T>
+            </h4>
+          ) : null}
           <ul className="m-0 list-none p-0">
             {groups.thisThread.slice(0, visibleCount).map(renderRow)}
           </ul>
@@ -363,15 +378,19 @@ function ThreadServersList(props: ThreadServersPanelProps) {
           )}
         </>
       )}
-      <LivePortsExternalSection
-        groups={groups}
-        renderRow={renderRow}
-        open={otherOpen}
-        onOpenChange={setOtherOpen}
-        tcpEnabled={tcpEnabled}
-        onToggleTcp={() => void updateClientSettings({ livePortsTcpDiscoveryEnabled: !tcpEnabled })}
-        status={tcpStatus}
-      />
+      {showOtherLocalPorts ? (
+        <LivePortsExternalSection
+          groups={groups}
+          renderRow={renderRow}
+          open={otherOpen}
+          onOpenChange={setOtherOpen}
+          tcpEnabled={tcpEnabled}
+          onToggleTcp={() =>
+            void updateClientSettings({ livePortsTcpDiscoveryEnabled: !tcpEnabled })
+          }
+          status={tcpStatus}
+        />
+      ) : null}
     </ThreadDetailsSection>
   );
 }

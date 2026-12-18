@@ -430,6 +430,7 @@ describe("usage and live ports client settings", () => {
       usageHeatmapRange: "13w",
       usageActiveHoursStart: 8,
       usageActiveHoursEnd: 24,
+      livePortsShowOtherLocalPorts: false,
       livePortsTcpDiscoveryEnabled: false,
       livePortsFavoritePorts: [],
     });
@@ -439,6 +440,7 @@ describe("usage and live ports client settings", () => {
       usageHeatmapRange: "53w",
       usageActiveHoursStart: 6,
       usageActiveHoursEnd: 22,
+      livePortsShowOtherLocalPorts: true,
       livePortsTcpDiscoveryEnabled: true,
       livePortsFavoritePorts: [3000, 5173],
     });
@@ -448,6 +450,7 @@ describe("usage and live ports client settings", () => {
       usageHeatmapRange: "53w",
       usageActiveHoursStart: 6,
       usageActiveHoursEnd: 22,
+      livePortsShowOtherLocalPorts: true,
       livePortsTcpDiscoveryEnabled: true,
       livePortsFavoritePorts: [3000, 5173],
     });

@@ -120,7 +120,11 @@ function mockTcp(listeners: LocalTcpListener[]) {
 
 function resetPreferences() {
   localStorage.removeItem(otherKey);
-  updateClientSettings({ livePortsTcpDiscoveryEnabled: false, livePortsFavoritePorts: [] });
+  updateClientSettings({
+    livePortsShowOtherLocalPorts: true,
+    livePortsTcpDiscoveryEnabled: false,
+    livePortsFavoritePorts: [],
+  });
 }
 
 function setup() {

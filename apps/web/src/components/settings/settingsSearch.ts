@@ -494,6 +494,14 @@ const ALL_SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("recap plans branches checkouts")],
   },
   {
+    id: "live-ports-other-local-ports",
+    title: msg("Show other local ports in Servers"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("servers live ports other local ports cross project checkouts thread details"),
+    ],
+  },
+  {
     id: "live-ports-tcp-discovery",
     title: msg("API & DB TCP port discovery"),
     to: "/settings/appearance",
