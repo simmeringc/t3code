@@ -1,16 +1,24 @@
 ### Overview
 
-Boring sidebar (group by project) keeps multi-repo workspaces calm, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working local prototype of opt-in upgrades (tinted thread groups inside project folders, manual project/group/thread ordering, header toggles, and consistent row states), and I am happy to push a clean branch if anyone wants to try it out.
+Boring sidebar (group by project) keeps multi-repo workspaces organized, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working prototype of opt-in upgrades: 
+- Tinted thread groups inside project folders
+- Manual project/group/thread ordering
+- Header toggles
+- Consistent row states.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/simmeringc/t3code/draft/boring-sidebar-discussion/discussions/boring-sidebar-ergonomics/assets/boring-sidebar-demo.gif" width="380" alt="Boring sidebar demo with live commentary: tinted in-folder groups, header toggles, dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups via context menu, and full project collapse" />
 </p>
 
-_Walkthrough: tinted groups inside project folders, header toggles (Boring sidebar and two-line rows), dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups from the context menu, and full project collapse._
+_Walkthrough: tinted thread groups inside project folders, header toggles (Boring sidebar and two-line rows), dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups from the context menu, and full project collapse._
+
+Also great for grouping any looping or "autopilot" activity:
+
+<img width="472" height="326" alt="CleanShot 2026-12-17 at 4 36 36 PM" src="https://github.com/user-attachments/assets/f8fef5fc-e85a-42ef-8600-1649025738b3" />
 
 ### Design considerations
 
-- **Single-project groups:** Active groups stay inside their own project folder with a soft tint wash; "Add to group" only suggests groups in the current project so unrelated repos never link together.
+- **Single-project groups:** Active thread groups stay inside their own project folder with a soft tint wash; "Add to group" only suggests groups in the current project so unrelated repos never link together.
 - **One focal point:** Only the open thread row carries the full active fill; tinted group headers highlight on hover only.
 - **Manual order with opt-in floating:** Projects, groups, and threads drag into any interleaved order (with Move up/down menu fallbacks); separate opt-in Labs switches re-enable float-to-top for project threads and grouped threads.
 - **Full project collapse:** Collapsing a project hides every row inside it, including the open thread, while keeping the hidden count and live status dot on the folder header.
