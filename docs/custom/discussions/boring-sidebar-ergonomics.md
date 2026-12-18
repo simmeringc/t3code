@@ -4,6 +4,7 @@
 - **Category:** [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas)
 - **Status:** `Published`
 - **Live Discussion:** https://github.com/pingdotgg/t3code/discussions/58978
+- **Prototype branch:** https://github.com/simmeringc/t3code/tree/feat/boring-sidebar-prototype
 - **Fork preview PR (closed):** https://github.com/simmeringc/t3code/pull/1
 - **Local media folder (gitignored):** `docs/custom/discussions/assets/boring-sidebar-ergonomics/`
 
@@ -21,7 +22,7 @@ Boring sidebar: thread groups inside projects, manual ordering, and header toggl
 
 ### Overview
 
-Boring sidebar (group by project) keeps multi-repo workspaces organized, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working prototype of opt-in upgrades (running on [this fork's `custom` branch](https://github.com/simmeringc/t3code/tree/custom); happy to isolate a clean branch if anyone wants to try just the sidebar changes):
+Boring sidebar (group by project) keeps multi-repo workspaces organized, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working prototype of opt-in upgrades (running on an isolated [prototype branch](https://github.com/simmeringc/t3code/tree/feat/boring-sidebar-prototype)):
 
 - **Header toggles:** Switch Boring sidebar and two-line/one-line rows directly from the sidebar header
 - **Tinted thread groups inside project folders:** Keep active groups inside their project; drag threads in or out, and ungroup or settle whole groups from the context menu
@@ -32,9 +33,9 @@ Boring sidebar (group by project) keeps multi-repo workspaces organized, but thr
   <img src="https://github.com/user-attachments/assets/4ac3fca9-9d73-43aa-b58f-024d97713f3a" width="380" alt="Boring sidebar demo with live top commentary: tinted in-folder groups, header toggles, dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups via context menu, and full project collapse" />
 </p>
 
-### Example: grouping autopilot & parallel workflows
-
-In-folder groups also make it easy to separate recurring or "autopilot" work inside each project without cluttering your active threads:
+<p align="center">
+  <strong>Also great for grouping any looping or "autopilot" activity:</strong>
+</p>
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/f8fef5fc-e85a-42ef-8600-1649025738b3" width="440" alt="Grouped Autopilot threads nested inside project folders in Boring sidebar" />
