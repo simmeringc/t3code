@@ -365,6 +365,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 showLineage={visible.lineage}
                 showSideChats={visible.sideChats}
+                hideSubagents={visible.context}
               />
             ) : null,
           tasks:

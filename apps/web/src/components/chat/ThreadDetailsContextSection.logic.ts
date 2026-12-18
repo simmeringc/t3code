@@ -33,14 +33,23 @@ export interface ContextModelDisplay {
   readonly barColor: string;
 }
 
+export interface ContextSubagentTiming {
+  readonly status: OrchestrationV2Subagent["status"];
+  readonly startedAt: string | null;
+  readonly completedAt: string | null;
+}
+
 export interface ContextSubagentItem {
   readonly key: string;
   readonly subagent: OrchestrationV2Subagent;
   readonly childThreadId: ThreadId | null;
   readonly title: string;
   readonly displayStatus: OrchestrationV2Subagent["status"];
+  readonly parked: boolean;
   readonly isActive: boolean;
   readonly isFailed: boolean;
+  readonly canStop: boolean;
+  readonly timing: ContextSubagentTiming;
 }
 
 export interface PendingHandoffContextPreview {
@@ -212,17 +221,34 @@ export function partitionContextSubagents(
   const active: Array<ContextSubagentItem> = [];
   const previous: Array<ContextSubagentItem> = [];
   for (const subagent of deduped) {
-    const displayStatus =
-      subagent.status === "idle" && subagent.parked === true ? "waiting" : subagent.status;
+    const parked = subagent.status === "idle" && subagent.parked === true;
+    const displayStatus = parked ? "waiting" : subagent.status;
     const isActive = !isFinishedContextAgentStatus(displayStatus);
+    const canStop =
+      (subagent.origin === "app_owned" ||
+        (subagent.origin === "provider_native" &&
+          subagent.driver === "claudeAgent" &&
+          subagent.runId != null &&
+          subagent.nativeTaskRef?.strength === "strong" &&
+          subagent.nativeTaskRef.nativeId !== null &&
+          ["pending", "running", "waiting"].includes(subagent.status))) &&
+      subagent.startedAt !== null &&
+      ["pending", "running", "waiting"].includes(displayStatus);
     const item: ContextSubagentItem = {
       key: subagent.childThreadId ?? subagent.id,
       subagent,
       childThreadId: subagent.childThreadId,
       title: formatSubagentDisplayTitle(subagent.title?.trim() || subagent.id),
       displayStatus,
+      parked,
       isActive,
       isFailed: displayStatus === "failed",
+      canStop,
+      timing: {
+        status: displayStatus,
+        startedAt: subagent.startedAt ? DateTime.formatIso(subagent.startedAt) : null,
+        completedAt: subagent.completedAt ? DateTime.formatIso(subagent.completedAt) : null,
+      },
     };
     if (isActive) active.push(item);
     else previous.push(item);

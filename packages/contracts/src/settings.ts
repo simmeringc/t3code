@@ -482,6 +482,9 @@ export const ClientSettingsSchema = Schema.Struct({
   planBoardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   planBoardInferWorktrees: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   recapPrewarmEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  livePortsShowOtherLocalPorts: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   livePortsTcpDiscoveryEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

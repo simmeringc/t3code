@@ -517,6 +517,33 @@ export function AppearanceSettingsPanel() {
         />
         <ThreadDetailsItemsRow />
         <SettingsRow
+          {...searchableSetting("live-ports-other-local-ports")}
+          description={gt`Show dev servers and listeners from other threads, checkouts, and processes under Servers in thread details. When off, Servers stays scoped to this thread and hides when none are running.`}
+          resetAction={
+            settings.livePortsShowOtherLocalPorts !==
+            DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset show other local ports to default`}
+                onClick={() =>
+                  updateSettings({
+                    livePortsShowOtherLocalPorts:
+                      DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.livePortsShowOtherLocalPorts}
+              onCheckedChange={(checked) =>
+                updateSettings({ livePortsShowOtherLocalPorts: Boolean(checked) })
+              }
+              aria-label={gt`Show other local ports in Servers`}
+            />
+          }
+        />
+        <SettingsRow
           {...searchableSetting("live-ports-tcp-discovery")}
           description={gt`Also scan local macOS TCP listeners (databases, APIs, and external servers) when Other local ports is expanded in thread details.`}
           resetAction={
@@ -536,6 +563,7 @@ export function AppearanceSettingsPanel() {
           control={
             <Switch
               checked={settings.livePortsTcpDiscoveryEnabled}
+              disabled={!settings.livePortsShowOtherLocalPorts}
               onCheckedChange={(checked) =>
                 updateSettings({ livePortsTcpDiscoveryEnabled: Boolean(checked) })
               }
