@@ -20,7 +20,7 @@ Boring sidebar: thread groups inside projects, manual ordering, and header toggl
 
 ### Overview
 
-Boring sidebar (group by project) keeps multi-repo workspaces organized, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working prototype of opt-in upgrades (happy to push a clean branch if anyone wants to try it out):
+Boring sidebar (group by project) keeps multi-repo workspaces organized, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working prototype of opt-in upgrades (running on [this fork's `custom` branch](https://github.com/simmeringc/t3code/tree/custom); happy to isolate a clean branch if anyone wants to try just the sidebar changes):
 
 - **Header toggles:** Switch Boring sidebar and two-line/one-line rows directly from the sidebar header
 - **Tinted thread groups inside project folders:** Keep active groups inside their project; drag threads in or out, and ungroup or settle whole groups from the context menu

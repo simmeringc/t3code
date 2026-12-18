@@ -1,6 +1,6 @@
 # T3 — Operations & Customization Playbook
 
-This repository (`~/data/dev-local/git-upstream/t3code`) builds Conner's single local macOS engineering cockpit: **`/Applications/T3.app`**.
+This repository builds the owner's single local macOS engineering cockpit: **`/Applications/T3.app`**.
 
 Keep all local rules and notes in this file (`AGENTS.override.md`) rather than editing upstream `AGENTS.md`, so rebases stay conflict-free.
 
@@ -8,11 +8,11 @@ Keep all local rules and notes in this file (`AGENTS.override.md`) rather than e
 
 ## 1. Git Streams, Remotes & Release Policy
 
-- **Remotes:** `upstream` → `https://github.com/pingdotgg/t3code.git` (fetch-only; push URL is locked to `DISABLED` so no command can push to `upstream`); `fork` → `https://github.com/simmeringc/t3code.git` (push target for upstream PR branches only).
-- **Main checkout stays on `custom`:** Keep `~/data/dev-local/git-upstream/t3code` permanently on **`custom`** (no local `main` branch — reference `upstream/main` and `v0.1.x` tags directly). Never switch this checkout to another branch for upstream PRs.
-- **Base stream (stable tags by default; interim `upstream/main` snapshots on approval):** Normally base `custom` on official **stable release tags** (`v0.1.16`, `v0.1.17`, … — currently shipping every ~4–5 days). When Conner explicitly approves pulling an interim pinned `upstream/main` snapshot (currently pinned to **`e783df705d`** as of 2026-12-15, keeping `--build-version 0.1.16` so `productName` stays `T3`), return cleanly to the next stable tag (`v0.1.17+`) once it ships. Use the shared **`update-t3`** skill for upstream rebases, migration rehearsals, and branch/worktree cleanup.
-- **Explicit 14-day rule exception for T3:** Conner explicitly authorizes upgrading **`T3`** on **every stable release** (`v0.1.x`) once reviewed and approved (protected by automatic pre-upgrade DB snapshots + Git tags), rather than waiting 14 days.
-- **Cherry-picks from unstable (`upstream/main`):** If the daily monitor surfaces a specific high-value fix on `upstream/main` before the next stable tag, cherry-pick only that focused commit onto `custom` on Conner's approval — and drop it cleanly on the next stable rebase.
+- **Remotes:** `upstream` → `https://github.com/pingdotgg/t3code.git` (fetch-only; push URL is locked to `DISABLED` so no command can push to `upstream`); `fork` → `https://github.com/simmeringc/t3code.git` (push target for `custom` and upstream PR branches).
+- **Main checkout stays on `custom`:** Keep the main local checkout permanently on **`custom`** (no local `main` branch — reference `upstream/main` and `v0.1.x` tags directly). Never switch this checkout to another branch for upstream PRs.
+- **Base stream (stable tags by default; interim `upstream/main` snapshots on approval):** Normally base `custom` on official **stable release tags** (`v0.1.16`, `v0.1.17`, … — currently shipping every ~4–5 days). When the owner explicitly approves pulling an interim pinned `upstream/main` snapshot (currently pinned to **`e783df705d`** as of 2026-12-15, keeping `--build-version 0.1.16` so `productName` stays `T3`), return cleanly to the next stable tag (`v0.1.17+`) once it ships. Use the shared **`update-t3`** skill for upstream rebases, migration rehearsals, and branch/worktree cleanup.
+- **Explicit 14-day rule exception for T3:** The owner explicitly authorizes upgrading **`T3`** on **every stable release** (`v0.1.x`) once reviewed and approved (protected by automatic pre-upgrade DB snapshots + Git tags), rather than waiting 14 days.
+- **Cherry-picks from unstable (`upstream/main`):** If the daily monitor surfaces a specific high-value fix on `upstream/main` before the next stable tag, cherry-pick only that focused commit onto `custom` on the owner's approval — and drop it cleanly on the next stable rebase.
 - **Linear patch stack (rebase, never merge):** Keep each customization as a small, focused Conventional Commit on `custom`. Never merge `upstream/main` into `custom`.
 - **Feature branches & folding back into `custom`:** For non-trivial custom features or experiments, track the plan under [`docs/custom/plans/`](docs/custom/plans/README.md) (staying strictly on `custom` — never in upstream PRs), branch or create a worktree off **`custom`** (e.g., `custom/<feature>` — never off `upstream/main`), preview live with `vp run dev:web`, and fold it back onto **`custom`** via squash/fast-forward rebase (keeping 1 clean commit per customization so future upstream rebases stay simple). Also add any permanent customization to Section 2 below.
 - **Upstream PRs to `pingdotgg/t3code`:** Use the shared **`t3-upstream-pr`** skill — run `./scripts/custom-boundaries.sh <suspected-files...>` **first** to confirm the bug is not in our `CUSTOM-ONLY` code or `CUSTOM-SEAM` hunks, check `upstream/main:CONTRIBUTING.md` and `.github/VOUCHED.td` (bug/perf fixes only while unvouched; Ideas discussions for features), audit duplicates and upstream design patterns, work only in a sibling worktree off `upstream/main` (`../t3code-pr-<slug>`), push only to `fork`, run `vp run check:changed` + real before/after proof, and remove the sibling worktree cleanly when done.
@@ -97,13 +97,13 @@ _(If `T3` is already quit, plain `./scripts/local-rebuild.sh` runs both stages i
 - **Signing:** [local-rebuild.sh](scripts/local-rebuild.sh) auto-selects a valid Apple-issued Keychain identity (`Developer ID Application`, then `Apple Development` from Xcode's free Personal Team — override via `T3_LOCAL_SIGN_IDENTITY`) and signs with `identityValidation: false` and `optionsForFile: () => ({ hardenedRuntime: false })`. Using an Apple-issued cert embeds a real `TeamIdentifier` so macOS Keychain binds `"t3code Safe Storage"` to a stable `teamid:` partition across rebuilds instead of a per-build `cdhash:`. Keep Apple's WWDR G3 intermediate (`AppleWWDRCA-2030.cer`, bundled in Xcode) in `login.keychain-db` so `security find-identity -v -p codesigning` validates the chain. Leave `hardenedRuntime: false` so local builds require no provisioning profile or extra entitlements. (Self-signed `T3 Custom Local` remains only as a fallback and prompts Keychain on every rebuild.)
 - **Spotlight cleanliness:** `local-rebuild.sh` moves `release/mac-arm64/T3.app` straight into `/Applications/T3.app` via APFS `mv` and deletes `release/` immediately so Spotlight only ever indexes `/Applications/T3.app`. Pre-upgrade SQLite snapshots (only created on version bumps or `--backup-db`, capped at 2) live in `~/.t3/local-backups/`.
 - **Single-instance DB rule:** Never run two T3 desktop apps or servers against `~/.t3/userdata`.
-- **Tailscale HTTPS remote access:** Mobile (`crsc-orb`) pairs directly over **Tailscale Serve port `8443`** (`tailnet only` → `127.0.0.1:3773`, persists across reboots) with no T3 cloud account required (local builds omit T3 Connect's cloud deployment keys). Never turn on default `Tailscale HTTPS` on port `443` (reserved for the existing local service on `127.0.0.1:8765`). Pair new devices with `t3 pair --tailscale --tailscale-serve-port 8443`; keep **Network access** off when only using Tailscale Serve so port `3773` stays loopback-only. Use **Termius** (SSH over Tailscale, port `22`) as the mobile DevOps/recovery fallback for remote restarts, `--install-built` swaps, rollbacks, or OS checks.
+- **Tailscale HTTPS remote access:** Mobile pairs directly over **Tailscale Serve port `8443`** (`tailnet only` → `127.0.0.1:3773`, persists across reboots) with no T3 cloud account required (local builds omit T3 Connect's cloud deployment keys). Never turn on default `Tailscale HTTPS` on port `443` (reserved for the existing local service on `127.0.0.1:8765`). Pair new devices with `t3 pair --tailscale --tailscale-serve-port 8443`; keep **Network access** off when only using Tailscale Serve so port `3773` stays loopback-only. Use **Termius** (SSH over Tailscale, port `22`) as the mobile DevOps/recovery fallback for remote restarts, `--install-built` swaps, rollbacks, or OS checks.
 
 ---
 
 ## 5. Pulling Official Stable Releases (Rebase & Rollback Runbook)
 
-Only run after Conner reviews the daily patch notes and approves upgrading (full runbook lives in the shared `update-t3` skill):
+Only run after the owner reviews the daily patch notes and approves upgrading (full runbook lives in the shared `update-t3` skill):
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M)
@@ -182,8 +182,10 @@ When running as a daily scheduled monitor inside `T3`:
 
 - **Read-only only:** Run `git fetch upstream --tags` and inspect commits/tags. Never rebase, edit files, rebuild, or restart the app automatically.
 - **Compare against current base tag** (`git describe --tags --abbrev=0 custom` / merge-base with latest stable tag).
-- **Report in plain, clear English:**
-  1. **New stable releases (`v0.1.x`):** Plain-English patch notes grouped by what matters to Conner (Antigravity, Codex, Grok, Claude, Desktop/macOS, Worktrees, SQLite/DB migrations, Remote/Mobile).
-  2. **Patch impact:** Note whether any of our custom files changed upstream (conflict risk) or if upstream replaced one of our patches so we can drop it.
-  3. **Notable unstable (`upstream/main`) highlights:** Only flag high-impact fixes worth considering for a cherry-pick (ignore routine churn).
-- **Stay quiet when nothing notable changed** (a brief one-line "No new stable release; no urgent upstream fixes" is enough).
+- **Two release tracks.** Desktop and mobile ship separately. Report both every run.
+  1. **Desktop (Mac app).** New stable tags `v0.1.*` only. Exclude nightlies and previews. For a new stable, plain-English user-facing features grouped by Antigravity, Codex, Grok, Claude, macOS Desktop, Worktrees, SQLite/DB migrations, and Remote.
+  2. **Mobile.** The store app is `apps/mobile` (React Native). Its version default is in `apps/mobile/app.config.ts`. Tags: `mobile-ios-build/production/*`, `mobile-ios-build/testflight/*`, and `mobile-android-build/*`. Report when the version or the channel changes (App Store, TestFlight, or Play). A new tag that only rebuilds the same version is not a release. The trial app is `apps/mobile-nitro` (not the App Store app); report a `versionName` change or a user-facing feature there on its own line.
+- **Features, not just tags.** On any new desktop stable or mobile version, list the user-facing features in that release, split **Desktop** (`apps/desktop`, `apps/web`) and **Mobile** (`apps/mobile`, `apps/mobile-nitro`). Between releases, list user-facing features that landed on `upstream/main` since the last run and are not already in `custom`, with the same split. Skip perf, tests, chores, and refactors. Group them. Do not paste every commit.
+- **Patch impact:** Note whether any Section 2 custom files changed upstream (conflict risk) or if upstream replaced one of our patches so we can drop it.
+- **Cherry-picks:** Only high-impact unstable fixes worth taking before the next desktop stable. Ignore routine churn.
+- **Stay quiet when nothing notable changed** (one line: "No new desktop or mobile release, and no new user-facing features.").
