@@ -1,4 +1,4 @@
-# Draft: Boring sidebar: thread groups inside projects, manual ordering, and header toggles (+ working implementation)
+# [Feature]: thread groups inside Boring Sidebar projects, manual ordering, and header toggles (+ working implementation)
 
 - **Target repository:** `pingdotgg/t3code`
 - **Category:** [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas)
@@ -13,7 +13,7 @@
 ## Suggested Discussion Title
 
 ```text
-Boring sidebar: thread groups inside projects, manual ordering, and header toggles (+ working implementation)
+[Feature]: thread groups inside Boring Sidebar projects, manual ordering, and header toggles (+ working implementation)
 ```
 
 ---
