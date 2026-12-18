@@ -4795,7 +4795,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           inProjectFolder={navigationParent !== undefined}
-                          folderRowsMultiline={folderRowsMultiline}
+                          folderRowsMultiline={
+                            boringSidebarEnabled ? folderRowsMultiline : undefined
+                          }
                           {...outlineRowStyle(outline, thread, groupTintEnabled, singleProject)}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
