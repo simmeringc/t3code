@@ -11,7 +11,8 @@ import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-groupi
 import { useProjects, useQuietThreadShells } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
-import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import { useEffectiveManualProjectOrder } from "./sidebar/boringProjectOrder";
+import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { orderItemsByPreferredIds, sortLogicalProjectsForSidebar } from "./Sidebar.logic";
 
 // Each helper reads its own source hook so the compiler caches the derived value on that
@@ -63,7 +64,7 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
   const resolve = useMessages();
   const projects = useProjects();
   const threads = useQuietThreadShells();
-  const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const projectOrder = useEffectiveManualProjectOrder();
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = {

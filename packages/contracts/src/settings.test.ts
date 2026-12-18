@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
@@ -341,3 +342,45 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+it("distinguishes unmigrated and cleared sidebar orders across client versions", () => {
+  const defaults = {
+    boringSidebarThreadGroups: true,
+    boringSidebarManualOrder: true,
+    boringSidebarFloatOnStateChange: true,
+    boringSidebarFloatGroupedOnStateChange: true,
+    sidebarPersistentMovementUndo: true,
+    sidebarManualProjectOrder: null,
+  };
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  const previous = ClientSettingsSchema.mapFields(
+    Struct.omit([
+      "boringSidebarThreadGroups",
+      "boringSidebarManualOrder",
+      "boringSidebarFloatOnStateChange",
+      "boringSidebarFloatGroupedOnStateChange",
+      "sidebarPersistentMovementUndo",
+      "sidebarManualProjectOrder",
+    ]),
+  );
+  for (const sidebarManualProjectOrder of [null, [], ["local:a", "remote:b"]]) {
+    const choices = {
+      boringSidebarEnabled: true,
+      boringSidebarThreadGroups: false,
+      boringSidebarManualOrder: false,
+      boringSidebarFloatOnStateChange: false,
+      boringSidebarFloatGroupedOnStateChange: false,
+      sidebarPersistentMovementUndo: false,
+      sidebarManualProjectOrder,
+    };
+    const encoded = encodeClientSettings(decodeClientSettings(choices));
+    expect(decodeClientSettings({ ...encoded, futureSetting: true })).toMatchObject(choices);
+    const downgraded = Schema.decodeSync(previous)(encoded);
+    expect(downgraded).not.toHaveProperty("sidebarManualProjectOrder");
+    expect(decodeClientSettings(Schema.encodeSync(previous)(downgraded))).toMatchObject({
+      ...defaults,
+      boringSidebarEnabled: true,
+    });
+  }
+  expect(() => decodeClientSettings({ sidebarManualProjectOrder: [" "] })).toThrow();
+});

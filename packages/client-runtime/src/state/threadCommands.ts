@@ -135,6 +135,34 @@ function applySnooze(
       };
 }
 
+function applyVisit(
+  thread: OrchestrationV2ThreadShell,
+  visitedAtInput: string,
+): OrchestrationV2ThreadShell {
+  if (thread.lastVisitedAt === undefined) return thread;
+  const visitedAt = DateTime.make(visitedAtInput);
+  if (Option.isNone(visitedAt)) return thread;
+  const movesForward =
+    thread.lastVisitedAt === null ||
+    DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
+  return movesForward ? { ...thread, lastVisitedAt: visitedAt.value } : thread;
+}
+
+function applyMarkUnread(
+  thread: OrchestrationV2ThreadShell,
+  now: DateTime.Utc,
+): OrchestrationV2ThreadShell {
+  if (thread.latestRunCompletedAt == null) return thread;
+  const snoozeExpired =
+    thread.snoozedUntil != null &&
+    DateTime.toEpochMillis(thread.snoozedUntil) <= DateTime.toEpochMillis(now);
+  return {
+    ...thread,
+    lastVisitedAt: DateTime.subtract(thread.latestRunCompletedAt, { milliseconds: 1 }),
+    ...(snoozeExpired ? { snoozedUntil: null, snoozedAt: null } : {}),
+  };
+}
+
 export function createThreadEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
   snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<OrchestrationV2ShellSnapshot | null>,
@@ -369,13 +397,13 @@ export function createThreadEnvironmentAtoms<R, E>(
     }),
     visit: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:visit",
-      execute: visitThread,
+      execute: withShellReceipt(visitThread),
       scheduler,
       concurrency,
     }),
     markUnread: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:mark-unread",
-      execute: markThreadUnread,
+      execute: withShellReceipt(markThreadUnread),
       scheduler,
       concurrency,
     }),
@@ -741,6 +769,10 @@ export function createThreadEnvironmentAtoms<R, E>(
       activeOrderKey: input.orderKey,
       activeOrderAt: now,
     })),
+    visit: optimistic.wrap(commands.visit, (thread, input) => applyVisit(thread, input.visitedAt)),
+    markUnread: optimistic.wrap(commands.markUnread, (thread, _input, now) =>
+      applyMarkUnread(thread, now),
+    ),
     // Shown at once, so a composer that releases its accepted pick keeps showing it.
     setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => ({
       ...thread,

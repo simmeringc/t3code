@@ -7740,6 +7740,7 @@
   "b80b9f86f2172c46": "All projects",
   "7f1ecb85ce32596b": "Failed to copy branch",
   "373e4ba119612e4e": "Failed to copy thread ID",
+  "6feceedbb3dca7f4": "Could not save project order. Try again.",
   "98fc8937fe327596": "Thread title cannot be empty",
   "44d341907571bd4f": "Failed to rename thread",
   "19180f7cff28da58": "Failed to settle thread",
@@ -7747,10 +7748,16 @@
   "99b72aeecee88e20": "Failed to wake thread",
   "aaaf9d1c347e7d96": "Failed to pin thread",
   "00659cc1f70ba570": "Failed to unpin thread",
+  "bdd881ffbff0d289": "Cannot move these threads",
+  "2a1541a12989a7dc": "Reconnect the affected machines and check write access, then try again.",
+  "929e72cdf6c4c8bd": "Some changes may have been saved. Check the refreshed order and retry the move.",
+  "7a9724c63ad95fef": "Cannot finish reordering threads",
   "b06495be9eda6e6c": "Failed to reorder active threads",
   "dff11c9fb579760b": "Failed to reorder pinned threads",
+  "d1c596137b8e0720": "Cannot finish updating the group",
   "28aac5ae57d05f80": "Failed to snooze thread",
   "4155b76a259950e4": ["Settle (", ["count"], ")"],
+  "c0e96cf1afffe563": ["Mark read (", ["count"], ")"],
   "09c559484f1464e3": ["Snooze (", ["count"], ")"],
   "bc5ec5a92e253965": "Custom…",
   "0dd9c50df357f591": ["Mark unread (", ["count"], ")"],
@@ -7821,6 +7828,7 @@
   "663f4b255cfd45d7": "Settled",
   "3fa8f2db539948b2": "Loading",
   "b655b62eded46c1a": "Could not load older threads. Retry",
+  "b14dcf1254d0ace1": "Remove from group",
   "08ff4b5e32bc46b8": "No matching projects.",
   "6392f9e0f61ae70c": "No projects yet",
   "19df05d390e2c3ae": "Show all projects",
@@ -7855,7 +7863,6 @@
   "109d9b2e249f0b3b": "Some threads could not be updated",
   "44ef83b3044fe629": "Failed to update the thread group",
   "69b4919df47f81df": "Check the connection and try again.",
-  "016a8894ec3445da": "Ungroup threads",
   "3f6d72fd4277b411": "Add to group",
   "1d712cbfb1c36bc6": "Group name",
   "91dd9851247de1ac": "this environment",
@@ -8245,7 +8252,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8254,7 +8265,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8710,6 +8725,8 @@
   "5c08b15651d839e7": [["shortcut"], " to undo"],
   "c9d86f68f5e2e61f": "Undo",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "d0386ae75f6e855c": ["Undid edit to ", ["name"]],
+  "d1ed3fcb78ac1449": [["summary"], " ", ["label"]],
   "1cb8a5dbdef2d085": ["Clipboard API is unavailable while copying ", ["target"], "."],
   "7ee89f8b69b18700": ["Failed to copy ", ["target"], " to the clipboard."],
   "d1904a749c9a71c2": "Clipboard API is unavailable while copying text.",
@@ -8788,7 +8805,6 @@
   "e0cbb5c79ac6b295": "Failed to delete worktree",
   "3599d3336a5a308f": "Worktree deleted, but Git status refresh failed",
   "172d26ad9ab3c6e3": ["Could not remove ", ["path"], ". ", ["message"]],
-  "397b79de870fa784": "Pinned 1 thread",
   "f61766fb193b1c87": "Failed to undo unpin",
   "94a54b6af4ff09a7": "Failed to undo settle",
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
@@ -10099,7 +10115,6 @@
   "0a9329ecdd07ae0d": "Saving...",
   "ab72d114d0d156a9": "Save",
   "17a26127d9e6c769": "Create group",
-  "b1d47cb8da547ee1": "Threads stay in their current lists.",
   "ac670afc4c280e6f": "Download as markdown",
   "7b4d16e6e203579d": "Save to workspace",
   "2e6574ee1fa81515": "Save plan to workspace",
@@ -13384,7 +13399,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15057,7 +15082,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15089,10 +15121,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15780,7 +15826,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -17173,6 +17228,8 @@
   "2f33fd4ba878579a": "Queue: Send First Queued Message",
   "f86dc7ceaa1160a9": "Queue: Edit Last Queued Message",
   "7becdc6f3255bcdb": "Sidebar: Toggle",
+  "9a8efe8ea351f221": "Sidebar: Toggle Two-Line Folder Rows",
+  "fa2729ea4ecdcd6a": "Sidebar: Toggle Boring Sidebar",
   "a18ad75272919742": "Recent Threads: Next",
   "ce5ca2a15e248983": "Recent Threads: Previous",
   "1f7a97cb2d7aeefd": "Navigation: Back",
@@ -17299,17 +17356,30 @@
   "f3bab99c3035d8e4": "Agents also report T3 Code problems they hit on their own, such as a T3 tool that failed.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
+  "89df2dad825fc78c": "Show groups in folders on machines with Thread groups enabled.",
+  "2bab733262e99557": "This machine has Thread groups turned off. Enable it below to show groups in folders.",
+  "4561ed8cf0ff5385": "The selected machines have Thread groups turned off. Enable it below to show groups in folders.",
+  "fae96dd04c0d2121": "Some selected machines have Thread groups turned off. Their folders show individual threads.",
+  "b2f9863f9eed6755": "Drag threads and groups or use Move up and Move down inside a folder. You can always reorder project folders.",
+  "6b992cfa988eede6": "Move an ungrouped thread to the top of its folder when its state changes.",
+  "1815d95f7803e657": "Move a thread to the top of its group when its state changes. The group stays in place.",
   "36cb362e5532a52c": "Turn off boring sidebar",
   "2538540e3b2f58ed": "Turn on boring sidebar",
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
+  "50525ef20b93b98e": "Turn off two-line folder rows",
+  "c8494658f460175e": "Turn on two-line folder rows",
   "163de303cac06994": "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.",
   "2f50aa20dc2b1bf0": "Thread groups",
+  "b5e4dbc5b9b0adfc": "Use the group's icon color to tint its header and threads in both the normal and Boring sidebars.",
   "5e44213d3518a6cd": "beta group related threads sidebar machines add to group move to group organize by topic projects forks subagents",
+  "22be8c127452efa8": "beta thread group tint colour background highlight boring sidebar project folders",
+  "99612f4f8ec8728c": "beta boring sidebar group threads color icon tint",
+  "20e37e417cadc54d": "beta boring sidebar project folders drag drop reorder move up down",
+  "ad2d6db5e2fc6451": "beta boring sidebar project folders float status manual order ungrouped",
+  "63d34f2c2be72cb3": "beta boring sidebar folders float status manual order groups",
   "d15c3375b72fa1de": "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
   "6601877529f4e924": "Two-line folder rows",
-  "ce10c93218c1a0df": "Tint a thread group and its threads with the group's icon color.",
   "76d55f86413808ad": "Group color background",
-  "0fe6e693462795bc": "beta thread group tint colour background highlight sidebar",
   "53d1365efb943e75": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.",
   "8d64869059ad6f90": "Guest links",
   "1c1929d5704758d3": "Linked environments",
@@ -18857,6 +18927,11 @@
   "6a994710fa6038b8": "In-app notifications",
   "34e6a30e96e3a25c": "Project Grouping",
   "c1ad7ceaf68ebad5": "Project order",
+  "3da5bf4dfb6c0304": "Thread groups in project folders",
+  "48ebf67743d1f5f5": "Manual thread and group order",
+  "4da27e0a5170ccff": "Float project threads on state change",
+  "60a0a9a9f7a6f686": "Float grouped threads on state change",
+  "1a6d4dd490d7511e": "Persistent sidebar undo (Cmd+Z)",
   "557a6e22489fb58d": "Working section",
   "2cbe9321e5d8acd4": "Auto-settle inactive threads",
   "388f38e8ab00ab3f": "Keep threads with a PR",
@@ -18902,6 +18977,8 @@
   "d3fcfd3978110b84": "Reset project grouping to default",
   "dc07aa37cbf0c321": "Project grouping",
   "2d56fec612cd7754": "Reset project order to default",
+  "eb8a4933c2ea232e": "Use Cmd+Z outside text fields to undo up to 200 sidebar moves and grouping changes this session. Turn this off to return to the five-second undo window.",
+  "9b9e797449c1f3b4": "Reset persistent sidebar undo to default",
   "a5169b903d6a9126": "Reset working section to default",
   "3ab816eed991790d": "Confirmations",
   "4eb6ec087020ac5a": "Reset unpin confirmation to default",
@@ -19035,7 +19112,7 @@
   "0dde92a0e2d0258a": "Latest",
   "cbf6a6bbc17e75e1": "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
   "83ca942c7163904f": "Combine matching repositories across environments.",
-  "609da998ca13521e": "Order of projects in the sidebar project picker and command palette.",
+  "6884da0b6425302e": "Order projects in the sidebar and command palette. Reset clears the saved manual order on this device.",
   "b4c541137a76b351": "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
   "e815f49e5abedcfd": "Ask before unpinning a thread from the pinned section.",
   "41210f99adeeba78": "Require a second click on the inline archive action before a thread is archived.",
@@ -20920,10 +20997,11 @@
   "11d55d2e33a6a8b3": "long lines code blocks diffs file previews",
   "c545435b9a68df44": "combine matching repositories environments sidebar",
   "39194bef4bf64ce3": "hide show sidebar tabs pull requests issues usage",
-  "097214df6550b5b2": "sort projects sidebar manual created recent",
+  "6a54597a753adfb4": "sort projects sidebar manual created recent boring folders drag reorder move up down reset",
   "f1057208d1899124": "snooze presets times later tonight tomorrow next week remind",
   "79cc709a153be9b7": "usage quota rate limit reset wake recover continue",
   "97159b8f9c3349a4": "usage quota rate limit reset recover continue",
+  "48b885187926a1f3": "undo movement reorder groups projects threads session history cmd z",
   "cac7d70a0cd22347": "hide fold running monitoring threads inbox sidebar shelf",
   "743dda5e37bdd614": "beta folders project tree classic sidebar",
   "43eeee8c6cc810b8": "beta boring sidebar folder rows multiline branch pull request details",
@@ -21216,6 +21294,10 @@
   "fff4e0dabbb7668d": "New thread in group",
   "3054a3b9fe618eeb": ["In group ", ["name"]],
   "689aaab6a2ebc383": ["New thread (", ["shortcut"], ")"],
+  "d97b1b5ef7dfd863": ["Turn off two-line folder rows (", ["shortcut"], ")"],
+  "0cbe600e0ee3f711": ["Turn on two-line folder rows (", ["shortcut"], ")"],
+  "7b215001afde7e87": ["Turn off boring sidebar (", ["shortcut"], ")"],
+  "0727989b2047f41c": ["Turn on boring sidebar (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "Recent searches",
   "864ca44018ff0359": "Clear search history",
   "fb3e47fd490abb12": "Clear thread search",
@@ -21310,6 +21392,16 @@
       }
     ]
   ],
+  "1f24be69f00ce04d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Reopened,",
+        "other": ["Reopened ", ["count"], ","]
+      }
+    ]
+  ],
   "dd9debf2966578d0": [
     [
       "count",
@@ -21317,6 +21409,26 @@
       {
         "=1": "Snoozed,",
         "other": ["Snoozed ", ["count"], ","]
+      }
+    ]
+  ],
+  "fafa8ab0bf664479": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Woke,",
+        "other": ["Woke ", ["count"], ","]
+      }
+    ]
+  ],
+  "7a24f2cd23769e13": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Pinned,",
+        "other": ["Pinned ", ["count"], ","]
       }
     ]
   ],
@@ -21337,6 +21449,72 @@
       {
         "=1": "Archived,",
         "other": ["Archived ", ["count"], ","]
+      }
+    ]
+  ],
+  "e220af2882776041": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Unarchived,",
+        "other": ["Unarchived ", ["count"], ","]
+      }
+    ]
+  ],
+  "a21f6c21e7b585fd": "Moved project,",
+  "d5bca7e6f5971a0d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Moved,",
+        "other": ["Moved ", ["count"], ","]
+      }
+    ]
+  ],
+  "3c05b7b7dfbc6c34": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Grouped,",
+        "other": ["Grouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "e463b8960cf16c23": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ungrouped,",
+        "other": ["Ungrouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "42c5ab25aec6090e": "Edited group,",
+  "e1276fe3d64bb730": "Undid project move",
+  "7939f74c8a2616a5": "Undid group edit",
+  "eea12fc9546ea56d": [
+    "Undid grouping change for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "182ac2cf61860047": [
+    "Undid move of ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -21478,6 +21656,7 @@
   "3d9a2f6b9c114039": "Providers",
   "f4baf8deafbb227d": "Skipped",
   "f938bb483eb3d189": "restarts last",
+  "50dafe58bbe9680e": "Could not undo all changes. Check the sidebar and your connection.",
   "c7a96a282279387e": "update T3 Code on that machine",
   "4a537961b4c9ed6d": "not connected",
   "b65827a0bb2842d9": "needs a manual update",
@@ -23346,7 +23525,22 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ]
 }

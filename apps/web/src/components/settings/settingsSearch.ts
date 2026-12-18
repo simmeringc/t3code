@@ -530,7 +530,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "project-order",
     title: msg("Project order"),
     to: "/settings/general",
-    searchTerms: [msg("sort projects sidebar manual created recent")],
+    searchTerms: [
+      msg(
+        "sort projects sidebar manual created recent boring folders drag reorder move up down reset",
+      ),
+    ],
   },
   {
     id: "snooze-options",
@@ -551,6 +555,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Resume after usage limits"),
     to: "/settings/threads",
     searchTerms: [msg("usage quota rate limit reset recover continue")],
+  },
+  {
+    id: "sidebar-persistent-movement-undo",
+    title: msg("Persistent sidebar undo (Cmd+Z)"),
+    to: "/settings/general",
+    searchTerms: [msg("undo movement reorder groups projects threads session history cmd z")],
   },
   {
     id: "working-shelf",
@@ -579,7 +589,37 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "thread-group-tint",
     title: msg("Group color background"),
     to: "/settings/labs",
-    searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
+    searchTerms: [
+      msg("beta thread group tint colour background highlight boring sidebar project folders"),
+    ],
+  },
+  {
+    id: "boring-sidebar-thread-groups",
+    title: msg("Thread groups in project folders"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar group threads color icon tint")],
+  },
+  {
+    id: "boring-sidebar-manual-order",
+    title: msg("Manual thread and group order"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar project folders drag drop reorder move up down")],
+  },
+  {
+    id: "boring-sidebar-float-on-state-change",
+    title: msg("Float project threads on state change"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar project folders float status manual order ungrouped")],
+  },
+  {
+    id: "boring-sidebar-float-grouped-on-state-change",
+    title: msg("Float grouped threads on state change"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar folders float status manual order groups")],
   },
   {
     id: "boring-sidebar-multiline",

@@ -7879,6 +7879,7 @@
   "b80b9f86f2172c46": "Todos os projetos",
   "7f1ecb85ce32596b": "Falha ao copiar o branch",
   "373e4ba119612e4e": "Falha ao copiar o ID da thread",
+  "6feceedbb3dca7f4": "Could not save project order. Try again.",
   "98fc8937fe327596": "O título da thread não pode ficar vazio",
   "44d341907571bd4f": "Falha ao renomear a thread",
   "19180f7cff28da58": "Falha ao concluir a thread",
@@ -7886,10 +7887,16 @@
   "99b72aeecee88e20": "Falha ao despertar a thread",
   "aaaf9d1c347e7d96": "Falha ao fixar a thread",
   "00659cc1f70ba570": "Falha ao desafixar a thread",
+  "bdd881ffbff0d289": "Cannot move these threads",
+  "2a1541a12989a7dc": "Reconnect the affected machines and check write access, then try again.",
+  "929e72cdf6c4c8bd": "Some changes may have been saved. Check the refreshed order and retry the move.",
+  "7a9724c63ad95fef": "Cannot finish reordering threads",
   "b06495be9eda6e6c": "Falha ao reordenar as threads ativas",
   "dff11c9fb579760b": "Falha ao reordenar as threads fixadas",
+  "d1c596137b8e0720": "Cannot finish updating the group",
   "28aac5ae57d05f80": "Falha ao adiar a thread",
   "4155b76a259950e4": ["Concluir (", ["count"], ")"],
+  "c0e96cf1afffe563": ["Mark read (", ["count"], ")"],
   "09c559484f1464e3": ["Adiar (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
   "0dd9c50df357f591": ["Marcar como não lida (", ["count"], ")"],
@@ -7960,6 +7967,7 @@
   "663f4b255cfd45d7": "Concluídas",
   "3fa8f2db539948b2": "Carregando",
   "b655b62eded46c1a": "Não foi possível carregar threads mais antigas. Tentar novamente",
+  "b14dcf1254d0ace1": "Remove from group",
   "08ff4b5e32bc46b8": "Nenhum projeto correspondente.",
   "6392f9e0f61ae70c": "Nenhum projeto ainda",
   "19df05d390e2c3ae": "Mostrar todos os projetos",
@@ -7994,7 +8002,6 @@
   "109d9b2e249f0b3b": "Não foi possível atualizar algumas threads",
   "44ef83b3044fe629": "Não foi possível atualizar o grupo da thread",
   "69b4919df47f81df": "Verifique a conexão e tente novamente.",
-  "016a8894ec3445da": "Desagrupar threads",
   "3f6d72fd4277b411": "Adicionar ao grupo",
   "1d712cbfb1c36bc6": "Nome do grupo",
   "91dd9851247de1ac": "este ambiente",
@@ -8416,7 +8423,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8425,7 +8436,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8883,6 +8898,8 @@
   "5c08b15651d839e7": [["shortcut"], " para desfazer"],
   "c9d86f68f5e2e61f": "Desfazer",
   "5516c7d05e9e9565": [["summary"], ", ", ["label"]],
+  "d0386ae75f6e855c": ["Undid edit to ", ["name"]],
+  "d1ed3fcb78ac1449": [["summary"], " ", ["label"]],
   "1cb8a5dbdef2d085": [
     "A API da área de transferência não está disponível ao copiar ",
     ["target"],
@@ -8971,7 +8988,6 @@
   "e0cbb5c79ac6b295": "Falha ao excluir o worktree",
   "3599d3336a5a308f": "Worktree excluído, mas a atualização do status do Git falhou",
   "172d26ad9ab3c6e3": ["Não foi possível remover ", ["path"], ". ", ["message"]],
-  "397b79de870fa784": "1 thread fixada",
   "f61766fb193b1c87": "Falha ao desfazer a desafixação",
   "94a54b6af4ff09a7": "Falha ao desfazer a conclusão",
   "d87195520fdeccd9": "Excluir a thread \"esta thread\"?",
@@ -10293,7 +10309,6 @@
   "0a9329ecdd07ae0d": "Salvando...",
   "ab72d114d0d156a9": "Salvar",
   "17a26127d9e6c769": "Criar grupo",
-  "b1d47cb8da547ee1": "As threads permanecem nas listas atuais.",
   "ac670afc4c280e6f": "Baixar como Markdown",
   "7b4d16e6e203579d": "Salvar no workspace",
   "2e6574ee1fa81515": "Salvar plano no workspace",
@@ -13633,7 +13648,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15285,7 +15310,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15318,10 +15350,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -16011,7 +16057,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -17412,6 +17467,8 @@
   "2f33fd4ba878579a": "Fila: enviar primeira mensagem da fila",
   "f86dc7ceaa1160a9": "Fila: editar última mensagem da fila",
   "7becdc6f3255bcdb": "Barra lateral: alternar",
+  "9a8efe8ea351f221": "Sidebar: Toggle Two-Line Folder Rows",
+  "fa2729ea4ecdcd6a": "Sidebar: Toggle Boring Sidebar",
   "a18ad75272919742": "Threads recentes: próxima",
   "ce5ca2a15e248983": "Threads recentes: anterior",
   "1f7a97cb2d7aeefd": "Navegação: voltar",
@@ -17538,17 +17595,30 @@
   "f3bab99c3035d8e4": "Os agentes também relatam por conta própria os problemas que encontram no T3 Code, como uma ferramenta do T3 que falhou.",
   "9d32746c0e493ffb": "Beta",
   "305873990baf4738": "Agrupa as threads da barra lateral em pastas de projeto. As threads fixadas ficam no topo, e Adiadas e Concluídas ficam abaixo das pastas.",
+  "89df2dad825fc78c": "Show groups in folders on machines with Thread groups enabled.",
+  "2bab733262e99557": "This machine has Thread groups turned off. Enable it below to show groups in folders.",
+  "4561ed8cf0ff5385": "The selected machines have Thread groups turned off. Enable it below to show groups in folders.",
+  "fae96dd04c0d2121": "Some selected machines have Thread groups turned off. Their folders show individual threads.",
+  "b2f9863f9eed6755": "Drag threads and groups or use Move up and Move down inside a folder. You can always reorder project folders.",
+  "6b992cfa988eede6": "Move an ungrouped thread to the top of its folder when its state changes.",
+  "1815d95f7803e657": "Move a thread to the top of its group when its state changes. The group stays in place.",
   "36cb362e5532a52c": "Desativar a barra lateral sem graça",
   "2538540e3b2f58ed": "Ativar a barra lateral sem graça",
   "ccc1e5c173b087a2": "Barra lateral sem graça (agrupar por projeto)",
+  "50525ef20b93b98e": "Turn off two-line folder rows",
+  "c8494658f460175e": "Turn on two-line folder rows",
   "163de303cac06994": "Na barra lateral, escolha “Adicionar ao grupo…” ou “Mover para o grupo…” (em “Organizar”, se aparecer). Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "2f50aa20dc2b1bf0": "Grupos de threads",
+  "b5e4dbc5b9b0adfc": "Use the group's icon color to tint its header and threads in both the normal and Boring sidebars.",
   "5e44213d3518a6cd": "beta grupo threads relacionadas barra lateral máquinas adicionar ao grupo mover para o grupo organizar por assunto tema projetos forks subagentes",
+  "22be8c127452efa8": "beta thread group tint colour background highlight boring sidebar project folders",
+  "99612f4f8ec8728c": "beta boring sidebar group threads color icon tint",
+  "20e37e417cadc54d": "beta boring sidebar project folders drag drop reorder move up down",
+  "ad2d6db5e2fc6451": "beta boring sidebar project folders float status manual order ungrouped",
+  "63d34f2c2be72cb3": "beta boring sidebar folders float status manual order groups",
   "d15c3375b72fa1de": "Mostra as threads das pastas em duas linhas: o título e, abaixo, os itens que você coloca no cartão de thread da barra lateral em Aparência.",
   "6601877529f4e924": "Linhas de pasta em duas linhas",
-  "ce10c93218c1a0df": "Tinge um grupo de threads e suas threads com a cor do ícone do grupo.",
   "76d55f86413808ad": "Fundo com a cor do grupo",
-  "0fe6e693462795bc": "beta grupo threads tom cor fundo destaque barra lateral tint colour background",
   "53d1365efb943e75": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect para usar links de convidado.",
   "8d64869059ad6f90": "Links de convidado",
   "1c1929d5704758d3": "Ambientes vinculados",
@@ -19107,6 +19177,11 @@
   "6a994710fa6038b8": "Notificações no app",
   "34e6a30e96e3a25c": "Agrupamento de projetos",
   "c1ad7ceaf68ebad5": "Ordem dos projetos",
+  "3da5bf4dfb6c0304": "Thread groups in project folders",
+  "48ebf67743d1f5f5": "Manual thread and group order",
+  "4da27e0a5170ccff": "Float project threads on state change",
+  "60a0a9a9f7a6f686": "Float grouped threads on state change",
+  "1a6d4dd490d7511e": "Persistent sidebar undo (Cmd+Z)",
   "557a6e22489fb58d": "Seção Trabalhando",
   "2cbe9321e5d8acd4": "Concluir automaticamente threads inativas",
   "388f38e8ab00ab3f": "Manter threads com PR",
@@ -19152,6 +19227,8 @@
   "d3fcfd3978110b84": "Redefinir o agrupamento de projetos para o padrão",
   "dc07aa37cbf0c321": "Agrupamento de projetos",
   "2d56fec612cd7754": "Redefinir a ordem dos projetos para o padrão",
+  "eb8a4933c2ea232e": "Use Cmd+Z outside text fields to undo up to 200 sidebar moves and grouping changes this session. Turn this off to return to the five-second undo window.",
+  "9b9e797449c1f3b4": "Reset persistent sidebar undo to default",
   "a5169b903d6a9126": "Redefinir a seção Trabalhando para o padrão",
   "3ab816eed991790d": "Confirmações",
   "4eb6ec087020ac5a": "Redefinir a confirmação ao desafixar para o padrão",
@@ -19285,7 +19362,7 @@
   "0dde92a0e2d0258a": "Mais recente",
   "cbf6a6bbc17e75e1": "Mostra um aviso quando outra thread termina, falha ou precisa de uma resposta ou aprovação enquanto o app está em foco.",
   "83ca942c7163904f": "Combina repositórios correspondentes entre ambientes.",
-  "609da998ca13521e": "Ordem dos projetos no seletor da barra lateral e na paleta de comandos.",
+  "6884da0b6425302e": "Order projects in the sidebar and command palette. Reset clears the saved manual order on this device.",
   "b4c541137a76b351": "Agrupa as threads em andamento e em monitoramento em uma seção Trabalhando. Elas voltam ao topo da caixa de entrada quando precisam de você. A barra lateral sem graça do Labs não tem seção Trabalhando.",
   "e815f49e5abedcfd": "Pergunta antes de desafixar uma thread da seção de fixadas.",
   "41210f99adeeba78": "Exige um segundo clique para confirmar antes de arquivar uma thread.",
@@ -21204,10 +21281,11 @@
   "11d55d2e33a6a8b3": "linhas longas blocos de código diffs pré-visualizações de arquivos",
   "c545435b9a68df44": "combinar repositórios correspondentes ambientes barra lateral",
   "39194bef4bf64ce3": "ocultar mostrar barra lateral abas pull requests issues uso",
-  "097214df6550b5b2": "ordenar projetos barra lateral manual criação recentes",
+  "6a54597a753adfb4": "sort projects sidebar manual created recent boring folders drag reorder move up down reset",
   "f1057208d1899124": "adiar predefinições horários mais tarde hoje à noite amanhã próxima semana lembrar",
   "79cc709a153be9b7": "uso cota limite de taxa redefinir despertar recuperar continuar",
   "97159b8f9c3349a4": "uso cota limite de taxa redefinir recuperar continuar",
+  "48b885187926a1f3": "undo movement reorder groups projects threads session history cmd z",
   "cac7d70a0cd22347": "ocultar agrupar em execução monitoramento threads caixa de entrada barra lateral prateleira",
   "743dda5e37bdd614": "beta pastas projeto árvore barra lateral clássica",
   "43eeee8c6cc810b8": "beta barra lateral sem graça pasta linhas várias linhas branch pull request detalhes",
@@ -21505,6 +21583,10 @@
   "fff4e0dabbb7668d": "Nova thread no grupo",
   "3054a3b9fe618eeb": ["No grupo ", ["name"]],
   "689aaab6a2ebc383": ["Nova thread (", ["shortcut"], ")"],
+  "d97b1b5ef7dfd863": ["Turn off two-line folder rows (", ["shortcut"], ")"],
+  "0cbe600e0ee3f711": ["Turn on two-line folder rows (", ["shortcut"], ")"],
+  "7b215001afde7e87": ["Turn off boring sidebar (", ["shortcut"], ")"],
+  "0727989b2047f41c": ["Turn on boring sidebar (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "Pesquisas recentes",
   "864ca44018ff0359": "Limpar histórico de pesquisa",
   "fb3e47fd490abb12": "Limpar pesquisa de threads",
@@ -21599,6 +21681,16 @@
       }
     ]
   ],
+  "1f24be69f00ce04d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Reopened,",
+        "other": ["Reopened ", ["count"], ","]
+      }
+    ]
+  ],
   "dd9debf2966578d0": [
     [
       "count",
@@ -21606,6 +21698,26 @@
       {
         "=1": "Adiada,",
         "other": [["count"], " adiadas,"]
+      }
+    ]
+  ],
+  "fafa8ab0bf664479": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Woke,",
+        "other": ["Woke ", ["count"], ","]
+      }
+    ]
+  ],
+  "7a24f2cd23769e13": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Pinned,",
+        "other": ["Pinned ", ["count"], ","]
       }
     ]
   ],
@@ -21626,6 +21738,72 @@
       {
         "=1": "Arquivada,",
         "other": [["count"], " arquivadas,"]
+      }
+    ]
+  ],
+  "e220af2882776041": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Unarchived,",
+        "other": ["Unarchived ", ["count"], ","]
+      }
+    ]
+  ],
+  "a21f6c21e7b585fd": "Moved project,",
+  "d5bca7e6f5971a0d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Moved,",
+        "other": ["Moved ", ["count"], ","]
+      }
+    ]
+  ],
+  "3c05b7b7dfbc6c34": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Grouped,",
+        "other": ["Grouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "e463b8960cf16c23": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ungrouped,",
+        "other": ["Ungrouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "42c5ab25aec6090e": "Edited group,",
+  "e1276fe3d64bb730": "Undid project move",
+  "7939f74c8a2616a5": "Undid group edit",
+  "eea12fc9546ea56d": [
+    "Undid grouping change for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "182ac2cf61860047": [
+    "Undid move of ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -21770,6 +21948,7 @@
   "3d9a2f6b9c114039": "Provedores",
   "f4baf8deafbb227d": "Ignorado",
   "f938bb483eb3d189": "reinicia por último",
+  "50dafe58bbe9680e": "Could not undo all changes. Check the sidebar and your connection.",
   "c7a96a282279387e": "atualize o T3 Code nessa máquina",
   "4a537961b4c9ed6d": "não conectado",
   "b65827a0bb2842d9": "precisa de atualização manual",
@@ -23659,7 +23838,20 @@
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ]
 }

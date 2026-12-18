@@ -1,6 +1,7 @@
 import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { dropProjectAtEdge } from "./components/sidebar/boringProjectOrder";
 import {
   markThreadUnread,
   markThreadVisited,
@@ -8,7 +9,6 @@ import {
   PERSISTED_STATE_KEY,
   type PersistedUiState,
   persistState,
-  reorderProjects,
   type UiState,
 } from "./uiStateStore";
 
@@ -58,9 +58,9 @@ describe("uiStateStore pure functions", () => {
     });
     const groups = [group("a", "local", "remote"), group("b", "local"), group("c", "local")];
 
-    const next = reorderProjects(makeUiState(), groups, 0, 2);
+    const next = dropProjectAtEdge(groups, 0, 2, "after", []);
 
-    expect(next.projectOrder).toEqual(["local:b", "local:c", "local:a", "remote:a"]);
+    expect(next).toEqual(["local:b", "local:c", "local:a", "remote:a"]);
   });
 });
 

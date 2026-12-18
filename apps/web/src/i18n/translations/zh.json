@@ -7221,6 +7221,7 @@
   "b80b9f86f2172c46": "所有项目",
   "7f1ecb85ce32596b": "复制分支名失败",
   "373e4ba119612e4e": "复制会话 ID 失败",
+  "6feceedbb3dca7f4": "Could not save project order. Try again.",
   "98fc8937fe327596": "会话标题不能为空",
   "44d341907571bd4f": "重命名会话失败",
   "19180f7cff28da58": "无法将会话标为已搞定",
@@ -7228,10 +7229,16 @@
   "99b72aeecee88e20": "唤醒会话失败",
   "aaaf9d1c347e7d96": "置顶会话失败",
   "00659cc1f70ba570": "取消置顶会话失败",
+  "bdd881ffbff0d289": "Cannot move these threads",
+  "2a1541a12989a7dc": "Reconnect the affected machines and check write access, then try again.",
+  "929e72cdf6c4c8bd": "Some changes may have been saved. Check the refreshed order and retry the move.",
+  "7a9724c63ad95fef": "Cannot finish reordering threads",
   "b06495be9eda6e6c": "调整活跃会话顺序失败",
   "dff11c9fb579760b": "调整置顶会话顺序失败",
+  "d1c596137b8e0720": "Cannot finish updating the group",
   "28aac5ae57d05f80": "无法将会话设为稍后处理",
   "4155b76a259950e4": ["搞定（", ["count"], "）"],
+  "c0e96cf1afffe563": ["Mark read (", ["count"], ")"],
   "09c559484f1464e3": ["稍后处理（", ["count"], "）"],
   "bc5ec5a92e253965": "自定义…",
   "0dd9c50df357f591": ["标为未读（", ["count"], "）"],
@@ -7299,6 +7306,7 @@
   "663f4b255cfd45d7": "已搞定",
   "3fa8f2db539948b2": "加载中",
   "b655b62eded46c1a": "无法加载更早的会话，点击重试",
+  "b14dcf1254d0ace1": "Remove from group",
   "08ff4b5e32bc46b8": "没有匹配的项目。",
   "6392f9e0f61ae70c": "暂无项目",
   "19df05d390e2c3ae": "显示所有项目",
@@ -7333,7 +7341,6 @@
   "109d9b2e249f0b3b": "部分会话未能更新",
   "44ef83b3044fe629": "未能更新会话分组",
   "69b4919df47f81df": "请检查连接并重试。",
-  "016a8894ec3445da": "取消分组",
   "3f6d72fd4277b411": "添加到分组",
   "1d712cbfb1c36bc6": "分组名称",
   "91dd9851247de1ac": "此环境",
@@ -7652,7 +7659,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ]
       }
@@ -8085,6 +8096,8 @@
   "5c08b15651d839e7": ["按 ", ["shortcut"], " 撤销"],
   "c9d86f68f5e2e61f": "撤销",
   "5516c7d05e9e9565": [["summary"], "，", ["label"]],
+  "d0386ae75f6e855c": ["Undid edit to ", ["name"]],
+  "d1ed3fcb78ac1449": [["summary"], " ", ["label"]],
   "1cb8a5dbdef2d085": ["复制 ", ["target"], " 时无法使用剪贴板 API。"],
   "7ee89f8b69b18700": ["无法将 ", ["target"], " 复制到剪贴板。"],
   "d1904a749c9a71c2": "复制文本时剪贴板 API 不可用。",
@@ -8154,7 +8167,6 @@
   "e0cbb5c79ac6b295": "无法删除工作树",
   "3599d3336a5a308f": "工作树已删除，但刷新 Git 状态失败",
   "172d26ad9ab3c6e3": ["无法移除 ", ["path"], "。", ["message"]],
-  "397b79de870fa784": "已置顶 1 个会话",
   "f61766fb193b1c87": "无法撤销取消置顶",
   "94a54b6af4ff09a7": "无法撤销“搞定”",
   "d87195520fdeccd9": "删除会话“此会话”？",
@@ -9423,7 +9435,6 @@
   "0a9329ecdd07ae0d": "正在保存…",
   "ab72d114d0d156a9": "保存",
   "17a26127d9e6c769": "创建分组",
-  "b1d47cb8da547ee1": "会话会保留在当前列表中。",
   "ac670afc4c280e6f": "下载为 Markdown",
   "7b4d16e6e203579d": "保存到工作区",
   "2e6574ee1fa81515": "将计划保存到工作区",
@@ -12588,7 +12599,17 @@
   "ec4bf0bce12d6b9c": "正在关联…",
   "3e42814d5a07cf27": "关联",
   "2fa87a620c5db1e0": "关联 PR",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " 想要合并到 ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 想要合并到 ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "无法保存维护者权限",
   "0132728080519974": [
     "复制 ",
@@ -14136,7 +14157,14 @@
   "90084d8fffa782d8": "由你关联",
   "d7ed527e069220cf": "从本会话创建",
   "8f6d43742110dd63": "由智能体关联",
-  "a3d03da7c8b9912e": ["关联于", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "在堆叠中发现",
   "edd5611a96a67013": "已忽略",
   "3d6039f3e56f6448": "等待托管平台状态",
@@ -14162,8 +14190,24 @@
   "4b45e056cfaefaf6": "从会话中忽略",
   "5f029a6440de2840": "已关联项不可用",
   "f4c3f09d10b451b3": "此会话的环境不可用。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": ["已关联 ", ["count"], " 个"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 个开放"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已关联 ", ["count"], " 个"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
   "a4e0e1e0bad3dcd8": "没有已关联的 PR",
@@ -14804,7 +14848,15 @@
   "e05df18a60c4310e": "共享策略",
   "1a242d5421628927": "控制后台任务达到设定间隔后是否允许运行。",
   "77fdf9a4e5c0285d": "在后台刷新远程分支状态。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "提供方状态检查间隔",
   "bae66b38e31db722": "刷新提供方的可用状态、版本和认证状态。模型目录是否更新取决于“提供方更新检查”设置。",
   "4105164e21ea3baf": "主机电源监测",
@@ -16135,6 +16187,8 @@
   "2f33fd4ba878579a": "队列：发送第一条排队消息",
   "f86dc7ceaa1160a9": "队列：编辑最后一条排队消息",
   "7becdc6f3255bcdb": "侧边栏：切换显示",
+  "9a8efe8ea351f221": "Sidebar: Toggle Two-Line Folder Rows",
+  "fa2729ea4ecdcd6a": "Sidebar: Toggle Boring Sidebar",
   "a18ad75272919742": "最近会话：下一个",
   "ce5ca2a15e248983": "最近会话：上一个",
   "1f7a97cb2d7aeefd": "导航：后退",
@@ -16261,17 +16315,30 @@
   "f3bab99c3035d8e4": "智能体还会主动报告自己遇到的 T3 Code 问题，例如 T3 工具运行失败。",
   "9d32746c0e493ffb": "测试版",
   "305873990baf4738": "按项目文件夹对侧边栏的会话分组。置顶会话保留在顶部，“稍后处理”和“已搞定”分组显示在文件夹下方。",
+  "89df2dad825fc78c": "Show groups in folders on machines with Thread groups enabled.",
+  "2bab733262e99557": "This machine has Thread groups turned off. Enable it below to show groups in folders.",
+  "4561ed8cf0ff5385": "The selected machines have Thread groups turned off. Enable it below to show groups in folders.",
+  "fae96dd04c0d2121": "Some selected machines have Thread groups turned off. Their folders show individual threads.",
+  "b2f9863f9eed6755": "Drag threads and groups or use Move up and Move down inside a folder. You can always reorder project folders.",
+  "6b992cfa988eede6": "Move an ungrouped thread to the top of its folder when its state changes.",
+  "1815d95f7803e657": "Move a thread to the top of its group when its state changes. The group stays in place.",
   "36cb362e5532a52c": "关闭简洁侧边栏",
   "2538540e3b2f58ed": "开启简洁侧边栏",
   "ccc1e5c173b087a2": "简洁侧边栏（按项目分组）",
+  "50525ef20b93b98e": "Turn off two-line folder rows",
+  "c8494658f460175e": "Turn on two-line folder rows",
   "163de303cac06994": "在侧边栏选择“添加到分组…”或“移至分组…”。如有“整理”子菜单，请在其中选择。分叉和智能体发起的会话会自动加入分组。子智能体保持独立。",
   "2f50aa20dc2b1bf0": "会话分组",
+  "b5e4dbc5b9b0adfc": "Use the group's icon color to tint its header and threads in both the normal and Boring sidebars.",
   "5e44213d3518a6cd": "测试版 分组 相关 会话 侧边栏 机器 添加到分组 移至分组 整理 按主题 项目 分叉 子智能体",
+  "22be8c127452efa8": "beta thread group tint colour background highlight boring sidebar project folders",
+  "99612f4f8ec8728c": "beta boring sidebar group threads color icon tint",
+  "20e37e417cadc54d": "beta boring sidebar project folders drag drop reorder move up down",
+  "ad2d6db5e2fc6451": "beta boring sidebar project folders float status manual order ungrouped",
+  "63d34f2c2be72cb3": "beta boring sidebar folders float status manual order groups",
   "d15c3375b72fa1de": "将文件夹中的线程显示为两行：标题，以及你在“外观”中放到侧边栏线程卡片上的项目。",
   "6601877529f4e924": "双行文件夹列表",
-  "ce10c93218c1a0df": "用分组图标的颜色为线程分组及其线程着色。",
   "76d55f86413808ad": "分组颜色背景",
-  "0fe6e693462795bc": "测试版 线程 分组 着色 颜色 背景 高亮 侧边栏 tint colour background",
   "53d1365efb943e75": "与访客共享会话，访客可在浏览器中实时查看，并发送需要你批准的消息。登录 T3 Connect 后即可使用访客链接。",
   "8d64869059ad6f90": "访客链接",
   "1c1929d5704758d3": "关联环境",
@@ -17764,6 +17831,11 @@
   "6a994710fa6038b8": "应用内通知",
   "34e6a30e96e3a25c": "跨环境仓库分组",
   "c1ad7ceaf68ebad5": "项目排序",
+  "3da5bf4dfb6c0304": "Thread groups in project folders",
+  "48ebf67743d1f5f5": "Manual thread and group order",
+  "4da27e0a5170ccff": "Float project threads on state change",
+  "60a0a9a9f7a6f686": "Float grouped threads on state change",
+  "1a6d4dd490d7511e": "Persistent sidebar undo (Cmd+Z)",
   "557a6e22489fb58d": "工作中分组",
   "2cbe9321e5d8acd4": "自动将不活跃的会话标为已搞定",
   "388f38e8ab00ab3f": "保留有关联 PR 的会话",
@@ -17809,6 +17881,8 @@
   "d3fcfd3978110b84": "重置跨环境仓库分组为默认值",
   "dc07aa37cbf0c321": "跨环境仓库分组",
   "2d56fec612cd7754": "重置项目排序为默认值",
+  "eb8a4933c2ea232e": "Use Cmd+Z outside text fields to undo up to 200 sidebar moves and grouping changes this session. Turn this off to return to the five-second undo window.",
+  "9b9e797449c1f3b4": "Reset persistent sidebar undo to default",
   "a5169b903d6a9126": "重置“工作中”分组为默认值",
   "3ab816eed991790d": "确认操作",
   "4eb6ec087020ac5a": "重置取消置顶确认为默认值",
@@ -17938,7 +18012,7 @@
   "0dde92a0e2d0258a": "最新版",
   "cbf6a6bbc17e75e1": "当应用处于前台，其他会话完成、失败或需要输入或批准时显示提示。",
   "83ca942c7163904f": "将不同环境中的相同仓库合并显示。",
-  "609da998ca13521e": "侧边栏项目选择器和命令面板中的项目排序。",
+  "6884da0b6425302e": "Order projects in the sidebar and command palette. Reset clears the saved manual order on this device.",
   "b4c541137a76b351": "将正在执行和监控的会话折叠到“工作中”分组。需要你处理时，它们会回到收件箱顶部。实验功能中的简洁侧边栏不显示此分组。",
   "e815f49e5abedcfd": "取消置顶会话前询问。",
   "41210f99adeeba78": "点击会话行内的归档按钮后，需再次点击才会归档。",
@@ -19791,10 +19865,11 @@
   "11d55d2e33a6a8b3": "长行 代码块 差异 文件预览",
   "c545435b9a68df44": "合并 相同 仓库 环境 侧边栏 项目分组",
   "39194bef4bf64ce3": "隐藏 显示 侧边栏 标签页 PR 拉取请求 问题 用量",
-  "097214df6550b5b2": "排序 项目 侧边栏 手动 创建 最近",
+  "6a54597a753adfb4": "sort projects sidebar manual created recent boring folders drag reorder move up down reset",
   "f1057208d1899124": "稍后处理 预设 时间 稍后 今晚 明天 下周 提醒",
   "79cc709a153be9b7": "用量 配额 速率限制 重置 唤醒 恢复 继续",
   "97159b8f9c3349a4": "用量 配额 速率限制 重置 恢复 继续",
+  "48b885187926a1f3": "undo movement reorder groups projects threads session history cmd z",
   "cac7d70a0cd22347": "隐藏 折叠 收起 工作中 运行中 监控中 会话 收件箱 侧边栏 分组",
   "743dda5e37bdd614": "测试版 文件夹 项目 树 经典 侧边栏",
   "43eeee8c6cc810b8": "测试版 简洁侧边栏 文件夹 行 多行 分支 PR 详情",
@@ -20061,6 +20136,10 @@
   "fff4e0dabbb7668d": "在分组中新建会话",
   "3054a3b9fe618eeb": ["分组：", ["name"]],
   "689aaab6a2ebc383": ["新建会话（", ["shortcut"], "）"],
+  "d97b1b5ef7dfd863": ["Turn off two-line folder rows (", ["shortcut"], ")"],
+  "0cbe600e0ee3f711": ["Turn on two-line folder rows (", ["shortcut"], ")"],
+  "7b215001afde7e87": ["Turn off boring sidebar (", ["shortcut"], ")"],
+  "0727989b2047f41c": ["Turn on boring sidebar (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "最近搜索",
   "864ca44018ff0359": "清除搜索记录",
   "fb3e47fd490abb12": "清除会话搜索",
@@ -20149,6 +20228,16 @@
       }
     ]
   ],
+  "1f24be69f00ce04d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Reopened,",
+        "other": ["Reopened ", ["count"], ","]
+      }
+    ]
+  ],
   "dd9debf2966578d0": [
     [
       "count",
@@ -20156,6 +20245,26 @@
       {
         "=1": "稍后处理，",
         "other": ["稍后处理 ", ["count"], " 个，"]
+      }
+    ]
+  ],
+  "fafa8ab0bf664479": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Woke,",
+        "other": ["Woke ", ["count"], ","]
+      }
+    ]
+  ],
+  "7a24f2cd23769e13": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Pinned,",
+        "other": ["Pinned ", ["count"], ","]
       }
     ]
   ],
@@ -20176,6 +20285,72 @@
       {
         "=1": "已归档，",
         "other": ["已归档 ", ["count"], " 个，"]
+      }
+    ]
+  ],
+  "e220af2882776041": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Unarchived,",
+        "other": ["Unarchived ", ["count"], ","]
+      }
+    ]
+  ],
+  "a21f6c21e7b585fd": "Moved project,",
+  "d5bca7e6f5971a0d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Moved,",
+        "other": ["Moved ", ["count"], ","]
+      }
+    ]
+  ],
+  "3c05b7b7dfbc6c34": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Grouped,",
+        "other": ["Grouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "e463b8960cf16c23": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ungrouped,",
+        "other": ["Ungrouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "42c5ab25aec6090e": "Edited group,",
+  "e1276fe3d64bb730": "Undid project move",
+  "7939f74c8a2616a5": "Undid group edit",
+  "eea12fc9546ea56d": [
+    "Undid grouping change for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "182ac2cf61860047": [
+    "Undid move of ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -20306,6 +20481,7 @@
   "3d9a2f6b9c114039": "智能体提供方",
   "f4baf8deafbb227d": "已跳过",
   "f938bb483eb3d189": "最后重启",
+  "50dafe58bbe9680e": "Could not undo all changes. Check the sidebar and your connection.",
   "c7a96a282279387e": "请在该机器上更新 T3 Code",
   "4a537961b4c9ed6d": "未连接",
   "b65827a0bb2842d9": "需要手动更新",
@@ -21928,8 +22104,24 @@
   "f98a3eced4876b0c": "娱乐与生活",
   "99787fcc8906b220": "表情",
   "9f218771174cc38d": "字母图标",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["已撰写 ", ["count"], " 份 T3 反馈"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"] }]],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -21944,8 +22136,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["已搜索 T3 工具 ", ["count"], " 次"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["尝试搜索 T3 工具 ", ["count"], " 次"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22019,7 +22227,21 @@
   "a0a40e4f3b7652dd": [["label"], "条目"],
   "6bfbb7478e35f0f6": "词典",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": ["（经由 ", { "i": 3, "v": "v" }, "）"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        "（经由 ",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "）"
+      ]
+    }
   ]
 }

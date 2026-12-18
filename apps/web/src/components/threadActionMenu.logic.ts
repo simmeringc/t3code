@@ -27,6 +27,8 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | "move-up"
+  | "move-down"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -153,6 +155,7 @@ export type SidebarThreadMenuState = Omit<
   "canFind" | "autoSettleEnabled" | "groups" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
+  readonly moves?: { up: boolean; down: boolean } | undefined;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
 };
@@ -411,6 +414,16 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.moves
+      ? [
+          { id: "move-up" as const, label: resolve(msg("Move up")), disabled: !state.moves.up },
+          {
+            id: "move-down" as const,
+            label: resolve(msg("Move down")),
+            disabled: !state.moves.down,
+          },
+        ]
+      : []),
     ...(state.grouped !== undefined
       ? [
           {

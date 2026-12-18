@@ -20,6 +20,8 @@ import {
 } from "../hooks/showThreadUndoNotice";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
+  isBoringSidebarMultilineToggleShortcut,
+  isBoringSidebarToggleShortcut,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   resolveShortcutCommand,
@@ -33,7 +35,12 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
+import {
+  getClientSettings,
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentIdentificationMode,
+} from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
@@ -276,7 +283,20 @@ function registerThreadUndoCommands(
           if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
           return false;
         }
-        if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
+        if (
+          !readSidebarVisible() ||
+          isTerminalFocused() ||
+          isPreviewFocused() ||
+          isCommandPaletteOpen() ||
+          isModelPickerOpen() ||
+          event.isComposing ||
+          document.activeElement?.closest(
+            '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]',
+          ) ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([aria-hidden="true"])') ||
+          (isEditableFocused(event.target) && !threadUndoClaimsShortcut())
+        )
+          return false;
         if (!undoLatestThreadAction()) return false;
         heldUndoKey = event.code;
         event.preventDefault();
@@ -296,13 +316,23 @@ function registerThreadUndoCommands(
   };
 }
 
+function toggleBoringMultiline() {
+  void updateClientSettings({
+    boringSidebarMultilineRows: !getClientSettings().boringSidebarMultilineRows,
+  });
+}
+
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
   // committed state is readable when a key arrives.
-  const readSidebarVisible = () =>
-    shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
-    "expanded";
+  const readSidebarVisible = () => {
+    const wrapper = shellElement.closest('[data-slot="sidebar-wrapper"]');
+    return (
+      wrapper?.getAttribute("data-sidebar-state") === "expanded" &&
+      wrapper.querySelector("[data-app-sidebar]") !== null
+    );
+  };
   const disposers = [
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
@@ -311,6 +341,12 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
+    }),
+    registerMenuAction("sidebar.toggleBoringMultiline", toggleBoringMultiline),
+    registerMenuAction("sidebar.toggleBoring", () => {
+      void updateClientSettings({
+        boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+      });
     }),
   ];
   return () => {
@@ -336,12 +372,43 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   useEffect(() => {
     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
     if (!showSidebar) return;
+    const toggleBoringSidebar = () => {
+      void updateClientSettings({
+        boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+      });
+    };
+    const readShortcutContext = () => ({
+      terminalFocus: isTerminalFocused(),
+      previewFocus: isPreviewFocused(),
+      ...readRoutePanelsOpen(router),
+      usagePageOpen,
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
       ) {
+        return;
+      }
+      if (
+        isBoringSidebarMultilineToggleShortcut(event, keybindings, {
+          readContext: readShortcutContext,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBoringMultiline();
+        return;
+      }
+      if (
+        isBoringSidebarToggleShortcut(event, keybindings, {
+          readContext: readShortcutContext,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBoringSidebar();
         return;
       }
       if (
@@ -355,12 +422,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       }
       if (
         !isSidebarToggleShortcut(event, keybindings, {
-          readContext: () => ({
-            terminalFocus: isTerminalFocused(),
-            previewFocus: isPreviewFocused(),
-            ...readRoutePanelsOpen(router),
-            usagePageOpen,
-          }),
+          readContext: readShortcutContext,
         })
       )
         return;

@@ -72,6 +72,7 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
       // rewind leaves updatedAt untouched.
       let lastDispatchedUpdatedAt: string | null = null;
       let lastAcceptedUpdatedAt: string | null = null;
+      const inFlightVisits = new Map<number, number>();
       let retryPending = false;
       let pendingOpenConfirmation: {
         readonly openedAtBefore: number | null;
@@ -98,6 +99,12 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
         if (Number.isNaN(visitedAtMs)) return;
         if (lastAcceptedUpdatedAt === null || visitedAtMs > Date.parse(lastAcceptedUpdatedAt))
           lastAcceptedUpdatedAt = visitedAt;
+      };
+
+      const isInFlightVisit = (visitedAt: string | null | undefined) => {
+        if (visitedAt == null) return false;
+        const ms = Date.parse(visitedAt);
+        return !Number.isNaN(ms) && (inFlightVisits.get(ms) ?? 0) > 0;
       };
 
       const openAdvanced = (currentShell: VisitedShell | null, openedAtBefore: number | null) => {
@@ -145,11 +152,17 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
         const alreadySeenBefore =
           !Number.isNaN(visitedAtMs) &&
           ((lastAcceptedUpdatedAt !== null && Date.parse(lastAcceptedUpdatedAt) >= visitedAtMs) ||
-            (shell.lastVisitedAt != null && Date.parse(shell.lastVisitedAt) >= visitedAtMs));
+            (shell.lastVisitedAt != null &&
+              !isInFlightVisit(shell.lastVisitedAt) &&
+              Date.parse(shell.lastVisitedAt) >= visitedAtMs));
         const openedAtBefore = shell.opens?.openedAt ?? null;
         lastDispatchedUpdatedAt = visitedAt;
         lastDispatchAt = Date.now();
         lastDispatchGeneration = registry.get(sessionGenerationAtom);
+        const requestVisitedAtMs = Date.parse(requestVisitedAt);
+        if (!Number.isNaN(requestVisitedAtMs)) {
+          inFlightVisits.set(requestVisitedAtMs, (inFlightVisits.get(requestVisitedAtMs) ?? 0) + 1);
+        }
         void runAtomCommand(
           registry,
           options.visit,
@@ -163,12 +176,20 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           },
           { reportFailure: false },
         ).then((result) => {
+          if (!Number.isNaN(requestVisitedAtMs)) {
+            const count = (inFlightVisits.get(requestVisitedAtMs) ?? 0) - 1;
+            if (count > 0) inFlightVisits.set(requestVisitedAtMs, count);
+            else inFlightVisits.delete(requestVisitedAtMs);
+          }
           if (!active) return;
           if (!AsyncResult.isFailure(result)) {
             accept(requestVisitedAt);
             return;
           }
           const currentShell = registry.get(options.threadShellAtom(ref));
+          if (currentShell?.lastVisitedAt && !isInFlightVisit(currentShell.lastVisitedAt)) {
+            accept(currentShell.lastVisitedAt);
+          }
           const baseline = { openedAtBefore, alreadySeenBefore };
           const openConfirmed =
             !opened || openConfirmedByShell(currentShell, baseline, visitedAtMs);
@@ -203,7 +224,9 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           options.markLocalVisit?.(ref, visitedAt);
           return;
         }
-        if (shell.lastVisitedAt) accept(shell.lastVisitedAt);
+        if (shell.lastVisitedAt && !isInFlightVisit(shell.lastVisitedAt)) {
+          accept(shell.lastVisitedAt);
+        }
         if (
           openPending &&
           pendingOpenConfirmation !== null &&

@@ -7501,6 +7501,7 @@
   "b80b9f86f2172c46": "すべてのプロジェクト",
   "7f1ecb85ce32596b": "ブランチをコピーできませんでした",
   "373e4ba119612e4e": "スレッド ID をコピーできませんでした",
+  "6feceedbb3dca7f4": "Could not save project order. Try again.",
   "98fc8937fe327596": "スレッドのタイトルは空にできません",
   "44d341907571bd4f": "スレッドの名前を変更できませんでした",
   "19180f7cff28da58": "スレッドを対応済みにできませんでした",
@@ -7508,10 +7509,16 @@
   "99b72aeecee88e20": "スレッドのスヌーズを解除できませんでした",
   "aaaf9d1c347e7d96": "スレッドをピン留めできませんでした",
   "00659cc1f70ba570": "スレッドのピン留めを解除できませんでした",
+  "bdd881ffbff0d289": "Cannot move these threads",
+  "2a1541a12989a7dc": "Reconnect the affected machines and check write access, then try again.",
+  "929e72cdf6c4c8bd": "Some changes may have been saved. Check the refreshed order and retry the move.",
+  "7a9724c63ad95fef": "Cannot finish reordering threads",
   "b06495be9eda6e6c": "アクティブなスレッドを並べ替えられませんでした",
   "dff11c9fb579760b": "ピン留めしたスレッドを並べ替えられませんでした",
+  "d1c596137b8e0720": "Cannot finish updating the group",
   "28aac5ae57d05f80": "スレッドをスヌーズできませんでした",
   "4155b76a259950e4": ["対応済みにする (", ["count"], ")"],
+  "c0e96cf1afffe563": ["Mark read (", ["count"], ")"],
   "09c559484f1464e3": ["スヌーズ (", ["count"], ")"],
   "bc5ec5a92e253965": "カスタム…",
   "0dd9c50df357f591": ["未読にする (", ["count"], ")"],
@@ -7579,6 +7586,7 @@
   "663f4b255cfd45d7": "対応済み",
   "3fa8f2db539948b2": "読み込み中",
   "b655b62eded46c1a": "以前のスレッドを読み込めませんでした。再試行",
+  "b14dcf1254d0ace1": "Remove from group",
   "08ff4b5e32bc46b8": "一致するプロジェクトはありません。",
   "6392f9e0f61ae70c": "プロジェクトはまだありません",
   "19df05d390e2c3ae": "すべてのプロジェクトを表示",
@@ -7613,7 +7621,6 @@
   "109d9b2e249f0b3b": "一部のスレッドを更新できませんでした",
   "44ef83b3044fe629": "スレッドのグループを更新できませんでした",
   "69b4919df47f81df": "接続を確認してもう一度お試しください。",
-  "016a8894ec3445da": "グループを解除",
   "3f6d72fd4277b411": "グループに追加",
   "1d712cbfb1c36bc6": "グループ名",
   "91dd9851247de1ac": "この環境",
@@ -8376,6 +8383,8 @@
   "5c08b15651d839e7": [["shortcut"], " で元に戻す"],
   "c9d86f68f5e2e61f": "元に戻す",
   "5516c7d05e9e9565": [["summary"], "、", ["label"]],
+  "d0386ae75f6e855c": ["Undid edit to ", ["name"]],
+  "d1ed3fcb78ac1449": [["summary"], " ", ["label"]],
   "1cb8a5dbdef2d085": [["target"], " のコピー中に Clipboard API を利用できませんでした。"],
   "7ee89f8b69b18700": [["target"], " をクリップボードにコピーできませんでした。"],
   "d1904a749c9a71c2": "テキストをコピーする際にクリップボード API を利用できませんでした。",
@@ -8450,7 +8459,6 @@
   "e0cbb5c79ac6b295": "ワークツリーを削除できませんでした",
   "3599d3336a5a308f": "ワークツリーは削除されましたが、Git の状態を更新できませんでした",
   "172d26ad9ab3c6e3": [["path"], " を削除できませんでした。", ["message"]],
-  "397b79de870fa784": "1 件のスレッドをピン留めしました",
   "f61766fb193b1c87": "ピン留め解除を元に戻せませんでした",
   "94a54b6af4ff09a7": "対応済みを元に戻せませんでした",
   "d87195520fdeccd9": "スレッド「このスレッド」を削除しますか？",
@@ -9751,7 +9759,6 @@
   "0a9329ecdd07ae0d": "保存しています...",
   "ab72d114d0d156a9": "保存",
   "17a26127d9e6c769": "グループを作成",
-  "b1d47cb8da547ee1": "スレッドは現在のリストに残ります。",
   "ac670afc4c280e6f": "Markdown としてダウンロード",
   "7b4d16e6e203579d": "ワークスペースに保存",
   "2e6574ee1fa81515": "プランをワークスペースに保存",
@@ -13027,9 +13034,15 @@
   "3e42814d5a07cf27": "リンク",
   "2fa87a620c5db1e0": "プルリクエストをリンク",
   "d623762e04508b76": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " が ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " へのマージを希望しています"
   ],
   "0c29d9cc83d6b7a4": "メンテナーのアクセス設定を保存できませんでした",
@@ -14483,7 +14496,14 @@
   "90084d8fffa782d8": "あなたがリンク",
   "d7ed527e069220cf": "このスレッドから作成",
   "8f6d43742110dd63": "エージェントがリンク",
-  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "にリンク"],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "にリンク"
+  ],
   "3b86a20ad2f01d95": "スタックで検出",
   "edd5611a96a67013": "除外済み",
   "3d6039f3e56f6448": "ホストの状態を待っています",
@@ -14515,8 +14535,24 @@
   "4b45e056cfaefaf6": "スレッドから除外",
   "5f029a6440de2840": "リンクされた項目を利用できません",
   "f4c3f09d10b451b3": "スレッドの環境を利用できません。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], " 件リンク済み"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 件オープン"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件リンク済み"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件オープン"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "監視中: チェックの完了、コメントの追加、ブランチの競合が発生するとエージェントが起動します",
   "15a560968264b0ed": "開く",
   "a4e0e1e0bad3dcd8": "リンクされたプルリクエストはありません",
@@ -15167,7 +15203,15 @@
   "e05df18a60c4310e": "共有ポリシー",
   "1a242d5421628927": "購読した間隔が経過した後に、バックグラウンド作業を実行してよいかを制御します。",
   "77fdf9a4e5c0285d": "リモートブランチの状態をバックグラウンドで更新します。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "プロバイダーの状態確認の間隔",
   "bae66b38e31db722": "プロバイダーの利用可否、バージョン、認証状態を更新します。モデルカタログの更新はプロバイダーの更新確認に従います。",
   "4105164e21ea3baf": "ホストの電源モニター",
@@ -16535,6 +16579,8 @@
   "2f33fd4ba878579a": "キュー: 最初のキュー内のメッセージを送信",
   "f86dc7ceaa1160a9": "キュー: 最後のキュー内のメッセージを編集",
   "7becdc6f3255bcdb": "サイドバー: 切り替え",
+  "9a8efe8ea351f221": "Sidebar: Toggle Two-Line Folder Rows",
+  "fa2729ea4ecdcd6a": "Sidebar: Toggle Boring Sidebar",
   "a18ad75272919742": "最近のスレッド: 次へ",
   "ce5ca2a15e248983": "最近のスレッド: 前へ",
   "1f7a97cb2d7aeefd": "ナビゲーション: 戻る",
@@ -16661,17 +16707,30 @@
   "f3bab99c3035d8e4": "エージェントが自ら遭遇した T3 Code の問題も報告します。たとえば、T3 ツールの失敗などです。",
   "9d32746c0e493ffb": "ベータ",
   "305873990baf4738": "サイドバーのスレッドをプロジェクトフォルダーにまとめます。ピン留めしたスレッドは上部に残り、スヌーズ中と対応済みはフォルダーの下に表示されます。",
+  "89df2dad825fc78c": "Show groups in folders on machines with Thread groups enabled.",
+  "2bab733262e99557": "This machine has Thread groups turned off. Enable it below to show groups in folders.",
+  "4561ed8cf0ff5385": "The selected machines have Thread groups turned off. Enable it below to show groups in folders.",
+  "fae96dd04c0d2121": "Some selected machines have Thread groups turned off. Their folders show individual threads.",
+  "b2f9863f9eed6755": "Drag threads and groups or use Move up and Move down inside a folder. You can always reorder project folders.",
+  "6b992cfa988eede6": "Move an ungrouped thread to the top of its folder when its state changes.",
+  "1815d95f7803e657": "Move a thread to the top of its group when its state changes. The group stays in place.",
   "36cb362e5532a52c": "シンプルなサイドバーをオフにする",
   "2538540e3b2f58ed": "シンプルなサイドバーをオンにする",
   "ccc1e5c173b087a2": "シンプルなサイドバー(プロジェクトでグループ化)",
+  "50525ef20b93b98e": "Turn off two-line folder rows",
+  "c8494658f460175e": "Turn on two-line folder rows",
   "163de303cac06994": "サイドバーで「グループに追加…」か「グループに移動…」を選びます。「整理」があればその中にあります。フォークとエージェントが開始したスレッドは自動で加わります。サブエージェントは別扱いです。",
   "2f50aa20dc2b1bf0": "スレッドグループ",
+  "b5e4dbc5b9b0adfc": "Use the group's icon color to tint its header and threads in both the normal and Boring sidebars.",
   "5e44213d3518a6cd": "ベータ グループ 関連 スレッド サイドバー マシン beta group グループに追加 グループに移動 整理 話題 トピック プロジェクト フォーク サブエージェント",
+  "22be8c127452efa8": "beta thread group tint colour background highlight boring sidebar project folders",
+  "99612f4f8ec8728c": "beta boring sidebar group threads color icon tint",
+  "20e37e417cadc54d": "beta boring sidebar project folders drag drop reorder move up down",
+  "ad2d6db5e2fc6451": "beta boring sidebar project folders float status manual order ungrouped",
+  "63d34f2c2be72cb3": "beta boring sidebar folders float status manual order groups",
   "d15c3375b72fa1de": "フォルダー内のスレッドを 2 行で表示します。1 行目にタイトル、2 行目に「外観」でサイドバーのスレッドカードに配置した項目を表示します。",
   "6601877529f4e924": "2 行のフォルダー行",
-  "ce10c93218c1a0df": "スレッドグループとそのスレッドをグループのアイコンの色で色付けします。",
   "76d55f86413808ad": "グループの色を背景に表示",
-  "0fe6e693462795bc": "ベータ スレッド グループ 色付け 色 背景 ハイライト サイドバー tint colour background",
   "53d1365efb943e75": "スレッドをゲストと共有します。ゲストはブラウザーでライブで閲覧し、あなたが承認したメッセージを送信できます。ゲストリンクを使うには T3 Connect にサインインしてください。",
   "8d64869059ad6f90": "ゲストリンク",
   "1c1929d5704758d3": "リンクされた環境",
@@ -18194,6 +18253,11 @@
   "6a994710fa6038b8": "アプリ内通知",
   "34e6a30e96e3a25c": "プロジェクトのグループ化",
   "c1ad7ceaf68ebad5": "プロジェクトの並び順",
+  "3da5bf4dfb6c0304": "Thread groups in project folders",
+  "48ebf67743d1f5f5": "Manual thread and group order",
+  "4da27e0a5170ccff": "Float project threads on state change",
+  "60a0a9a9f7a6f686": "Float grouped threads on state change",
+  "1a6d4dd490d7511e": "Persistent sidebar undo (Cmd+Z)",
   "557a6e22489fb58d": "「作業中」セクション",
   "2cbe9321e5d8acd4": "非アクティブなスレッドを自動的に対応済みにする",
   "388f38e8ab00ab3f": "PR のあるスレッドは残す",
@@ -18239,6 +18303,8 @@
   "d3fcfd3978110b84": "プロジェクトのグループ化をデフォルトにリセット",
   "dc07aa37cbf0c321": "プロジェクトのグループ化",
   "2d56fec612cd7754": "プロジェクトの並び順をデフォルトにリセット",
+  "eb8a4933c2ea232e": "Use Cmd+Z outside text fields to undo up to 200 sidebar moves and grouping changes this session. Turn this off to return to the five-second undo window.",
+  "9b9e797449c1f3b4": "Reset persistent sidebar undo to default",
   "a5169b903d6a9126": "「作業中」セクションをデフォルトにリセット",
   "3ab816eed991790d": "確認ダイアログ",
   "4eb6ec087020ac5a": "ピン留め解除の確認をデフォルトにリセット",
@@ -18372,7 +18438,7 @@
   "0dde92a0e2d0258a": "最新",
   "cbf6a6bbc17e75e1": "アプリがフォーカスされているときに、別のスレッドの完了・失敗や、入力・承認の要求をトースト通知で表示します。",
   "83ca942c7163904f": "環境をまたいで同じリポジトリをまとめて表示します。",
-  "609da998ca13521e": "サイドバーのプロジェクト選択メニューとコマンドパレットでの表示順です。",
+  "6884da0b6425302e": "Order projects in the sidebar and command palette. Reset clears the saved manual order on this device.",
   "b4c541137a76b351": "作業中と監視中のスレッドを「作業中」セクションにまとめます。対応が必要になると受信トレイの先頭に戻ります。「試験的機能」のシンプルなサイドバーには「作業中」セクションはありません。",
   "e815f49e5abedcfd": "スレッドのピン留めを解除する前に確認します。",
   "41210f99adeeba78": "インラインのアーカイブボタンは、もう一度クリックするまでスレッドをアーカイブしません。",
@@ -20279,10 +20345,11 @@
   "11d55d2e33a6a8b3": "長い行 コードブロック 差分 ファイルプレビュー 折り返し wrap",
   "c545435b9a68df44": "まとめる 同じ リポジトリ 環境 サイドバー combine repositories",
   "39194bef4bf64ce3": "非表示 表示 サイドバー タブ プルリクエスト 課題 使用量",
-  "097214df6550b5b2": "並べ替え プロジェクト サイドバー 手動 作成日 最近 sort",
+  "6a54597a753adfb4": "sort projects sidebar manual created recent boring folders drag reorder move up down reset",
   "f1057208d1899124": "スヌーズ プリセット 時刻 後で 今夜 明日 来週 リマインド snooze",
   "79cc709a153be9b7": "使用量 クォータ レート制限 リセット 再開 復旧 続行 usage limit",
   "97159b8f9c3349a4": "使用量 クォータ レート制限 リセット 復旧 続行 usage limit",
+  "48b885187926a1f3": "undo movement reorder groups projects threads session history cmd z",
   "cac7d70a0cd22347": "非表示 折りたたみ 実行中 監視中 スレッド 受信トレイ サイドバー 棚 作業中 working",
   "743dda5e37bdd614": "ベータ フォルダー プロジェクト ツリー クラシック サイドバー beta folders",
   "43eeee8c6cc810b8": "ベータ シンプルなサイドバー フォルダー 行 複数行 ブランチ プルリクエスト 詳細 beta boring sidebar",
@@ -20573,6 +20640,10 @@
   "fff4e0dabbb7668d": "グループに新しいスレッド",
   "3054a3b9fe618eeb": ["グループ「", ["name"], "」内"],
   "689aaab6a2ebc383": ["新しいスレッド (", ["shortcut"], ")"],
+  "d97b1b5ef7dfd863": ["Turn off two-line folder rows (", ["shortcut"], ")"],
+  "0cbe600e0ee3f711": ["Turn on two-line folder rows (", ["shortcut"], ")"],
+  "7b215001afde7e87": ["Turn off boring sidebar (", ["shortcut"], ")"],
+  "0727989b2047f41c": ["Turn on boring sidebar (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "最近の検索",
   "864ca44018ff0359": "検索履歴を消去",
   "fb3e47fd490abb12": "スレッドの検索をクリア",
@@ -20664,6 +20735,16 @@
       }
     ]
   ],
+  "1f24be69f00ce04d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Reopened,",
+        "other": ["Reopened ", ["count"], ","]
+      }
+    ]
+  ],
   "dd9debf2966578d0": [
     [
       "count",
@@ -20671,6 +20752,26 @@
       {
         "=1": "スヌーズ中、",
         "other": ["スヌーズ中 ", ["count"], " 件、"]
+      }
+    ]
+  ],
+  "fafa8ab0bf664479": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Woke,",
+        "other": ["Woke ", ["count"], ","]
+      }
+    ]
+  ],
+  "7a24f2cd23769e13": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Pinned,",
+        "other": ["Pinned ", ["count"], ","]
       }
     ]
   ],
@@ -20691,6 +20792,72 @@
       {
         "=1": "アーカイブ済み、",
         "other": ["アーカイブ済み ", ["count"], " 件、"]
+      }
+    ]
+  ],
+  "e220af2882776041": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Unarchived,",
+        "other": ["Unarchived ", ["count"], ","]
+      }
+    ]
+  ],
+  "a21f6c21e7b585fd": "Moved project,",
+  "d5bca7e6f5971a0d": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Moved,",
+        "other": ["Moved ", ["count"], ","]
+      }
+    ]
+  ],
+  "3c05b7b7dfbc6c34": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Grouped,",
+        "other": ["Grouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "e463b8960cf16c23": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ungrouped,",
+        "other": ["Ungrouped ", ["count"], ","]
+      }
+    ]
+  ],
+  "42c5ab25aec6090e": "Edited group,",
+  "e1276fe3d64bb730": "Undid project move",
+  "7939f74c8a2616a5": "Undid group edit",
+  "eea12fc9546ea56d": [
+    "Undid grouping change for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "182ac2cf61860047": [
+    "Undid move of ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -20823,6 +20990,7 @@
   "3d9a2f6b9c114039": "プロバイダー",
   "f4baf8deafbb227d": "スキップ",
   "f938bb483eb3d189": "最後に再起動",
+  "50dafe58bbe9680e": "Could not undo all changes. Check the sidebar and your connection.",
   "c7a96a282279387e": "そのマシンで T3 Code を更新してください",
   "4a537961b4c9ed6d": "未接続",
   "b65827a0bb2842d9": "手動での更新が必要",
@@ -22479,10 +22647,22 @@
   "99787fcc8906b220": "絵文字",
   "9f218771174cc38d": "モノグラム",
   "d181b3bad4079daa": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックを作成しました"]
+      }
+    ]
   ],
   "e7c9da1231bedb7a": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックの作成を試みました"]
+      }
+    ]
   ],
   "99d5c1ebf7b55fa5": [
     [
@@ -22499,10 +22679,22 @@
     ]
   ],
   "7691b8f075264bbf": [
-    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールを ", ["count"], " 回検索しました"]
+      }
+    ]
   ],
   "8da6d26f2524bdc3": [
-    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールの検索を ", ["count"], " 回試みました"]
+      }
+    ]
   ],
   "0bbbf11cb77ddc50": [
     [
@@ -22577,7 +22769,21 @@
   "a0a40e4f3b7652dd": [["label"], "の項目"],
   "6bfbb7478e35f0f6": "辞書",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" (", { "i": 3, "v": "v" }, " 経由)"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " (",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        " 経由)"
+      ]
+    }
   ]
 }

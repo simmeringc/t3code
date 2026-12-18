@@ -44,6 +44,28 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds folder controls through their always-visible parent and sidebar actions in General", () => {
+    for (const [query, id] of [
+      ["boring thread groups", "boring-sidebar-thread-groups"],
+      ["boring manual thread order", "boring-sidebar-manual-order"],
+      ["float grouped threads", "boring-sidebar-float-grouped-on-state-change"],
+      ["float project threads", "boring-sidebar-float-on-state-change"],
+    ] as const) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ id, to: "/settings/labs", targetId: "boring-sidebar" }),
+      );
+    }
+    expect(searchSettings("sidebar undo")).toContainEqual(
+      expect.objectContaining({ id: "sidebar-persistent-movement-undo", to: "/settings/general" }),
+    );
+    expect(searchSettings("drag projects")).toContainEqual(
+      expect.objectContaining({ id: "project-order", to: "/settings/general" }),
+    );
+    expect(searchSettings("boring tint")).toContainEqual(
+      expect.objectContaining({ id: "thread-group-tint", to: "/settings/labs" }),
+    );
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

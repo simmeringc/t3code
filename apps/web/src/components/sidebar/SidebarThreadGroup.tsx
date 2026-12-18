@@ -1,3 +1,4 @@
+import type { SidebarOutline } from "./boringSidebarProjection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -11,6 +12,8 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { useDroppable } from "@dnd-kit/core";
+import { beforeGroup } from "./boringSidebarDrag";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
@@ -29,6 +32,8 @@ import type { ProjectIconColor, ScopedProjectRef, ThreadGroup } from "@t3tools/c
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
   ClockIcon,
   ChevronDownIcon,
   CircleCheckIcon,
@@ -43,7 +48,7 @@ import {
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { ThreadGroupIcon } from "../ProjectFavicon";
-import { projectIconTintClassName } from "../../projectIconColors";
+import { groupTintInteractionClassName, projectIconTintClassName } from "../../projectIconColors";
 import {
   animateSidebarLayoutChanges,
   resolveThreadLastVisitedAt,
@@ -73,18 +78,6 @@ import {
 } from "../ui/menu";
 
 type Thread = EnvironmentThreadShell;
-interface Outline {
-  readonly id: string;
-  readonly group: ThreadGroup;
-  readonly members: readonly Thread[];
-  /** The Settled page lists only some of the group's loaded settled threads. */
-  readonly partial: boolean;
-  readonly section: SidebarSection;
-  readonly active: boolean;
-  readonly collapsed: boolean;
-  readonly sharedWakeAt: string | null;
-}
-
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
 const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   input: 0,
@@ -122,11 +115,6 @@ function resolveHeadingStatus(
   return best;
 }
 
-/** The group of a heading's row id. Undefined for a thread row. */
-export const outlineGroupId = (rowId: string) => /^group:[a-z]+:(.+)$/.exec(rowId)?.[1];
-/** The section a heading's row id lists in. */
-export const outlineSection = (rowId: string) => /^group:([a-z]+):/.exec(rowId)?.[1];
-
 // Snoozed and Settled hold threads set aside, so their groups start collapsed.
 const startsCollapsed = (section: SidebarSection) => section === "snoozed" || section === "settled";
 
@@ -138,22 +126,26 @@ function collapseKey(section: SidebarSection, groupId: string) {
   return startsCollapsed(section) ? `${section}:${groupId}` : groupId;
 }
 
-// One outline for each group in each section. `toggled` holds collapse keys.
-function sidebarOutlines(
-  sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>,
-  toggled: ReadonlySet<string>,
-  activeKey: string | null,
-  settledThreads: readonly Thread[],
-  loadedThreads: readonly Thread[],
-) {
-  const result = new Map<string, Outline>();
-  const settledGroups = threadGroups(settledThreads);
+function collectGroupIcons(loadedThreads: readonly Thread[]) {
   // A group's icon lives on its members; the first that has one shows in every section.
   const groupIcons = new Map<string, NonNullable<ThreadGroup["icon"]>>();
   for (const thread of loadedThreads) {
     if (thread.group?.icon && !groupIcons.has(thread.group.id))
       groupIcons.set(thread.group.id, thread.group.icon);
   }
+  return groupIcons;
+}
+
+// One outline for each group in each section. `toggled` holds collapse keys.
+function sidebarOutlines(
+  sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>,
+  toggled: ReadonlySet<string>,
+  activeKey: string | null,
+  settledThreads: readonly Thread[],
+  groupIcons: ReadonlyMap<string, NonNullable<ThreadGroup["icon"]>>,
+) {
+  const result = new Map<string, SidebarOutline>();
+  const settledGroups = threadGroups(settledThreads);
   for (const [section, threads] of sections) {
     for (const [groupId, members] of threadGroups(threads)) {
       const keys = members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
@@ -162,6 +154,7 @@ function sidebarOutlines(
       const icon = groupIcons.get(groupId);
       const outline = {
         id,
+        collapseKey: collapseKey(section, groupId),
         group: icon ? { ...group, icon } : group,
         section,
         members,
@@ -185,12 +178,26 @@ const CollapsedGroupIds = Schema.Array(Schema.String);
 const MAX_COLLAPSED_GROUPS = 200;
 const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
 
-/**
- * The sidebar's group outlines and the collapse state they depend on. This is a hook so that
- * its maps are frozen for the sidebar: a map built in the sidebar's render and read on both
- * sides of a hook call stops the compiler from caching the drag callbacks.
- */
-export function useSidebarOutlines(input: {
+export function useSidebarGroupCollapse() {
+  const [stored, setStored] = useLocalStorage(
+    COLLAPSED_GROUPS_KEY,
+    NO_COLLAPSED_GROUPS,
+    CollapsedGroupIds,
+  );
+  const toggleGroup = (key: string) => {
+    // The list can hide a group's threads, so ids it does not show stay saved. The cap bounds storage.
+    setStored((ids) =>
+      ids.includes(key)
+        ? ids.filter((id) => id !== key)
+        : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
+    );
+  };
+  return { collapsedGroups: new Set(stored), toggleGroup };
+}
+
+export function buildSidebarOutlines(input: {
+  readonly collapsedGroups: ReadonlySet<string>;
+  readonly folderOutlines: readonly SidebarOutline[];
   readonly sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>;
   readonly routeKey: string | null;
   /** Every thread key the sections list, in order. */
@@ -201,37 +208,30 @@ export function useSidebarOutlines(input: {
   readonly loadedThreads: readonly Thread[];
 }) {
   const { routeKey, threadKeys } = input;
-  const [stored, setStored] = useLocalStorage(
-    COLLAPSED_GROUPS_KEY,
-    NO_COLLAPSED_GROUPS,
-    CollapsedGroupIds,
-  );
-  const toggleGroup = (section: SidebarSection, groupId: string) => {
-    const key = collapseKey(section, groupId);
-    // The list can hide a group's threads, so ids it does not show stay saved. The cap bounds storage.
-    setStored((ids) =>
-      ids.includes(key)
-        ? ids.filter((id) => id !== key)
-        : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
-    );
-  };
+  const groupIcons = collectGroupIcons(input.loadedThreads);
   const outlines = sidebarOutlines(
     input.sections,
-    new Set(stored),
+    input.collapsedGroups,
     routeKey,
     input.settledThreads,
-    input.loadedThreads,
+    groupIcons,
   );
+  for (const rawOutline of input.folderOutlines) {
+    const icon = rawOutline.group.icon ? undefined : groupIcons.get(rawOutline.group.id);
+    const outline = icon ? { ...rawOutline, group: { ...rawOutline.group, icon } } : rawOutline;
+    for (const member of outline.members) {
+      outlines.set(scopedThreadKey(scopeThreadRef(member.environmentId, member.id)), outline);
+    }
+  }
   return {
     /** By thread key. */
     outlines,
     /** By heading row id. */
-    groupOutlines: new Map([...outlines.values()].map((outline) => [outline.id, outline])),
+    outlinesById: new Map([...outlines.values()].map((outline) => [outline.id, outline])),
     /** By group id. A group with rows in two sections has two outlines; either names it. */
     groupOutlinesByGroup: new Map(
       [...outlines.values()].map((outline) => [outline.group.id, outline]),
     ),
-    toggleGroup,
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
       (key) => key === routeKey || !outlines.get(key)?.collapsed,
@@ -239,8 +239,26 @@ export function useSidebarOutlines(input: {
   };
 }
 
+function GroupDropEdge({ id }: { id: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id: beforeGroup(id) });
+  return (
+    <span
+      ref={setNodeRef}
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute inset-x-0 top-0 h-[30%]",
+        isOver && "border-t-2 border-primary",
+      )}
+    />
+  );
+}
+
 export function SidebarThreadGroup(props: {
-  outline: Outline;
+  outline: Omit<SidebarOutline, "collapseKey">;
+  inProjectFolder?: boolean;
+  moveOptions?: ((key: string) => { up: boolean; down: boolean } | undefined) | undefined;
+  onMoveGroup?: (key: string, direction: "up" | "down") => void;
+  navigationParent?: string | undefined;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -272,10 +290,13 @@ export function SidebarThreadGroup(props: {
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
   const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
   const { environmentId } = members[0]!;
+  const groupName = group.name;
   const [menuOpen, setMenuOpen] = useState(false);
   // Right click opens the menu at the pointer; the ⋯ button opens it under the button.
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+  const [moves, setMoves] = useState<{ up: boolean; down: boolean }>();
   const prepareMenu = () => {
+    setMoves(props.moveOptions?.(id));
     setDestinations(props.newThreadDestinations());
     if (!snoozed)
       setPresets(resolveSnoozePresets(new Date(), props.timestampFormat, environmentId, m));
@@ -322,10 +343,11 @@ export function SidebarThreadGroup(props: {
       // The gap above is padding: the drag preview sums row heights and ignores margins.
       className={cn(
         "group/thread-group relative flex h-9 shrink-0 list-none items-center pt-1",
+        props.inProjectFolder && "ms-2",
         props.tint &&
           cn(
             "isolate before:absolute before:inset-x-0 before:top-1 before:bottom-0 before:-z-10 before:rounded-t-md",
-            collapsed && "before:rounded-b-md",
+            collapsed && !active && "before:rounded-b-md",
             projectIconTintClassName(props.tint),
           ),
         dragging && "z-20 rounded-md bg-sidebar shadow-lg",
@@ -353,17 +375,20 @@ export function SidebarThreadGroup(props: {
         setMenuOpen(true);
       }}
     >
+      {props.inProjectFolder && <GroupDropEdge id={id} />}
       <button
         type="button"
         data-sidebar-row={id}
         data-sidebar-parent={
-          section === "active" || section === "pinned" ? undefined : `shelf:${section}`
+          props.navigationParent ??
+          (section === "active" || section === "pinned" ? undefined : `shelf:${section}`)
         }
         aria-expanded={!collapsed}
         onClick={props.onToggle}
         className={cn(
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
-          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          props.tint ? groupTintInteractionClassName(false) : "hover:bg-sidebar-row-hover",
           active
             ? "text-sidebar-foreground"
             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
@@ -379,18 +404,18 @@ export function SidebarThreadGroup(props: {
               ref={(name) => {
                 if (name === null) return;
                 return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.name : null),
+                  setCutOffName(name.scrollWidth > name.clientWidth ? groupName : null),
                 );
               }}
               className="min-w-0 flex-1 truncate"
-              dir={textDirection(group.name)}
+              dir={textDirection(groupName)}
             />
           }
-          label={group.name}
+          label={groupName}
           align="start"
-          disabled={cutOffName !== group.name || isDragging || menuOpen}
+          disabled={cutOffName !== groupName || isDragging || menuOpen}
         >
-          {group.name}
+          {groupName}
         </SharedTooltipTrigger>
         {sharedWake ? (
           <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
@@ -453,7 +478,7 @@ export function SidebarThreadGroup(props: {
                 data-sidebar-action-for={id}
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt`Group actions for ${{ name: group.name }}`}
+                aria-label={gt`Group actions for ${{ name: groupName }}`}
               />
             }
           >
@@ -503,6 +528,19 @@ export function SidebarThreadGroup(props: {
             </MenuItem>
           )}
           <MenuSeparator />
+          {props.moveOptions && moves ? (
+            <>
+              <MenuItem disabled={!moves.up} onClick={() => props.onMoveGroup?.(id, "up")}>
+                <ArrowUpIcon />
+                <T>Move up</T>
+              </MenuItem>
+              <MenuItem disabled={!moves.down} onClick={() => props.onMoveGroup?.(id, "down")}>
+                <ArrowDownIcon />
+                <T>Move down</T>
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
           {pinnable ? (
             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
               {section === "pinned" ? <PinOffIcon /> : <PinIcon />}
