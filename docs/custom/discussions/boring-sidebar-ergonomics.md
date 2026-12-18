@@ -2,8 +2,9 @@
 
 - **Target repository:** `pingdotgg/t3code`
 - **Category:** [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas)
-- **Status:** `Ready to Publish`
-- **Live fork draft preview:** https://github.com/simmeringc/t3code/pull/1
+- **Status:** `Published`
+- **Live Discussion:** https://github.com/pingdotgg/t3code/discussions/58978
+- **Fork preview PR (closed):** https://github.com/simmeringc/t3code/pull/1
 - **Local media folder (gitignored):** `docs/custom/discussions/assets/boring-sidebar-ergonomics/`
 
 ---
