@@ -29,7 +29,7 @@ Boring sidebar (group by project) keeps multi-repo workspaces organized, but thr
 - **Full project collapse and consistent row states:** Collapse a project completely (including the open thread), keep compact colored status icons visible on hover, and update `Mark unread` instantly
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/10d31f3d-ff50-44e1-acd1-586242dc3699" width="380" alt="Boring sidebar demo with live top commentary: tinted in-folder groups, header toggles, dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups via context menu, and full project collapse" />
+  <img src="https://github.com/user-attachments/assets/4ac3fca9-9d73-43aa-b58f-024d97713f3a" width="380" alt="Boring sidebar demo with live top commentary: tinted in-folder groups, header toggles, dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups via context menu, and full project collapse" />
 </p>
 
 ### Example: grouping autopilot & parallel workflows
