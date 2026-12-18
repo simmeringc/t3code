@@ -32,7 +32,9 @@ Boring sidebar (group by project) keeps multi-repo workspaces organized, but thr
   <img src="https://github.com/user-attachments/assets/10d31f3d-ff50-44e1-acd1-586242dc3699" width="380" alt="Boring sidebar demo with live top commentary: tinted in-folder groups, header toggles, dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups via context menu, and full project collapse" />
 </p>
 
-Also great for grouping any looping or "autopilot" activity inside each project:
+### Example: grouping autopilot & parallel workflows
+
+In-folder groups also make it easy to separate recurring or "autopilot" work inside each project without cluttering your active threads:
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/f8fef5fc-e85a-42ef-8600-1649025738b3" width="440" alt="Grouped Autopilot threads nested inside project folders in Boring sidebar" />
@@ -73,8 +75,8 @@ We prototyped a similar approach where each thread stays inside its own project 
 
 ## Captured Local Assets (Gitignored)
 
-All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in zoomed-in pure sidebar framing (`344x860` logical / `690x1720` Retina cropped to `400x998`, `#1c1c1e` dark graphite surface, live top commentary bar, contrasting Violet/Emerald/Rose group tints, zero dev header artwork, zero tooltip pop-outs, zero clipped footer toasts, zero focus rings) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
+All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in native 2x Retina zoomed-in pure sidebar framing (`690x1720` unscaled, `dither=none`, `#1c1c1e` dark graphite surface, live top commentary bar, contrasting Violet/Emerald/Rose group tints, zero dev header artwork, zero tooltip pop-outs, zero clipped footer toasts, zero focus rings) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
 
-| File                      | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                                           |
-| ------------------------- | ------ | ---------- | ------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
-| `boring-sidebar-demo.gif` | GIF    | `400x998`  | `25 fps` / `29.6s` | `7.1 MB` | Single zoomed-in sidebar walkthrough with live top commentary bar across all 12 flows (MP4: `875 KB`) |
+| File                      | Format | Dimensions | FPS / Duration       | Size     | Upload note                                                                                       |
+| ------------------------- | ------ | ---------- | -------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `boring-sidebar-demo.gif` | GIF    | `690x1720` | `14.3 fps` / `29.6s` | `9.0 MB` | Native unscaled 2x Retina zero-dither sidebar walkthrough with top commentary bar (MP4: `2.3 MB`) |
