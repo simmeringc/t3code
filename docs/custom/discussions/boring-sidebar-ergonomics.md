@@ -20,15 +20,24 @@ Boring sidebar: thread groups inside projects, manual ordering, and header toggl
 
 ### Overview
 
-Boring sidebar (group by project) keeps multi-repo workspaces calm, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working local prototype of opt-in upgrades (tinted thread groups inside project folders, manual project/group/thread ordering, header toggles, and consistent row states), and I am happy to push a clean branch if anyone wants to try it out.
+Boring sidebar (group by project) keeps multi-repo workspaces organized, but thread groups disappear inside active projects, projects and threads jump around on activity, and switching modes means opening Settings. Here is a working prototype of opt-in upgrades (happy to push a clean branch if anyone wants to try it out):
+
+- **Header toggles:** Switch Boring sidebar and two-line/one-line rows directly from the sidebar header
+- **Tinted thread groups inside project folders:** Keep active groups inside their project; drag threads in or out, and ungroup or settle whole groups from the context menu
+- **Manual ordering:** Drag projects, thread groups, and threads into any order without rows jumping on activity
+- **Full project collapse and consistent row states:** Collapse a project completely (including the open thread), keep compact colored status icons visible on hover, and update `Mark unread` instantly
 
 <!-- upload: docs/custom/discussions/assets/boring-sidebar-ergonomics/boring-sidebar-demo.gif -->
 
-_Walkthrough: tinted groups inside project folders, header toggles (Boring sidebar and two-line rows), dragging threads in and out of groups, reordering groups and projects, compact hover status icons, instant Mark unread, ungrouping and settling groups from the context menu, and full project collapse._
+Also great for grouping any looping or "autopilot" activity inside each project:
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/f8fef5fc-e85a-42ef-8600-1649025738b3" width="440" alt="Grouped Autopilot threads nested inside project folders in Boring sidebar" />
+</p>
 
 ### Design considerations
 
-- **Single-project groups:** Active groups stay inside their own project folder with a soft tint wash; "Add to group" only suggests groups in the current project so unrelated repos never link together.
+- **Single-project groups:** Active thread groups stay inside their own project folder with a soft tint wash; "Add to group" only suggests groups in the current project so unrelated repos never link together.
 - **One focal point:** Only the open thread row carries the full active fill; tinted group headers highlight on hover only.
 - **Manual order with opt-in floating:** Projects, groups, and threads drag into any interleaved order (with Move up/down menu fallbacks); separate opt-in Labs switches re-enable float-to-top for project threads and grouped threads.
 - **Full project collapse:** Collapsing a project hides every row inside it, including the open thread, while keeping the hidden count and live status dot on the folder header.
@@ -61,8 +70,8 @@ We prototyped a similar approach where each thread stays inside its own project 
 
 ## Captured Local Assets (Gitignored)
 
-All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in zoomed-in pure sidebar framing (`344x860` logical / `690x1720` Retina cropped to `400x998`, `#1c1c1e` dark graphite surface, live bottom commentary bar, contrasting Violet/Emerald/Rose group tints, zero dev header artwork, zero tooltip pop-outs, zero clipped footer toasts, zero focus rings) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
+All files live in `docs/custom/discussions/assets/boring-sidebar-ergonomics/` and were captured in zoomed-in pure sidebar framing (`344x860` logical / `690x1720` Retina cropped to `400x998`, `#1c1c1e` dark graphite surface, live top commentary bar, contrasting Violet/Emerald/Rose group tints, zero dev header artwork, zero tooltip pop-outs, zero clipped footer toasts, zero focus rings) from an isolated demo state (`dev-mac`, `project-1`, `project-2`, `project-3`) with zero private data:
 
-| File                      | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                                             |
-| ------------------------- | ------ | ---------- | ------------------ | -------- | ------------------------------------------------------------------------------------------------------- |
-| `boring-sidebar-demo.gif` | GIF    | `400x998`  | `25 fps` / `29.6s` | `6.7 MB` | Single zoomed-in sidebar walkthrough covering all 12 narrated cursor/context-menu flows (MP4: `884 KB`) |
+| File                      | Format | Dimensions | FPS / Duration     | Size     | Upload note                                                                                           |
+| ------------------------- | ------ | ---------- | ------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| `boring-sidebar-demo.gif` | GIF    | `400x998`  | `25 fps` / `29.6s` | `7.1 MB` | Single zoomed-in sidebar walkthrough with live top commentary bar across all 12 flows (MP4: `875 KB`) |
