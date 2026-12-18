@@ -91,6 +91,29 @@ export function contextBarTone(
   return null;
 }
 
+const GENERIC_MODEL_TIERS = new Set([
+  "pro",
+  "flash",
+  "mini",
+  "nano",
+  "lite",
+  "turbo",
+  "max",
+  "fast",
+  "ultra",
+  "plus",
+  "spark",
+]);
+
+export function compactContextModelLabel(label: string): string {
+  const trimmed = label.trim();
+  const match = /^\d+(?:\.\d+)?\s+([A-Z][a-z]+)$/u.exec(trimmed);
+  if (match && !GENERIC_MODEL_TIERS.has(match[1]!.toLowerCase())) {
+    return match[1]!;
+  }
+  return trimmed;
+}
+
 export function resolveContextModelDisplay(input: {
   readonly model: string | null | undefined;
   readonly modelSelection?: ModelSelection | null | undefined;
@@ -115,12 +138,13 @@ export function resolveContextModelDisplay(input: {
       ? provider.models.find((candidate) => candidate.slug === resolvedSlug)
       : undefined;
 
-  const shortLabel =
+  const rawShortLabel =
     (catalogModel
       ? (resolveModelShortName(catalogModel, provider?.driver) ?? catalogModel.name)
       : rawModel
         ? formatModelSlugName(rawModel)
         : null) ?? input.fallbackLabel;
+  const shortLabel = compactContextModelLabel(rawShortLabel);
   const fullLabel = catalogModel?.name ?? shortLabel;
 
   let effortLabel: string | null = null;

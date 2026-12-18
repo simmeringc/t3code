@@ -56,6 +56,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AgentElapsed } from "./AgentElapsed";
 import { HiddenThreadContext } from "./backgroundThread";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   contextBarTone,
   partitionContextSubagents,
@@ -291,14 +292,12 @@ function resolveMeterMetrics(usage: ContextWindowSnapshot | null) {
 }
 
 function MainContextRow({
-  label,
-  barColor,
+  modelDisplay,
   usage,
   striped = false,
   tooltip,
 }: {
-  readonly label: string;
-  readonly barColor: string;
+  readonly modelDisplay: ContextModelDisplay;
   readonly usage: ContextWindowSnapshot | null;
   readonly striped?: boolean;
   readonly tooltip: ReactNode;
@@ -307,6 +306,7 @@ function MainContextRow({
   const locale = useFormattingLocale();
   const { fill, tick, tone } = resolveMeterMetrics(usage);
   const value = formatFraction(usage, locale, "-");
+  const label = modelDisplay.shortLabel;
   const ariaValue =
     fill !== null
       ? gt`${{ used: fill }}% used, ${{ value }}`
@@ -321,16 +321,25 @@ function MainContextRow({
           <div
             tabIndex={0}
             aria-label={gt`${{ label }}: ${{ value: ariaValue }}`}
-            className="grid h-6.5 cursor-default grid-cols-[4rem_minmax(2.75rem,1fr)_auto] items-center gap-x-2 rounded-lg px-2.5 text-xs outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
+            className="grid h-6.5 cursor-default grid-cols-[4.75rem_minmax(2.5rem,1fr)_auto] items-center gap-x-2 rounded-lg px-2.5 text-xs outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
           />
         }
       >
-        <span className="truncate font-medium text-foreground/90">{label}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {modelDisplay.driver ? (
+            <ProviderInstanceIcon
+              driverKind={modelDisplay.driver}
+              displayName={modelDisplay.providerLabel ?? modelDisplay.driver}
+              iconClassName="size-3.5 shrink-0"
+            />
+          ) : null}
+          <span className="truncate font-medium text-foreground/90">{label}</span>
+        </span>
         <ContextBarTrack
           fill={fill}
           tick={tick}
           tone={tone}
-          barColor={barColor}
+          barColor={modelDisplay.barColor}
           striped={striped}
         />
         <span
@@ -450,8 +459,17 @@ function SubagentContextRow({
               {hasElapsed ? <AgentElapsed agent={item.timing} compact /> : statusLabel}
             </span>
           </div>
-          <div className="grid grid-cols-[3.25rem_minmax(2.75rem,1fr)_auto] items-center gap-x-2 ps-3 text-2xs">
-            <span className="truncate text-muted-foreground">{modelDisplay.shortLabel}</span>
+          <div className="grid grid-cols-[4rem_minmax(2.5rem,1fr)_auto] items-center gap-x-2 ps-3 text-2xs">
+            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              {modelDisplay.driver ? (
+                <ProviderInstanceIcon
+                  driverKind={modelDisplay.driver}
+                  displayName={modelDisplay.providerLabel ?? modelDisplay.driver}
+                  iconClassName="size-3 shrink-0 opacity-85"
+                />
+              ) : null}
+              <span className="truncate">{modelDisplay.shortLabel}</span>
+            </span>
             <ContextBarTrack
               fill={fill}
               tick={tick}
@@ -810,8 +828,7 @@ export function ThreadDetailsContextSection({
     >
       <div className="flex flex-col gap-0.5">
         <MainContextRow
-          label={mainModelDisplay.shortLabel}
-          barColor={mainModelDisplay.barColor}
+          modelDisplay={mainModelDisplay}
           usage={usage.contextWindow}
           striped={pendingHandoff !== null || freshSessionPending}
           tooltip={

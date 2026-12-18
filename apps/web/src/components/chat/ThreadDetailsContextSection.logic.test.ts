@@ -11,6 +11,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  compactContextModelLabel,
   contextBarTone,
   partitionContextSubagents,
   resolveContextModelDisplay,
@@ -110,6 +111,15 @@ describe("ThreadDetailsContextSection.logic", () => {
     expect(display.effortLabel).toBe("Extra High");
     expect(display.providerLabel).toBe("Antigravity");
     expect(display.barColor).toBe("#8c7bd1");
+  });
+
+  it("strips bare leading version numbers before codenames while preserving generic tiers", () => {
+    expect(compactContextModelLabel("4 Neon")).toBe("Neon");
+    expect(compactContextModelLabel("4 Carbon")).toBe("Carbon");
+    expect(compactContextModelLabel("6.3 Astra")).toBe("Astra");
+    expect(compactContextModelLabel("4 Flash")).toBe("4 Flash");
+    expect(compactContextModelLabel("Opus 5.5")).toBe("Opus 5.5");
+    expect(compactContextModelLabel("Grok 4.7")).toBe("Grok 4.7");
   });
 
   it("escalates bar tone at 80%, 90%, and approaching auto-compaction", () => {
