@@ -909,7 +909,7 @@ type SidebarThreadRowProps = {
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
   inProjectFolder?: boolean;
-  folderRowsMultiline?: boolean;
+  folderRowsMultiline?: boolean | undefined;
   hideProjectIcon?: boolean;
   /** Outline rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
@@ -1804,9 +1804,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
-  const inFolderVariant = variant !== "card" && variant !== "slim";
+  const slimMultiline = variant === "slim" && props.folderRowsMultiline === true;
+  const inFolderVariant = variant !== "card" && (variant !== "slim" || slimMultiline);
   const compactOutline =
-    variant === "outline" && props.inProjectFolder && !props.folderRowsMultiline;
+    variant === "outline" &&
+    (props.inProjectFolder ? !props.folderRowsMultiline : props.folderRowsMultiline === false);
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
   // An outline row ends the line under its title with its pull request and provider icon.
@@ -1893,6 +1895,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         // A kept line holds its height with nothing on it.
         "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
+        slimMultiline && "ps-6.5",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
         titleLine === "bottom" &&
@@ -1918,8 +1921,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   if (variant !== "card") {
     const outline = variant === "outline";
-    const multiline = variant === "folder-multiline" || (outline && !compactOutline);
-    const inFolder = variant === "folder" || multiline || outline;
+    const multiline =
+      variant === "folder-multiline" || slimMultiline || (outline && !compactOutline);
+    const inFolder = variant === "folder" || variant === "folder-multiline" || outline;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -2052,7 +2056,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline && !compactOutline && !props.hideProjectIcon ? projectFavicon : null}
+            {outline && (!compactOutline || !props.inProjectFolder) && !props.hideProjectIcon
+              ? projectFavicon
+              : null}
             {draftIndicator}
             {title}
             {outline && multiline ? (
