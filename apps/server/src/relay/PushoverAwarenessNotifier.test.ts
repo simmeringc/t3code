@@ -99,7 +99,7 @@ describe("PushoverAwarenessNotifier", () => {
         enabled: true,
         appToken: "app-tok-123",
         userKey: "user-key-456",
-        device: "crsc-orb",
+        device: "test-phone",
         onlyWhenMacIdleSeconds: 45,
         events: {
           completed: { priority: 5, sound: "pop" },
@@ -109,7 +109,7 @@ describe("PushoverAwarenessNotifier", () => {
     assert.isNotNull(valid);
     assert.strictEqual(valid!.appToken, "app-tok-123");
     assert.strictEqual(valid!.userKey, "user-key-456");
-    assert.strictEqual(valid!.device, "crsc-orb");
+    assert.strictEqual(valid!.device, "test-phone");
     assert.strictEqual(valid!.onlyWhenMacIdleSeconds, 45);
     assert.strictEqual(valid!.events.completed.priority, 2);
     assert.strictEqual(valid!.events.completed.retry, 60);
@@ -174,7 +174,7 @@ describe("PushoverAwarenessNotifier", () => {
           enabled: true,
           appToken: "tok-test",
           userKey: "usr-test",
-          device: "crsc-orb",
+          device: "test-phone",
         });
 
         const mockHttp = HttpClient.make((request) =>
@@ -263,7 +263,7 @@ describe("PushoverAwarenessNotifier", () => {
         assert.include(sentPayloads[0]!.message, "Model: grok-4.7");
         assert.strictEqual(sentPayloads[0]!.priority, 1);
         assert.strictEqual(sentPayloads[0]!.sound, "intermission");
-        assert.strictEqual(sentPayloads[0]!.device, "crsc-orb");
+        assert.strictEqual(sentPayloads[0]!.device, "test-phone");
         assert.strictEqual(
           sentPayloads[0]!.url,
           `t3code://threads/${encodeURIComponent(ENV_ID)}/${encodeURIComponent(THREAD_ID)}`,
