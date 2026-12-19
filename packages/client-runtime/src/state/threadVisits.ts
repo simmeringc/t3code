@@ -101,6 +101,7 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
   // rewind leaves updatedAt untouched.
   let lastDispatchedUpdatedAt: string | null = null;
   let lastAcceptedUpdatedAt: string | null = null;
+  const inFlightVisits = new Map<number, number>();
   let retryPending = false;
   let pendingOpenConfirmation: {
     readonly openedAtBefore: number | null;
@@ -121,6 +122,12 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     if (Number.isNaN(visitedAtMs)) return;
     if (lastAcceptedUpdatedAt === null || visitedAtMs > Date.parse(lastAcceptedUpdatedAt))
       lastAcceptedUpdatedAt = visitedAt;
+  };
+
+  const isInFlightVisit = (visitedAt: string | null | undefined) => {
+    if (visitedAt == null) return false;
+    const ms = Date.parse(visitedAt);
+    return !Number.isNaN(ms) && (inFlightVisits.get(ms) ?? 0) > 0;
   };
 
   const openAdvanced = (currentShell: VisitedShell | null, openedAtBefore: number | null) => {
@@ -165,11 +172,17 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     const alreadySeenBefore =
       !Number.isNaN(visitedAtMs) &&
       ((lastAcceptedUpdatedAt !== null && Date.parse(lastAcceptedUpdatedAt) >= visitedAtMs) ||
-        (shell.lastVisitedAt != null && Date.parse(shell.lastVisitedAt) >= visitedAtMs));
+        (shell.lastVisitedAt != null &&
+          !isInFlightVisit(shell.lastVisitedAt) &&
+          Date.parse(shell.lastVisitedAt) >= visitedAtMs));
     const openedAtBefore = shell.opens?.openedAt ?? null;
     lastDispatchedUpdatedAt = visitedAt;
     lastDispatchAt = hooks.now();
     lastDispatchGeneration = hooks.sessionGeneration();
+    const requestVisitedAtMs = Date.parse(requestVisitedAt);
+    if (!Number.isNaN(requestVisitedAtMs)) {
+      inFlightVisits.set(requestVisitedAtMs, (inFlightVisits.get(requestVisitedAtMs) ?? 0) + 1);
+    }
     hooks.send(
       {
         environmentId: shell.environmentId,
@@ -180,12 +193,20 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
         },
       },
       (accepted) => {
+        if (!Number.isNaN(requestVisitedAtMs)) {
+          const count = (inFlightVisits.get(requestVisitedAtMs) ?? 0) - 1;
+          if (count > 0) inFlightVisits.set(requestVisitedAtMs, count);
+          else inFlightVisits.delete(requestVisitedAtMs);
+        }
         if (!active) return;
         if (accepted) {
           accept(requestVisitedAt);
           return;
         }
         const currentShell = hooks.shell();
+        if (currentShell?.lastVisitedAt && !isInFlightVisit(currentShell.lastVisitedAt)) {
+          accept(currentShell.lastVisitedAt);
+        }
         const baseline = { openedAtBefore, alreadySeenBefore };
         const openConfirmed = !opened || openConfirmedByShell(currentShell, baseline, visitedAtMs);
         const watermarkConfirmed =
@@ -208,6 +229,11 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
         lastDispatchGeneration = generation;
       },
       () => {
+        if (!Number.isNaN(requestVisitedAtMs)) {
+          const count = (inFlightVisits.get(requestVisitedAtMs) ?? 0) - 1;
+          if (count > 0) inFlightVisits.set(requestVisitedAtMs, count);
+          else inFlightVisits.delete(requestVisitedAtMs);
+        }
         if (!active) return;
         if (lastDispatchedUpdatedAt !== visitedAt) return;
         lastDispatchedUpdatedAt = null;
@@ -234,7 +260,9 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
       hooks.markLocalVisit?.(ref, visitedAt);
       return;
     }
-    if (shell.lastVisitedAt) accept(shell.lastVisitedAt);
+    if (shell.lastVisitedAt && !isInFlightVisit(shell.lastVisitedAt)) {
+      accept(shell.lastVisitedAt);
+    }
     if (
       openPending &&
       pendingOpenConfirmation !== null &&
