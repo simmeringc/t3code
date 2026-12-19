@@ -395,6 +395,24 @@ export function formatSubagentEffort(input: {
   return formatSelectedEffort(selection);
 }
 
+/** The raw saved effort, preferring the option the model marks as its reasoning control. */
+export function readSelectedEffortValue(
+  selection: ModelSelection | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> = [],
+): string | null {
+  const ids = [
+    ...descriptors.flatMap((descriptor) =>
+      descriptor.type === "select" && descriptor.role === "reasoning" ? [descriptor.id] : [],
+    ),
+    ...REASONING_EFFORT_OPTION_IDS,
+  ];
+  return (
+    ids
+      .map((id) => getModelSelectionStringOptionValue(selection, id))
+      .find((value) => value && value !== DEFAULT_VARIANT_CHOICE_ID) ?? null
+  );
+}
+
 /** Show only an explicit effort. Keep its saved value when the catalog has no label for it. */
 export function formatSelectedEffort(
   selection: ModelSelection | undefined,
