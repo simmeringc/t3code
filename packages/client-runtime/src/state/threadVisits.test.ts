@@ -544,6 +544,7 @@ it("does not accept an optimistic visit before confirmation and retries after ro
     const attempts: Array<VisitThreadInput> = [];
     let failNext = true;
     const tracker = createThreadVisitTracker({
+      threadOpens: makeThreadOpenLedger(),
       threadShellAtom: () => shellAtom,
       sessionGenerationAtom: () => sessionGenerationAtom,
       visit: {

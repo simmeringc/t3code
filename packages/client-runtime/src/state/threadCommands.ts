@@ -25,7 +25,9 @@ import {
 import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
+  type ThreadCommandInput,
   type UpdateThreadMetadataInput,
+  type VisitThreadInput,
   archiveThread,
   closeGuestShare,
   resolveGuestMessage,
@@ -88,49 +90,6 @@ export type LoadEarlierThreadHistoryInput = {
   readonly throughStart?: boolean;
   readonly runId?: RunId | null;
 };
-
-function applySettle(
-  thread: OrchestrationV2ThreadShell,
-  now: DateTime.Utc,
-  accepted: boolean,
-): OrchestrationV2ThreadShell {
-  return !accepted &&
-    (thread.pendingRuntimeRequest !== null ||
-      ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
-    ? thread
-    : {
-        ...thread,
-        pendingRuntimeRequest: null,
-        settledOverride: "settled",
-        settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
-        unsettledAt: thread.activeOrderKey == null ? thread.unsettledAt : null,
-        activeOrderKey: null,
-        activeOrderAt: null,
-        pinnedAt: null,
-        pinOrderKey: null,
-        snoozedAt: null,
-        snoozedUntil: null,
-      };
-}
-
-function applySnooze(
-  thread: OrchestrationV2ThreadShell,
-  snoozedUntil: string,
-  now: DateTime.Utc,
-  accepted: boolean,
-): OrchestrationV2ThreadShell {
-  return (!accepted &&
-    ((thread.pendingRuntimeRequest !== null &&
-      thread.pendingRuntimeRequest.kind !== "user_input") ||
-      ["preparing", "queued", "starting"].includes(thread.status))) ||
-    !(Date.parse(snoozedUntil) > DateTime.toEpochMillis(now))
-    ? thread
-    : {
-        ...thread,
-        snoozedUntil: DateTime.makeUnsafe(snoozedUntil),
-        snoozedAt: now,
-      };
-}
 
 function applyVisit(
   thread: OrchestrationV2ThreadShell,
@@ -342,8 +301,22 @@ export function createThreadEnvironmentAtoms<R, E>(
     reorderPin: threadCommand("reorder-pin", reorderPinnedThread),
     setAutoSettle: threadCommand("set-auto-settle", setThreadAutoSettle),
     reorderActive: threadCommand("reorder-active", reorderActiveThread),
-    visit: threadCommand("visit", withShellReceipt(visitThread)),
-    markUnread: threadCommand("mark-unread", withShellReceipt(markThreadUnread)),
+    visit: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:visit",
+      execute: (input: VisitThreadInput, registry, environmentId) =>
+        withShellReceipt(visitThread)(input, registry, environmentId).pipe(
+          Effect.map(({ value }) => value),
+        ),
+      scheduler,
+    }),
+    markUnread: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:mark-unread",
+      execute: (input: ThreadCommandInput, registry, environmentId) =>
+        withShellReceipt(markThreadUnread)(input, registry, environmentId).pipe(
+          Effect.map(({ value }) => value),
+        ),
+      scheduler,
+    }),
     updateMetadata: threadCommand("update-metadata", updateThreadMetadata),
     linkPullRequest: threadCommand("link-pull-request", linkThreadPullRequest),
     unlinkPullRequest: threadCommand("unlink-pull-request", unlinkThreadPullRequest),
@@ -513,9 +486,13 @@ export function createThreadEnvironmentAtoms<R, E>(
       commands.setModelSelection,
       ThreadShellUpdates.setModelSelection,
     ),
-    visit: optimistic.wrap(commands.visit, (thread, input) => applyVisit(thread, input.visitedAt)),
-    markUnread: optimistic.wrap(commands.markUnread, (thread, _input, now) =>
-      applyMarkUnread(thread, now),
+    visit: optimistic.wrap(
+      commands.visit,
+      (input) => (thread) => applyVisit(thread, input.visitedAt),
+    ),
+    markUnread: optimistic.wrap(
+      commands.markUnread,
+      () => (thread, now) => applyMarkUnread(thread, now),
     ),
   };
 }

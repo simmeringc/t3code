@@ -24,6 +24,7 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
@@ -681,6 +682,7 @@ describe("optimistic visit and markUnread", () => {
   it.effect("applies markUnread and visit immediately and rolls back on failure", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
+      yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
       const completedAt = DateTime.makeUnsafe("2026-01-01T00:01:00.000Z");
       const visitedAt = DateTime.makeUnsafe("2026-01-01T00:02:00.000Z");
       const expiredSnooze = DateTime.makeUnsafe("2026-01-01T00:00:30.000Z");

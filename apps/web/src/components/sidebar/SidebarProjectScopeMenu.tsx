@@ -124,6 +124,12 @@ export function SidebarProjectScopeMenu({
             },
           )}`;
 
+  const mask = usePrivacyMask();
+  const displayProject = (p: SidebarProjectSnapshot) =>
+    mask.project(
+      p.displayName,
+      entityProjectKey({ environmentId: p.environmentId, projectId: p.id }),
+    );
   const projectLabel =
     scopedProjectGroups.length > 0
       ? gt`Projects: ${{ projects: scopedProjectGroups.map(displayProject).join(", ") }}`
@@ -182,12 +188,6 @@ export function SidebarProjectScopeMenu({
           );
         });
 
-  const mask = usePrivacyMask();
-  const displayProject = (p: SidebarProjectSnapshot) =>
-    mask.project(
-      p.displayName,
-      entityProjectKey({ environmentId: p.environmentId, projectId: p.id }),
-    );
   const labelForKey = (key: string) => {
     if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
     if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
