@@ -23,6 +23,7 @@ import { resolveShortcutCommand } from "../../keybindings";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { onNavigationBlocked } from "../../lib/navigationBlockers";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
@@ -33,7 +34,11 @@ import {
   resolveThreadRouteRef,
 } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
-import { requestThreadProfileRestore } from "../../sidebarProfilesStore";
+import {
+  clearPendingThreadProfileRestore,
+  getPendingThreadProfileRestoreKey,
+  requestThreadProfileRestore,
+} from "../../sidebarProfilesStore";
 import { useProjectLookups } from "../CommandPaletteLookups";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
@@ -202,9 +207,17 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     recordVisit(routeThreadRef());
     const disposers = [
       // onBeforeLoad counts a visit before its route resolves and still fires after redirects like /settings.
-      router.subscribe("onBeforeLoad", ({ toLocation }) =>
-        recordVisit(resolveThreadRouteRef(router.matchRoutes(toLocation).at(-1)?.params ?? {})),
-      ),
+      router.subscribe("onBeforeLoad", ({ toLocation }) => {
+        const targetRef = resolveThreadRouteRef(
+          router.matchRoutes(toLocation).at(-1)?.params ?? {},
+        );
+        const targetKey = targetRef === null ? null : scopedThreadKey(targetRef);
+        if (targetKey !== getPendingThreadProfileRestoreKey()) {
+          clearPendingThreadProfileRestore();
+        }
+        recordVisit(targetRef);
+      }),
+      onNavigationBlocked(router.history, () => clearPendingThreadProfileRestore()),
       registerCommands(
         {
           "thread.recent.next": (event) => open(event, false),

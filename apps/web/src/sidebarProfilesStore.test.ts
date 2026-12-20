@@ -18,24 +18,29 @@ import {
 import { PROJECT_ICON_COLORS } from "./projectIconColors";
 import {
   __resetSidebarProfileNavigationForTests,
+  clearPendingThreadProfileRestore,
   createSidebarProfile,
   cycleSidebarProfile,
   deleteSidebarProfile,
   getActiveSidebarProfile,
+  getPendingThreadProfileRestoreKey,
   historyEntryPathname,
   profileInitial,
   readHistoryEntryProfile,
   recordHistoryEntryProfile,
   recordThreadLastViewedProfile,
   reorderSidebarProfileList,
+  requestThreadProfileRestore,
   resolveProfileBadges,
   resolveProfileForNavigation,
   resolveUniqueOwningProfile,
   setActiveSidebarProfileId,
+  subscribeHistoryTraverseProfileRestore,
   updateSidebarProfile,
   useActiveSidebarProfile,
   useActiveSidebarProfileId,
   useSidebarActiveProfileStore,
+  useSidebarProfileNavigationStore,
   useSidebarProfiles,
   useSidebarProfilesEnabled,
 } from "./sidebarProfilesStore";
@@ -236,6 +241,11 @@ describe("sidebar profiles", () => {
     expect(
       historyEntryPathname("file:///Applications/T3.app/index.html#/env/thread-2?tab=diff"),
     ).toBe("/env/thread-2");
+    expect(
+      historyEntryPathname(
+        "file:///Applications/T3.app/index.html#/env/thread-2#assistant-citation=abc",
+      ),
+    ).toBe("/env/thread-2");
     expect(historyEntryPathname("file:///Applications/T3.app/index.html#/")).toBe("/");
     expect(historyEntryPathname("not-a-url")).toBeNull();
   });
@@ -398,6 +408,119 @@ describe("sidebar profiles", () => {
         revealWidensScope: false,
       }),
     ).toEqual({ kind: "switch", profile: home, source: "recent" });
+
+    // Ctrl+Tab onto a thread owned by two profiles (unseen or deleted profile) falls back to All projects.
+    const bothTeam: SidebarProfile = { ...home, projectKeys: ["personal", "team"] };
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, bothTeam],
+        activeProfile: work,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: `${teamThread.environmentId}:unseen-subagent`,
+        pendingTraverse: null,
+        pendingThreadRestoreKey: `${teamThread.environmentId}:unseen-subagent`,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "switch", profile: null, source: "recent" });
+    recordThreadLastViewedProfile(`${teamThread.environmentId}:deleted-owner`, "gone-profile");
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, bothTeam],
+        activeProfile: work,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: `${teamThread.environmentId}:deleted-owner`,
+        pendingTraverse: null,
+        pendingThreadRestoreKey: `${teamThread.environmentId}:deleted-owner`,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "switch", profile: null, source: "recent" });
+
+    // Superseded traverse (e.g., closing Settings traverses to A then pushes B) never applies A's profile to B.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: work,
+        projectGroups,
+        thread: personalThread,
+        routeThreadKey: personalKey,
+        routePathname: "/personal-env/thread-1",
+        currentEntryKey: "entry-pushed-b",
+        pendingTraverse: {
+          entryKey: "entry-all",
+          fromPathname: "/settings",
+          targetPathname: "/env/thread-1",
+        },
+        pendingThreadRestoreKey: null,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "keep" });
+
+    // Non-traverse Navigation API events cancel an in-flight traverse, and blocked Ctrl+Tab requests clear cleanly.
+    const listeners = new Set<
+      (event: {
+        readonly navigationType?: string | null;
+        readonly from?: { readonly url?: string | null } | null;
+      }) => void
+    >();
+    let currentNavEntry = { key: "entry-all", url: "file:///index.html#/env/thread-1" };
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (name: string) => storage.get(name) ?? null,
+        setItem: (name: string, value: string) => storage.set(name, value),
+      },
+      navigation: {
+        get currentEntry() {
+          return currentNavEntry;
+        },
+        addEventListener: (
+          _type: "currententrychange",
+          listener: (event: {
+            readonly navigationType?: string | null;
+            readonly from?: { readonly url?: string | null } | null;
+          }) => void,
+        ) => listeners.add(listener),
+        removeEventListener: (
+          _type: "currententrychange",
+          listener: (event: {
+            readonly navigationType?: string | null;
+            readonly from?: { readonly url?: string | null } | null;
+          }) => void,
+        ) => listeners.delete(listener),
+      },
+    });
+    const unsubscribe = subscribeHistoryTraverseProfileRestore();
+    for (const listener of listeners) {
+      listener({
+        navigationType: "traverse",
+        from: { url: "file:///index.html#/settings" },
+      });
+    }
+    expect(useSidebarProfileNavigationStore.getState().pendingTraverse).toEqual({
+      entryKey: "entry-all",
+      fromPathname: "/settings",
+      targetPathname: "/env/thread-1",
+    });
+    currentNavEntry = { key: "entry-pushed-b", url: "file:///index.html#/personal-env/thread-1" };
+    for (const listener of listeners) {
+      listener({
+        navigationType: "push",
+        from: { url: "file:///index.html#/env/thread-1" },
+      });
+    }
+    expect(useSidebarProfileNavigationStore.getState().pendingTraverse).toBeNull();
+    unsubscribe();
+
+    requestThreadProfileRestore(teamKey);
+    expect(getPendingThreadProfileRestoreKey()).toBe(teamKey);
+    clearPendingThreadProfileRestore(personalKey);
+    expect(getPendingThreadProfileRestoreKey()).toBe(teamKey);
+    clearPendingThreadProfileRestore();
+    expect(getPendingThreadProfileRestoreKey()).toBeNull();
 
     // Disabled sidebar profiles never request a profile switch.
     expect(

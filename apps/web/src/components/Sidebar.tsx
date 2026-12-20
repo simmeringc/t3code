@@ -1591,8 +1591,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeProfile,
     projectGroups,
     thread: routeRowThread,
-    routeThreadKey: routeRowThreadKey,
+    routeThreadKey,
     routePathname,
+    currentEntryKey: currentHistoryEntryKey(),
     pendingTraverse,
     pendingThreadRestoreKey,
     revealWidensScope,
@@ -1674,7 +1675,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   useEffect(() => {
     const waitingForTraverseRoute = isTraverseWaitingForRoute(pendingTraverse, routePathname);
     const waitingForRecentRoute =
-      pendingThreadRestoreKey !== null && pendingThreadRestoreKey !== routeRowThreadKey;
+      pendingThreadRestoreKey !== null && pendingThreadRestoreKey !== routeThreadKey;
     if (waitingForTraverseRoute || waitingForRecentRoute) {
       return;
     }
@@ -1686,8 +1687,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       recordHistoryEntryProfile(currentHistoryEntryKey(), targetId, {
         overwrite: navigationProfileDecision.source !== "traverse",
       });
-      if (routeRowThreadKey !== null) {
-        recordThreadLastViewedProfile(routeRowThreadKey, targetId);
+      if (routeThreadKey !== null) {
+        recordThreadLastViewedProfile(routeThreadKey, targetId);
       }
       return;
     }
@@ -1710,7 +1711,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       })
     ) {
       recordHistoryEntryProfile(currentHistoryEntryKey(), currentProfileId);
-      recordThreadArrivalProfile(routeRowThreadKey, currentProfileId);
+      recordThreadArrivalProfile(routeThreadKey, currentProfileId);
     }
   }, [
     activeProfile,
@@ -1724,7 +1725,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     revealWidensScope,
     routePathname,
     routeRowThread,
-    routeRowThreadKey,
+    routeThreadKey,
     setPersistedProjectScopeKeys,
     sidebarProfilesEnabled,
   ]);

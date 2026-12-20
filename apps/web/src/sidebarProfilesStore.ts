@@ -61,6 +61,8 @@ interface SidebarProfileNavigationState {
   readonly pendingThreadRestoreKey: string | null;
   readonly setPendingTraverse: (traverse: PendingProfileTraverse | null) => void;
   readonly setPendingThreadRestoreKey: (threadKey: string | null) => void;
+  readonly clearPendingTraverse: () => void;
+  readonly clearPendingThreadRestore: (threadKey?: string) => void;
   readonly clearPending: () => void;
 }
 
@@ -71,6 +73,14 @@ export const useSidebarProfileNavigationStore = create<SidebarProfileNavigationS
     set({ pendingTraverse: traverse, pendingThreadRestoreKey: null }),
   setPendingThreadRestoreKey: (threadKey) =>
     set({ pendingThreadRestoreKey: threadKey, pendingTraverse: null }),
+  clearPendingTraverse: () =>
+    set((state) => (state.pendingTraverse === null ? state : { pendingTraverse: null })),
+  clearPendingThreadRestore: (threadKey) =>
+    set((state) => {
+      if (state.pendingThreadRestoreKey === null) return state;
+      if (threadKey !== undefined && state.pendingThreadRestoreKey !== threadKey) return state;
+      return { pendingThreadRestoreKey: null };
+    }),
   clearPending: () => set({ pendingTraverse: null, pendingThreadRestoreKey: null }),
 }));
 
@@ -93,7 +103,7 @@ export function historyEntryPathname(url: string | null | undefined): string | n
   try {
     const parsed = new URL(url);
     const rawPath = parsed.hash.startsWith("#/")
-      ? (parsed.hash.slice(1).split("?")[0] ?? "/")
+      ? (parsed.hash.slice(1).split(/[?#]/)[0] ?? "/")
       : parsed.pathname;
     return normalizePathname(rawPath);
   } catch {
@@ -155,7 +165,10 @@ export function subscribeHistoryTraverseProfileRestore(): () => void {
     readonly navigationType?: string | null;
     readonly from?: BrowserNavigationEntryLike | null;
   }) => {
-    if (event.navigationType !== "traverse") return;
+    if (event.navigationType !== "traverse") {
+      useSidebarProfileNavigationStore.getState().clearPendingTraverse();
+      return;
+    }
     const entryKey = currentHistoryEntryKey();
     if (!entryKey) return;
     useSidebarProfileNavigationStore.getState().setPendingTraverse({
@@ -209,6 +222,14 @@ export function readThreadLastViewedProfile(threadKey: string): string | null | 
 export function requestThreadProfileRestore(threadKey: string): void {
   if (!threadKey) return;
   useSidebarProfileNavigationStore.getState().setPendingThreadRestoreKey(threadKey);
+}
+
+export function getPendingThreadProfileRestoreKey(): string | null {
+  return useSidebarProfileNavigationStore.getState().pendingThreadRestoreKey;
+}
+
+export function clearPendingThreadProfileRestore(threadKey?: string): void {
+  useSidebarProfileNavigationStore.getState().clearPendingThreadRestore(threadKey);
 }
 
 export function clearPendingProfileNavigation(): void {
@@ -422,6 +443,7 @@ export function resolveProfileForNavigation(input: {
   readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
   readonly routeThreadKey: string | null;
   readonly routePathname?: string | null;
+  readonly currentEntryKey?: string | null;
   readonly pendingTraverse: PendingProfileTraverse | null;
   readonly pendingThreadRestoreKey: string | null;
   readonly revealWidensScope: boolean;
@@ -452,21 +474,32 @@ export function resolveProfileForNavigation(input: {
   };
 
   if (input.pendingTraverse !== null) {
-    const recorded = readHistoryEntryProfile(input.pendingTraverse.entryKey);
-    if (recorded !== undefined) {
-      const resolved = resolveValidProfile(recorded);
-      if (resolved.valid) {
-        return { kind: "switch", profile: resolved.profile, source: "traverse" };
+    const entryMatches =
+      input.currentEntryKey === undefined ||
+      input.currentEntryKey === null ||
+      input.currentEntryKey === input.pendingTraverse.entryKey;
+    const pathnameMatches =
+      input.pendingTraverse.targetPathname === null ||
+      input.routePathname === undefined ||
+      input.routePathname === null ||
+      normalizePathname(input.routePathname) === input.pendingTraverse.targetPathname;
+    if (entryMatches && pathnameMatches) {
+      const recorded = readHistoryEntryProfile(input.pendingTraverse.entryKey);
+      if (recorded !== undefined) {
+        const resolved = resolveValidProfile(recorded);
+        if (resolved.valid) {
+          return { kind: "switch", profile: resolved.profile, source: "traverse" };
+        }
+        return {
+          kind: "switch",
+          profile: resolveUniqueOwningProfile({
+            profiles: input.profiles,
+            projectGroups: input.projectGroups,
+            thread: input.thread,
+          }),
+          source: "traverse",
+        };
       }
-      return {
-        kind: "switch",
-        profile: resolveUniqueOwningProfile({
-          profiles: input.profiles,
-          projectGroups: input.projectGroups,
-          thread: input.thread,
-        }),
-        source: "traverse",
-      };
     }
   }
 
@@ -481,18 +514,15 @@ export function resolveProfileForNavigation(input: {
         return { kind: "switch", profile: resolved.profile, source: "recent" };
       }
     }
-    const unique = resolveUniqueOwningProfile({
-      profiles: input.profiles,
-      projectGroups: input.projectGroups,
-      thread: input.thread,
-    });
-    if (unique !== null) {
-      return { kind: "switch", profile: unique, source: "recent" };
-    }
-    if (input.revealWidensScope) {
-      return { kind: "switch", profile: null, source: "recent" };
-    }
-    return { kind: "keep" };
+    return {
+      kind: "switch",
+      profile: resolveUniqueOwningProfile({
+        profiles: input.profiles,
+        projectGroups: input.projectGroups,
+        thread: input.thread,
+      }),
+      source: "recent",
+    };
   }
 
   if (input.revealWidensScope) {
