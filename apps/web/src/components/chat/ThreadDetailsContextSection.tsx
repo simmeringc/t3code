@@ -61,9 +61,11 @@ import {
   resolveContextModelDisplay,
   resolvePendingHandoffPreview,
   snapshotFromContextSummary,
+  summarizeThreadCompactions,
   type ContextModelDisplay,
   type ContextSubagentItem,
   type PendingHandoffContextPreview,
+  type ThreadCompactionSummary,
 } from "./ThreadDetailsContextSection.logic";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
@@ -113,6 +115,7 @@ function ContextTooltipBreakdown({
   header,
   subtitle,
   elapsed,
+  compactions,
   handoffPreview,
   freshSessionPending,
   footerHint,
@@ -122,6 +125,7 @@ function ContextTooltipBreakdown({
   readonly header?: ReactNode;
   readonly subtitle?: ReactNode;
   readonly elapsed?: ReactNode;
+  readonly compactions?: ThreadCompactionSummary | null;
   readonly handoffPreview?: PendingHandoffContextPreview | null;
   readonly freshSessionPending?: boolean;
   readonly footerHint?: string | null;
@@ -138,8 +142,16 @@ function ContextTooltipBreakdown({
   const usedTokens = usage ? formatContextWindowTokens(usage.usedTokens, locale) : null;
   const inputTokens = usage?.inputTokens ?? null;
   const cachedInputTokens = usage?.cachedInputTokens ?? null;
+  const cacheHitPercent =
+    inputTokens !== null && inputTokens > 0 && cachedInputTokens !== null && cachedInputTokens > 0
+      ? Math.round(Math.min(100, (cachedInputTokens / inputTokens) * 100))
+      : null;
   const outputTokens = usage?.outputTokens ?? null;
+  const reasoningOutputTokens = usage?.reasoningOutputTokens ?? null;
+  const totalProcessedTokens = usage?.totalProcessedTokens ?? null;
   const threshold = usage?.autoCompactThreshold ?? null;
+  const tokensUntilCompact =
+    usage && threshold !== null && threshold > 0 ? threshold - usage.usedTokens : null;
   const modelMeta = [
     modelDisplay.fullLabel,
     modelDisplay.effortLabel,
@@ -183,18 +195,29 @@ function ContextTooltipBreakdown({
             {inputTokens !== null ? (
               <span className="text-muted-foreground">
                 {cachedInputTokens !== null && cachedInputTokens > 0
-                  ? gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}, ${{ cached: cachedInputTokens.toLocaleString(locale) }} cached`
+                  ? cacheHitPercent !== null
+                    ? gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }} (${{ percent: cacheHitPercent }}% cached)`
+                    : gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}, ${{ cached: cachedInputTokens.toLocaleString(locale) }} cached`
                   : gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}`}
               </span>
             ) : null}
             {outputTokens !== null ? (
               <span className="text-muted-foreground">
-                {gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }}`}
+                {reasoningOutputTokens !== null && reasoningOutputTokens > 0
+                  ? gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }} (${{ reasoning: reasoningOutputTokens.toLocaleString(locale) }} reasoning)`
+                  : gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }}`}
+              </span>
+            ) : null}
+            {totalProcessedTokens !== null && totalProcessedTokens > usage.usedTokens ? (
+              <span className="text-muted-foreground">
+                {gt`Total processed: ${{ tokens: formatContextWindowTokens(totalProcessedTokens, locale) }}`}
               </span>
             ) : null}
             {threshold !== null && threshold > 0 ? (
               <span className="text-muted-foreground">
-                {formatContextWindowCompactionMessage(threshold, m, locale)}
+                {tokensUntilCompact !== null && tokensUntilCompact > 0
+                  ? `${formatContextWindowCompactionMessage(threshold, m, locale)} (${gt`${{ left: formatContextWindowTokens(tokensUntilCompact, locale) }} left`})`
+                  : formatContextWindowCompactionMessage(threshold, m, locale)}
               </span>
             ) : null}
           </>
@@ -202,6 +225,17 @@ function ContextTooltipBreakdown({
           <span className="text-muted-foreground">{gt`Waiting for context usage…`}</span>
         )}
       </div>
+      {compactions && compactions.count > 0 ? (
+        <span className="mt-0.5 border-t border-border/60 pt-1 text-muted-foreground">
+          {compactions.latestBeforeTokens !== null && compactions.latestAfterTokens !== null
+            ? compactions.count === 1
+              ? gt`Compacted once (${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
+              : gt`Compacted ${{ count: compactions.count }} times (last: ${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
+            : compactions.count === 1
+              ? gt`Compacted once`
+              : gt`Compacted ${{ count: compactions.count }} times`}
+        </span>
+      ) : null}
       {handoffPreview ? (
         <span className="mt-0.5 border-t border-border/60 pt-1 text-foreground">
           {handoffPreview.kind === "resume" && handoffPreview.previousUsage
@@ -667,11 +701,18 @@ export function ThreadDetailsContextSection({
     return null;
   }
 
+  const compactions = summarizeThreadCompactions(projection);
   const runningCount = activeSubagents.filter(
     (item) => item.displayStatus === "running" || item.displayStatus === "pending",
   ).length;
   const previousFailedCount = previousSubagents.filter((item) => item.isFailed).length;
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
+  const headingParts = [
+    gt({ context: "thread details section: thread and subagent context windows" })`Context`,
+    ...(runningCount > 0 ? [gt`${{ runningCount }} running`] : []),
+    ...(compactions.count > 0 ? [gt`${{ count: compactions.count }} compacted`] : []),
+  ];
+  const sectionTitle = headingParts.join(" · ");
 
   const detach = async () => {
     if (!canDetach || detaching) return;
@@ -764,11 +805,7 @@ export function ThreadDetailsContextSection({
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
-      title={
-        runningCount > 0
-          ? gt`Context · ${{ runningCount }} running`
-          : gt({ context: "thread details section: thread and subagent context windows" })`Context`
-      }
+      title={sectionTitle}
       showHeading
       data-thread-details-compact-rows
       actions={
@@ -829,6 +866,7 @@ export function ThreadDetailsContextSection({
             <ContextTooltipBreakdown
               usage={usage.contextWindow}
               modelDisplay={mainModelDisplay}
+              compactions={compactions}
               handoffPreview={handoffPreview}
               freshSessionPending={freshSessionPending}
             />

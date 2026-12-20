@@ -60,6 +60,14 @@ export interface PendingHandoffContextPreview {
   readonly previousUsage: ContextWindowSnapshot | null;
 }
 
+export interface ThreadCompactionSummary {
+  readonly count: number;
+  readonly totalCount: number;
+  readonly latestBeforeTokens: number | null;
+  readonly latestAfterTokens: number | null;
+  readonly latestAt: string | null;
+}
+
 const FINISHED_STATUSES = new Set<string>([
   "completed",
   "failed",
@@ -360,5 +368,55 @@ export function resolvePendingHandoffPreview(input: {
     targetDriver,
     targetBarColor,
     previousUsage: null,
+  };
+}
+
+export function summarizeThreadCompactions(
+  projection: Pick<ThreadStructure, "thread" | "visibleTurnItems"> | null | undefined,
+): ThreadCompactionSummary {
+  if (!projection || projection.visibleTurnItems.length === 0) {
+    return {
+      count: 0,
+      totalCount: 0,
+      latestBeforeTokens: null,
+      latestAfterTokens: null,
+      latestAt: null,
+    };
+  }
+  const activeProviderThreadId = projection.thread.activeProviderThreadId;
+  let count = 0;
+  let totalCount = 0;
+  let latestBeforeTokens: number | null = null;
+  let latestAfterTokens: number | null = null;
+  let latestAt: string | null = null;
+
+  for (const { item } of projection.visibleTurnItems) {
+    if (item.type !== "compaction" || item.status !== "completed") continue;
+    totalCount += 1;
+    if (
+      activeProviderThreadId !== null &&
+      item.providerThreadId != null &&
+      item.providerThreadId !== activeProviderThreadId
+    ) {
+      continue;
+    }
+    count += 1;
+    latestBeforeTokens =
+      typeof item.beforeTokenCount === "number" && Number.isFinite(item.beforeTokenCount)
+        ? item.beforeTokenCount
+        : null;
+    latestAfterTokens =
+      typeof item.afterTokenCount === "number" && Number.isFinite(item.afterTokenCount)
+        ? item.afterTokenCount
+        : null;
+    latestAt = DateTime.formatIso(item.completedAt ?? item.updatedAt);
+  }
+
+  return {
+    count,
+    totalCount,
+    latestBeforeTokens,
+    latestAfterTokens,
+    latestAt,
   };
 }

@@ -105,6 +105,25 @@ function WindowGauge({
   );
 }
 
+function expandedWindowLabel(
+  pool: Pick<Pool, "driver" | "label">,
+  window: Reading["window"],
+  gt: ReturnType<typeof useGT>,
+): string {
+  const isSplitAntigravity = pool.driver === "antigravity" && pool.label.includes("·");
+  if (pool.driver === "antigravity") {
+    if (window.id === "gemini-5h") return gt`5h`;
+    if (window.id === "gemini-weekly") return gt`Weekly`;
+    if (window.id === "3p-weekly") return isSplitAntigravity ? gt`Weekly` : gt`Claude/GPT`;
+    if (window.id === "3p-5h") return isSplitAntigravity ? gt`5h` : gt`Claude/GPT 5h`;
+  }
+  if (window.id === "five_hour" || (window.kind === "session" && window.label === "Session")) {
+    return gt`5h`;
+  }
+  if (window.id === "seven_day") return gt`Weekly`;
+  return window.label;
+}
+
 function PoolReading({
   pool,
   reading,
@@ -130,13 +149,7 @@ function PoolReading({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { window, forecast } = reading;
   const { burst, projectedRunOutAtMs } = forecast;
-  const label =
-    pool.driver === "antigravity" && (window.id === "gemini-5h" || window.id === "3p-5h")
-      ? gt`5h`
-      : pool.driver === "antigravity" &&
-          (window.id === "gemini-weekly" || window.id === "3p-weekly")
-        ? gt`Weekly`
-        : window.label;
+  const label = expandedWindowLabel(pool, window, gt);
   const value = showUsed
     ? gt`${{ used: Math.round(forecast.usedPercent) }}% used`
     : gt`${{ left: Math.round(forecast.remainingPercent) }}% left`;
@@ -237,18 +250,18 @@ function PoolRow(props: {
   formatTime: (at: number) => string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const expandable = props.pool.windows.length > 1;
+  const expandable = props.pool.expandedWindows.length > 0;
   return (
     <>
       <PoolReading
         {...props}
-        reading={props.pool.tightest}
+        reading={props.pool.primary}
         isPrimaryRow
         {...(expandable ? { expanded, onToggle: () => setExpanded(!expanded) } : {})}
       />
       {expandable &&
         expanded &&
-        props.pool.windows.map((reading) => (
+        props.pool.expandedWindows.map((reading) => (
           <PoolReading
             {...props}
             key={reading.window.windowKey}

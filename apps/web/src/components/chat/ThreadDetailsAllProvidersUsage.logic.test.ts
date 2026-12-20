@@ -58,12 +58,18 @@ const input = {
 };
 
 describe("all-provider pools", () => {
-  it("hides submodel pools by default, shortens AGY/Grok labels, and sorts alphabetically", () => {
+  it("keeps one row per provider by default with Weekly primary and 5h plus submodels expandable on click", () => {
     const codex: ServerProvider = {
       ...provider,
       instanceId: ProviderInstanceId.make("codex"),
       driver: ProviderDriverKind.make("codex"),
-      usageLimits: { checkedAt, windows: [weekly] },
+      usageLimits: {
+        checkedAt,
+        windows: [
+          { id: "primary", kind: "session", label: "Session", usedPercent: 45 },
+          { id: "secondary", kind: "weekly", label: "Weekly", usedPercent: 10 },
+        ],
+      },
     };
     const grok: ServerProvider = {
       ...provider,
@@ -108,9 +114,36 @@ describe("all-provider pools", () => {
       now,
     );
     expect(pools.map((pool) => pool.label)).toEqual(["AGY", "Claude", "Codex", "Grok"]);
-    expect(pools[0]?.windows.map((window) => window.id)).toEqual(["gemini-5h", "gemini-weekly"]);
-    expect(pools[1]?.windows.map((window) => window.id)).toEqual(["five_hour", "seven_day"]);
+    expect(pools[0]?.windows.map((window) => window.id).toSorted()).toEqual([
+      "3p-5h",
+      "3p-weekly",
+      "gemini-5h",
+      "gemini-weekly",
+    ]);
+    expect(pools[1]?.windows.map((window) => window.id)).toEqual([
+      "five_hour",
+      "seven_day",
+      "seven_day_sonnet",
+    ]);
     expect(pools[3]?.windows.map((window) => window.id)).toEqual(["autoPercentUsed"]);
+
+    const forecasted = forecastLimitPools(pools, now, new Map(), "UTC");
+    const agyRow = forecasted.find((row) => row.label === "AGY")!;
+    const claudeRow = forecasted.find((row) => row.label === "Claude")!;
+    const codexRow = forecasted.find((row) => row.label === "Codex")!;
+    expect(agyRow.primary.window.id).toBe("gemini-weekly");
+    expect(agyRow.expandedWindows.map((row) => row.window.id)).toEqual([
+      "gemini-5h",
+      "3p-weekly",
+      "3p-5h",
+    ]);
+    expect(claudeRow.primary.window.id).toBe("seven_day");
+    expect(claudeRow.expandedWindows.map((row) => row.window.id)).toEqual([
+      "five_hour",
+      "seven_day_sonnet",
+    ]);
+    expect(codexRow.primary.window.id).toBe("secondary");
+    expect(codexRow.expandedWindows.map((row) => row.window.id)).toEqual(["primary"]);
   });
 
   it("splits Antigravity families alphabetically when showSubPools is enabled", () => {

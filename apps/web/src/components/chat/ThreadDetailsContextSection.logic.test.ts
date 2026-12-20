@@ -17,6 +17,7 @@ import {
   resolveContextModelDisplay,
   resolvePendingHandoffPreview,
   snapshotFromContextSummary,
+  summarizeThreadCompactions,
 } from "./ThreadDetailsContextSection.logic";
 
 const PROVIDERS: ReadonlyArray<ServerProvider> = [
@@ -208,5 +209,64 @@ describe("ThreadDetailsContextSection.logic", () => {
     expect(snap?.usedTokens).toBe(50_000);
     expect(snap?.maxTokens).toBe(400_000);
     expect(snap?.usedPercentage).toBe(12.5);
+  });
+
+  it("counts completed compactions on the active provider thread and extracts last before/after tokens", () => {
+    const activePt = ProviderThreadId.make("pt-active");
+    const retiredPt = ProviderThreadId.make("pt-retired");
+    const summary = summarizeThreadCompactions({
+      thread: { activeProviderThreadId: activePt } as never,
+      visibleTurnItems: [
+        {
+          item: {
+            type: "compaction",
+            status: "completed",
+            providerThreadId: retiredPt,
+            beforeTokenCount: 300_000,
+            afterTokenCount: 50_000,
+            completedAt: DateTime.makeUnsafe("2026-12-17T09:00:00.000Z"),
+            updatedAt: DateTime.makeUnsafe("2026-12-17T09:00:00.000Z"),
+          },
+        },
+        {
+          item: {
+            type: "compaction",
+            status: "completed",
+            providerThreadId: activePt,
+            beforeTokenCount: 700_000,
+            afterTokenCount: 120_000,
+            completedAt: DateTime.makeUnsafe("2026-12-17T09:30:00.000Z"),
+            updatedAt: DateTime.makeUnsafe("2026-12-17T09:30:00.000Z"),
+          },
+        },
+        {
+          item: {
+            type: "compaction",
+            status: "running",
+            providerThreadId: activePt,
+            beforeTokenCount: 820_000,
+            afterTokenCount: null,
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-12-17T09:45:00.000Z"),
+          },
+        },
+        {
+          item: {
+            type: "compaction",
+            status: "completed",
+            providerThreadId: activePt,
+            beforeTokenCount: 850_000,
+            afterTokenCount: 140_000,
+            completedAt: DateTime.makeUnsafe("2026-12-17T10:00:00.000Z"),
+            updatedAt: DateTime.makeUnsafe("2026-12-17T10:00:00.000Z"),
+          },
+        },
+      ] as never,
+    });
+    expect(summary.count).toBe(2);
+    expect(summary.totalCount).toBe(3);
+    expect(summary.latestBeforeTokens).toBe(850_000);
+    expect(summary.latestAfterTokens).toBe(140_000);
+    expect(summary.latestAt).toBe("2026-12-17T10:00:00.000Z");
   });
 });

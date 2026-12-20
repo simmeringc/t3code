@@ -72,7 +72,6 @@ export function antigravityWindowFamily(
 function filterSidebarWindows(
   driver: ServerProvider["driver"],
   windows: readonly ServerProviderUsageWindow[],
-  showSubPools: boolean,
 ): readonly ServerProviderUsageWindow[] {
   if (driver === "cursor") {
     const hasAuto = windows.some((window) => window.id === "autoPercentUsed");
@@ -84,26 +83,63 @@ function filterSidebarWindows(
       nonTotal.length === 1 &&
       Math.round(total.usedPercent) === Math.round(nonTotal[0]!.usedPercent) &&
       total.resetsAt === nonTotal[0]!.resetsAt;
-    const deduped =
-      (hasAuto && hasApi) || duplicateTotal
-        ? windows.filter((window) => window.id !== "totalPercentUsed")
-        : windows;
-    if (!showSubPools && hasAuto && hasApi) {
-      return total ? [total] : deduped.filter((window) => window.id === "autoPercentUsed");
+    if (duplicateTotal) {
+      return windows.filter((window) => window.id !== "totalPercentUsed");
     }
-    return deduped;
-  }
-  if (driver === "claudeAgent" && !showSubPools) {
-    const primary = windows.filter((window) => !window.id.startsWith("seven_day_"));
-    return primary.length > 0 ? primary : windows;
-  }
-  if (driver === "antigravity" && !showSubPools) {
-    const primary = windows.filter(
-      (window) => antigravityWindowFamily(window) === mSource(GEMINI_FAMILY),
-    );
-    return primary.length > 0 ? primary : windows;
+    if (hasAuto && hasApi && total) {
+      return windows;
+    }
+    return windows;
   }
   return windows;
+}
+
+function isPrimaryWeeklyWindow(
+  driver: ServerProvider["driver"],
+  window: Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
+): boolean {
+  if (driver === "antigravity") {
+    return (
+      window.id === "gemini-weekly" || (window.kind === "weekly" && !window.id.startsWith("3p-"))
+    );
+  }
+  if (driver === "claudeAgent") {
+    return window.id === "seven_day";
+  }
+  return window.kind === "weekly";
+}
+
+function isPrimarySessionWindow(
+  driver: ServerProvider["driver"],
+  window: Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
+): boolean {
+  if (driver === "antigravity") {
+    return window.id === "gemini-5h" || (window.kind === "session" && !window.id.startsWith("3p-"));
+  }
+  if (driver === "claudeAgent") {
+    return window.id === "five_hour";
+  }
+  return window.kind === "session";
+}
+
+function expandedWindowRank(
+  driver: ServerProvider["driver"],
+  window: Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
+): number {
+  if (isPrimarySessionWindow(driver, window)) return 0;
+  if (isPrimaryWeeklyWindow(driver, window)) return 1;
+  if (driver === "antigravity") {
+    if (window.id === "3p-weekly") return 2;
+    if (window.id === "3p-5h") return 3;
+    return window.kind === "weekly" ? 4 : 5;
+  }
+  if (driver === "cursor") {
+    if (window.id === "autoPercentUsed") return 2;
+    if (window.id === "apiPercentUsed") return 3;
+  }
+  if (window.kind === "weekly") return 2;
+  if (window.kind === "session") return 3;
+  return 4;
 }
 
 export function collectAllProviderLimitPools(
@@ -165,10 +201,7 @@ export function collectAllProviderLimitPools(
       !usageLimits.unavailable &&
       usageLimits.windows.length
     ) {
-      const ordered = sortUsageWindows(
-        driver,
-        filterSidebarWindows(driver, usageLimits.windows, showSubPools),
-      );
+      const ordered = sortUsageWindows(driver, filterSidebarWindows(driver, usageLimits.windows));
       for (const window of ordered) {
         add(window, usageLimits.checkedAt);
       }
@@ -199,7 +232,6 @@ export function collectAllProviderLimitPools(
           filterSidebarWindows(
             driver,
             mapped.map((entry) => entry.window),
-            showSubPools,
           ).map((window) => window.id),
         );
         for (const entry of mapped) {
@@ -269,6 +301,25 @@ export function forecastLimitPools(
       }
       return row.forecast.projectedPercent > best.forecast.projectedPercent ? row : best;
     });
-    return { ...pool, windows, tightest };
+    const primary =
+      windows.find((row) => isPrimaryWeeklyWindow(pool.driver, row.window)) ??
+      windows.find((row) => row.window.kind === "weekly") ??
+      (pool.driver === "cursor"
+        ? windows.find((row) => row.window.id === "totalPercentUsed")
+        : undefined) ??
+      windows.find((row) => row.window.kind === "monthly") ??
+      tightest;
+    const expandedWindows = windows
+      .filter((row) => row.window.windowKey !== primary.window.windowKey)
+      .toSorted((left, right) => {
+        const diff =
+          expandedWindowRank(pool.driver, left.window) -
+          expandedWindowRank(pool.driver, right.window);
+        if (diff !== 0) return diff;
+        return left.window.label.localeCompare(right.window.label, undefined, {
+          sensitivity: "base",
+        });
+      });
+    return { ...pool, windows, tightest, primary, expandedWindows };
   });
 }
