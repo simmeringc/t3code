@@ -127,6 +127,35 @@ export function updateSidebarProfile(
   void updateClientSettings({ sidebarProfiles: next });
 }
 
+export function reorderSidebarProfileList(
+  profiles: readonly SidebarProfile[],
+  draggedId: string,
+  targetId: string,
+  edge: "before" | "after",
+): readonly SidebarProfile[] {
+  if (draggedId === targetId) return profiles;
+  const from = profiles.findIndex((profile) => profile.id === draggedId);
+  const target = profiles.findIndex((profile) => profile.id === targetId);
+  const dragged = profiles[from];
+  if (!dragged || target < 0) return profiles;
+  const to = target + (edge === "after" ? 1 : 0) - (from < target ? 1 : 0);
+  if (from === to) return profiles;
+  const next = [...profiles];
+  next.splice(from, 1);
+  next.splice(to, 0, dragged);
+  return next;
+}
+
+export function reorderSidebarProfiles(
+  draggedId: string,
+  targetId: string,
+  edge: "before" | "after",
+): void {
+  const profiles = getClientSettings().sidebarProfiles;
+  const next = reorderSidebarProfileList(profiles, draggedId, targetId, edge);
+  if (next !== profiles) void updateClientSettings({ sidebarProfiles: [...next] });
+}
+
 export function deleteSidebarProfile(id: string): void {
   const profiles = getClientSettings().sidebarProfiles;
   const next = profiles.filter((profile) => profile.id !== id);

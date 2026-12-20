@@ -1,3 +1,7 @@
+import {
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type SidebarProfileJumpKeybindingCommand,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -352,10 +356,22 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
       wrapper.querySelector("[data-app-sidebar]") !== null
     );
   };
-  const cycleProfile =
-    (command: "sidebar.previousProfile" | "sidebar.nextProfile") => (event: KeyboardEvent) => {
+  const switchProfile =
+    (
+      command:
+        | "sidebar.previousProfile"
+        | "sidebar.nextProfile"
+        | SidebarProfileJumpKeybindingCommand,
+      index = 0,
+    ) =>
+    (event: KeyboardEvent) => {
       const settings = getClientSettings();
-      if (event.isComposing || !settings.sidebarProfilesEnabled || !settings.sidebarProfiles.length)
+      if (
+        event.isComposing ||
+        !settings.sidebarProfilesEnabled ||
+        !settings.sidebarProfiles.length ||
+        index > settings.sidebarProfiles.length
+      )
         return false;
       event.preventDefault();
       event.stopPropagation();
@@ -364,8 +380,14 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   const disposers = [
     registerCommands(
       {
-        "sidebar.previousProfile": cycleProfile("sidebar.previousProfile"),
-        "sidebar.nextProfile": cycleProfile("sidebar.nextProfile"),
+        "sidebar.previousProfile": switchProfile("sidebar.previousProfile"),
+        "sidebar.nextProfile": switchProfile("sidebar.nextProfile"),
+        ...Object.fromEntries(
+          SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) => [
+            command,
+            switchProfile(command, index),
+          ]),
+        ),
       },
       {
         capture: true,

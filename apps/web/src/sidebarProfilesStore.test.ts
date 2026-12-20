@@ -22,6 +22,7 @@ import {
   deleteSidebarProfile,
   getActiveSidebarProfile,
   profileInitial,
+  reorderSidebarProfileList,
   resolveProfileBadges,
   setActiveSidebarProfileId,
   updateSidebarProfile,
@@ -35,6 +36,22 @@ import { makeThreadFixture } from "./test-fixtures";
 
 const work: SidebarProfile = { id: "work", name: "Work", color: "blue", projectKeys: ["team"] };
 const home: SidebarProfile = { id: "home", name: "Home", color: "red", projectKeys: ["personal"] };
+
+it("moves profiles to either edge in both directions and preserves identity for no-ops", () => {
+  const third = { ...home, id: "third" };
+  const profiles = Object.freeze([work, home, third]);
+  const move = (from: string, to: string, edge: "before" | "after") =>
+    reorderSidebarProfileList(profiles, from, to, edge);
+  expect(move(work.id, third.id, "before")).toEqual([home, work, third]);
+  expect(move(work.id, third.id, "after")).toEqual([home, third, work]);
+  expect(move(third.id, work.id, "before")).toEqual([third, work, home]);
+  expect(move(third.id, work.id, "after")).toEqual([work, third, home]);
+  expect(move(home.id, work.id, "after")).toBe(profiles);
+  expect(move(work.id, home.id, "before")).toBe(profiles);
+  expect(move(work.id, work.id, "after")).toBe(profiles);
+  expect(move("missing", home.id, "before")).toBe(profiles);
+  expect(move(work.id, "missing", "after")).toBe(profiles);
+});
 
 describe("sidebar profiles", () => {
   const storage = new Map<string, string>();

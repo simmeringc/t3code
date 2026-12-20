@@ -21,6 +21,7 @@ import {
   isSidebarPreviousProfileShortcut,
   isThreadNavigationShortcut,
   profileCycleDirectionFromCommand,
+  sidebarProfileJumpIndexFromCommand,
   isSidebarToggleShortcut,
   isTerminalFindShortcut,
   isTerminalNewShortcut,
@@ -45,7 +46,38 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
   };
 }
 
-it("routes only explicitly bound profile shortcuts through thread navigation", () => {
+it("resolves macOS profile jumps in the shell and terminal, including index zero", () => {
+  for (let index = 0; index <= 9; index++) {
+    const command = `sidebar.profile.${index}`;
+    assert.equal(sidebarProfileJumpIndexFromCommand(command), index);
+    const press = event({
+      key: String(index),
+      code: `Digit${index}`,
+      metaKey: true,
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    });
+    for (const terminalFocus of [false, true]) {
+      const options = { platform: "MacIntel", context: { terminalFocus } };
+      assert.equal(resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, options), command);
+      assert.isTrue(isThreadNavigationShortcut(press, DEFAULT_RESOLVED_KEYBINDINGS, options));
+    }
+    assert.isNull(
+      resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux" }),
+    );
+  }
+  for (const invalid of [
+    "sidebar.profile.10",
+    "sidebar.profile.01",
+    "sidebar.profile.",
+    "thread.jump.1",
+  ]) {
+    assert.isNull(sidebarProfileJumpIndexFromCommand(invalid));
+  }
+});
+
+it("routes rebound profile shortcuts through thread navigation", () => {
   const bindings = compileResolvedKeybindingsConfig([
     { command: "sidebar.previousProfile", key: "mod+shift+p" },
     { command: "sidebar.nextProfile", key: "mod+shift+n" },
@@ -54,7 +86,7 @@ it("routes only explicitly bound profile shortcuts through thread navigation", (
     ["p", "sidebar.previousProfile", -1],
     ["n", "sidebar.nextProfile", 1],
   ] as const) {
-    assert.isNull(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, "MacIntel"));
+    assert.isNotNull(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, "MacIntel"));
     const press = event({ key, metaKey: true, shiftKey: true });
     for (const terminalFocus of [false, true]) {
       const options = { platform: "MacIntel", context: { terminalFocus } };

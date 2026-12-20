@@ -59,6 +59,7 @@ import {
   type Project,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -2097,11 +2098,13 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
-    for (const profile of [null, ...sidebarProfiles]) {
+    for (const [index, profile] of [null, ...sidebarProfiles].entries()) {
+      const shortcutCommand = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS[index];
       const id = profile?.id ?? null;
       if (id === activeProfileId) continue;
       actionItems.push({
         kind: "action",
+        ...(shortcutCommand ? { shortcutCommand } : {}),
         value: `action:sidebar-profile:${JSON.stringify(id)}`,
         title: profile
           ? gt`Sidebar profile: ${{ name: profile.name }}`

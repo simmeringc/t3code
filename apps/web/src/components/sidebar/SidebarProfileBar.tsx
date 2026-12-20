@@ -1,12 +1,26 @@
+import { useAtomValue } from "@effect/atom-react";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { SidebarProfile } from "@t3tools/contracts";
+import {
+  scopedProjectKey,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
+import { SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS, type SidebarProfile } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useGT, useMessages } from "gt-react";
-import { CheckIcon, LayersIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CheckIcon, LayersIcon, PlusIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import {
+  type PointerEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
+import { shortcutLabelForCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { PROJECT_ICON_COLORS, projectIconColorClassName } from "~/projectIconColors";
@@ -22,6 +36,7 @@ import {
   deleteSidebarProfile,
   cycleSidebarProfile,
   profileInitial,
+  reorderSidebarProfiles,
   resolveProfileBadges,
   type ProfileBadge,
   getActiveSidebarProfile,
@@ -127,6 +142,7 @@ type ProfileHud = {
 };
 
 export interface SidebarProfileBarProps {
+  readonly onOpenProjectSettings?: (projectGroup: SidebarProjectSnapshot) => void;
   readonly scopeGroups: readonly SidebarProjectSnapshot[];
   readonly projectGroups: readonly SidebarProjectSnapshot[];
   readonly threads: readonly EnvironmentThreadShell[];
@@ -141,6 +157,7 @@ export interface SidebarProfileBarProps {
  * profile to edit it.
  */
 export function SidebarProfileBar({
+  onOpenProjectSettings,
   scopeGroups,
   projectGroups,
   threads,
@@ -153,6 +170,7 @@ export function SidebarProfileBar({
   const activeProfileId = useActiveSidebarProfileId();
   const hydrated = useClientSettingsHydrated();
   const hasProfiles = profiles.length > 0;
+  const { drag, isDragging, handlers } = useProfileDrag(hydrated && profiles.length > 1);
   const [editing, setEditing] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const editingProfile =
     hydrated && editing ? profiles.find((profile) => profile.id === editing.id) : null;
@@ -200,12 +218,23 @@ export function SidebarProfileBar({
     mountedSwitcher = switchTo;
     const previous = registerMenuAction("sidebar.previousProfile", () => step(-1));
     const next = registerMenuAction("sidebar.nextProfile", () => step(1));
+    const jumps = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) =>
+      registerMenuAction(command, () => {
+        if (index === 0) {
+          if (profiles.length) switchTo(null);
+          return;
+        }
+        const target = profiles[index - 1];
+        if (target) switchTo(target);
+      }),
+    );
     return () => {
+      for (const dispose of jumps) dispose();
       previous();
       next();
       if (mountedSwitcher === switchTo) mountedSwitcher = undefined;
     };
-  }, [step, switchTo]);
+  }, [profiles, step, switchTo]);
 
   // Two-finger horizontal swipes over the sidebar cycle through profiles, one per gesture.
   // History swipe navigation skips the sidebar while this bar is mounted.
@@ -232,6 +261,7 @@ export function SidebarProfileBar({
       reset();
     });
     const onWheel = (event: WheelEvent) => {
+      if (isDragging()) return;
       if (event.ctrlKey || event.shiftKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return;
       const bar = rootRef.current;
       if (
@@ -272,7 +302,7 @@ export function SidebarProfileBar({
       sidebar.removeEventListener("wheel", onWheel);
       reset();
     };
-  }, [hasProfiles, step]);
+  }, [hasProfiles, isDragging, step]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- times the profile name overlay's fade and removal
   useEffect(() => {
@@ -294,6 +324,7 @@ export function SidebarProfileBar({
   return (
     <div
       ref={rootRef}
+      {...handlers}
       data-sidebar-profile-bar={hasProfiles ? "active" : ""}
       // Lines up with the sidebar rows and footer, which pad by the same inset.
       style={{ paddingInline: "var(--sidebar-content-inset)" }}
@@ -301,6 +332,7 @@ export function SidebarProfileBar({
     >
       {hasProfiles ? (
         <SidebarProfileChipsWithBadges
+          drag={drag}
           profiles={profiles}
           projectGroups={projectGroups}
           threads={threads}
@@ -334,9 +366,14 @@ export function SidebarProfileBar({
         }}
       >
         {editingProfile && editing ? (
-          <PopoverPopup side="top" align="start" anchor={editing.anchor} width="sm">
+          <PopoverPopup side="top" align="start" anchor={editing.anchor} width="md">
             <ProfileEditor
               key={editingProfile.id}
+              profiles={profiles}
+              projectGroups={projectGroups}
+              threads={threads}
+              delegatedUnderParent={delegatedUnderParent}
+              onOpenProjectSettings={onOpenProjectSettings}
               profile={editingProfile}
               isActive={editingProfile.id === activeProfileId}
               scopeGroups={scopeGroups}
@@ -351,30 +388,134 @@ export function SidebarProfileBar({
   );
 }
 
+type ProfileDrag = {
+  id: string;
+  targetId: string | undefined;
+  edge: "before" | "after";
+};
+
+function profileDropAt(event: PointerEvent<HTMLDivElement>, id: string): ProfileDrag {
+  const chip = event.currentTarget.ownerDocument
+    .elementFromPoint(event.clientX, event.clientY)
+    ?.closest<HTMLElement>("[data-profile-id]");
+  const targetId =
+    chip && event.currentTarget.contains(chip) && chip.dataset.profileId !== id
+      ? chip.dataset.profileId
+      : undefined;
+  const rect = chip?.getBoundingClientRect();
+  const edge = rect && event.clientX >= rect.left + rect.width / 2 ? "after" : "before";
+  return { id, targetId, edge };
+}
+
+function useProfileDrag(enabled: boolean) {
+  const [drag, setDrag] = useState<ProfileDrag | null>(null);
+  const press = useRef<{ id: string; pointerId: number; startX: number; active: boolean } | null>(
+    null,
+  );
+  const suppressClick = useRef(false);
+  const isDragging = useStableCallback(() => press.current?.active === true);
+  const cancel = useStableCallback(() => {
+    press.current = null;
+    setDrag(null);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel captured chip drags even when keyboard focus is elsewhere
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !press.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enabled, cancel]);
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    suppressClick.current = false;
+    const chip =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-profile-id]")
+        : null;
+    const id = chip?.dataset.profileId;
+    if (!enabled || !chip || !id) return;
+    chip.setPointerCapture(event.pointerId);
+    press.current = { id, pointerId: event.pointerId, startX: event.clientX, active: false };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const start = press.current;
+    if (!enabled || !start || start.pointerId !== event.pointerId) return;
+    if (!start.active && Math.abs(event.clientX - start.startX) < 5) return;
+    start.active = true;
+    suppressClick.current = true;
+    const { targetId, edge } = profileDropAt(event, start.id);
+    setDrag((previous) =>
+      previous && previous.targetId === targetId && previous.edge === edge
+        ? previous
+        : { id: start.id, targetId, edge },
+    );
+  };
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (press.current?.pointerId !== event.pointerId) return;
+    if (enabled && press.current.active) {
+      const { id, targetId, edge } = profileDropAt(event, press.current.id);
+      if (targetId) reorderSidebarProfiles(id, targetId, edge);
+    }
+    cancel();
+  };
+  const onCancel = (event: PointerEvent<HTMLDivElement>) => {
+    if (press.current?.pointerId === event.pointerId) cancel();
+  };
+  const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    if (!suppressClick.current || event.detail === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return {
+    drag,
+    isDragging,
+    handlers: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel: onCancel,
+      onLostPointerCapture: onCancel,
+      onClickCapture,
+      onDoubleClickCapture: onClickCapture,
+    },
+  };
+}
+
 function AllProjectsChip({
   active,
   switchTo,
+  shortcut,
   badge,
 }: {
   active: boolean;
   switchTo: SwitchProfile;
+  shortcut?: string | null;
   badge?: ProfileBadge | undefined;
 }) {
   const gt = useGT();
+  const label = gt`All projects`;
+  const title = shortcut ? `${label} (${shortcut})` : label;
   const visibleBadge = active ? undefined : badge;
   return (
     <ProfileChip
       label={
         visibleBadge ? (
           <span className="flex flex-col gap-0.5">
-            <span>{gt`All projects`}</span>
+            <span>{title}</span>
             <BadgeSummary badge={visibleBadge} />
           </span>
         ) : (
-          gt`All projects`
+          title
         )
       }
-      ariaLabel={gt`All projects`}
+      ariaLabel={label}
       active={active}
       badge={visibleBadge}
       className="text-muted-foreground"
@@ -386,6 +527,7 @@ function AllProjectsChip({
 }
 
 function SidebarProfileChipsWithBadges({
+  drag,
   profiles,
   projectGroups,
   threads,
@@ -394,12 +536,17 @@ function SidebarProfileChipsWithBadges({
   switchTo,
   openEditor,
 }: Pick<SidebarProfileBarProps, "projectGroups" | "threads" | "delegatedUnderParent"> & {
+  drag: ProfileDrag | null;
   profiles: readonly SidebarProfile[];
   activeProfileId: string | null;
   switchTo: SwitchProfile;
   openEditor: ((id: string, anchor: HTMLElement) => void) | undefined;
 }) {
   const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const shortcuts = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command) =>
+    shortcutLabelForCommand(keybindings, command),
+  );
   const visits = useUiStateStore((store) => store.threadLastVisitedAtById);
   const badges = resolveProfileBadges({
     profiles,
@@ -418,14 +565,21 @@ function SidebarProfileChipsWithBadges({
       <AllProjectsChip
         active={activeProfileId === null}
         switchTo={switchTo}
+        shortcut={shortcuts[0] ?? null}
         badge={badges.get(null)}
       />
-      {profiles.map((profile) => (
+      {profiles.map((profile, index) => (
         <ProfileChip
           key={profile.id}
+          profileId={profile.id}
+          dragging={profile.id === drag?.id}
+          edge={profile.id === drag?.targetId ? drag.edge : undefined}
           label={
             <span className="flex flex-col gap-0.5">
-              <span className="wrap-anywhere">{profile.name}</span>
+              <span className="wrap-anywhere">
+                {profile.name}
+                {shortcuts[index + 1] ? ` (${shortcuts[index + 1]})` : ""}
+              </span>
               <BadgeSummary badge={badges.get(profile.id)} />
               {openEditor && (
                 <span className="text-muted-foreground">{gt`Double-click or right-click to edit`}</span>
@@ -499,6 +653,9 @@ function BadgeSummary({ badge }: { readonly badge: ProfileBadge | undefined }) {
 }
 
 function ProfileChip(props: {
+  readonly profileId?: string;
+  readonly dragging?: boolean;
+  readonly edge?: "before" | "after" | undefined;
   readonly label: ReactNode;
   readonly badge?: ProfileBadge | undefined;
   readonly ariaLabel?: string;
@@ -519,6 +676,8 @@ function ProfileChip(props: {
         <button
           type="button"
           aria-label={ariaLabel}
+          data-profile-id={props.profileId}
+          data-dragging-profile={props.dragging || undefined}
           disabled={props.disabled}
           aria-pressed={props.active}
           onClick={(event) => props.onClick(event.currentTarget)}
@@ -534,6 +693,8 @@ function ProfileChip(props: {
           className={cn(
             "relative grid size-6 disabled:opacity-50 shrink-0 place-items-center rounded-full outline-none transition-[box-shadow,background-color] duration-100",
             "hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            props.profileId && "touch-pan-y select-none",
+            props.dragging && "opacity-40",
             props.active && "ring-2 ring-inset ring-current",
             props.className,
           )}
@@ -546,6 +707,15 @@ function ProfileChip(props: {
       }
     >
       {props.children}
+      {props.edge && (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary",
+            props.edge === "before" ? "-left-[3px]" : "-right-[3px]",
+          )}
+        />
+      )}
       {props.badge ? (
         <span
           aria-hidden
@@ -560,13 +730,255 @@ function ProfileChip(props: {
   );
 }
 
-function ProfileEditor(props: {
+type ProjectListProps = Pick<
+  SidebarProfileBarProps,
+  "threads" | "projectGroups" | "delegatedUnderParent" | "scopeGroups"
+> & {
+  readonly profiles: readonly SidebarProfile[];
   readonly profile: SidebarProfile;
-  readonly isActive: boolean;
-  readonly scopeGroups: readonly SidebarProjectSnapshot[];
-  readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
-  readonly onDone: () => void;
-}) {
+  readonly onOpenProjectSettings: SidebarProfileBarProps["onOpenProjectSettings"];
+};
+
+function activeProjectCounts({ threads, projectGroups, delegatedUnderParent }: ProjectListProps) {
+  const groupByMember = new Map<string, string>();
+  for (const group of projectGroups) {
+    for (const member of group.memberProjectRefs) {
+      groupByMember.set(scopedProjectKey(member), group.projectKey);
+    }
+  }
+  const counts = new Map<string, number>();
+  for (const thread of threads) {
+    if (
+      thread.archivedAt !== null ||
+      thread.settledOverride === "settled" ||
+      delegatedUnderParent.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))
+    )
+      continue;
+    const key = groupByMember.get(scopedProjectKey(thread));
+    if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function projectMemberships(profiles: readonly SidebarProfile[], editedId: string) {
+  const otherProfilesByProjectKey = new Map<string, SidebarProfile[]>();
+  const assignedProjectKeys = new Set<string>();
+  for (const profile of profiles) {
+    for (const key of profile.projectKeys) {
+      assignedProjectKeys.add(key);
+      if (profile.id === editedId) continue;
+      const owners = otherProfilesByProjectKey.get(key) ?? [];
+      owners.push(profile);
+      otherProfilesByProjectKey.set(key, owners);
+    }
+  }
+  return { otherProfilesByProjectKey, assignedProjectKeys };
+}
+
+function ProfileMembershipBadges({ others }: { readonly others: readonly SidebarProfile[] }) {
+  const gt = useGT();
+  const overflow = others
+    .slice(3)
+    .map((other) => other.name)
+    .join(", ");
+  return (
+    <>
+      {others.slice(0, 3).map((other) => (
+        <SharedTooltipTrigger
+          key={other.id}
+          label={other.name}
+          render={
+            <span
+              aria-label={other.name}
+              role="img"
+              className={cn(
+                "grid size-4 place-items-center rounded-full text-3xs font-semibold",
+                projectIconColorClassName(other.color),
+              )}
+              style={{ backgroundColor: "color-mix(in srgb, currentColor 16%, transparent)" }}
+            />
+          }
+        >
+          <span className="scale-90">{profileInitial(other.name)}</span>
+        </SharedTooltipTrigger>
+      ))}
+      {others.length > 3 && (
+        <SharedTooltipTrigger
+          label={overflow}
+          render={<span className="text-2xs text-muted-foreground" aria-label={overflow} />}
+        >
+          {gt`+${{ count: others.length - 3 }}`}
+        </SharedTooltipTrigger>
+      )}
+    </>
+  );
+}
+
+function ProfileProjectList(
+  props: ProjectListProps & {
+    readonly onToggle: (key: string) => void;
+    readonly onDone: () => void;
+  },
+) {
+  const gt = useGT();
+  const { profiles, profile, scopeGroups, onOpenProjectSettings } = props;
+  const [filter, setFilter] = useState<"all" | "unassigned" | "selected">("all");
+  const [query, setQuery] = useState("");
+  const { otherProfilesByProjectKey, assignedProjectKeys } = projectMemberships(
+    profiles,
+    profile.id,
+  );
+  const activeThreadCountByProjectKey = activeProjectCounts(props);
+  const selectedKeys = new Set(profile.projectKeys);
+  const selected = scopeGroups.filter((group) => selectedKeys.has(group.projectKey));
+  const unassigned = scopeGroups.filter((group) => !assignedProjectKeys.has(group.projectKey));
+  const filters = [
+    { id: "all", label: gt`All`, groups: scopeGroups },
+    { id: "unassigned", label: gt`Unassigned`, groups: unassigned },
+    { id: "selected", label: gt`In profile`, groups: selected },
+  ] as const;
+  const showSearch = scopeGroups.length > 5;
+  const search = showSearch ? query.trim().toLocaleLowerCase() : "";
+  const filtered =
+    filter === "selected" ? selected : filter === "unassigned" ? unassigned : scopeGroups;
+  const sections =
+    filter === "all" && !search
+      ? [
+          { title: gt`In this profile`, groups: selected },
+          { title: gt`Unassigned`, groups: unassigned },
+          {
+            title: gt`In other profiles`,
+            groups: scopeGroups.filter(
+              (group) =>
+                !selectedKeys.has(group.projectKey) && assignedProjectKeys.has(group.projectKey),
+            ),
+          },
+        ]
+      : [
+          {
+            title: null,
+            groups: filtered.filter((group) =>
+              group.displayName.toLocaleLowerCase().includes(search),
+            ),
+          },
+        ];
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div role="group" aria-label={gt`Projects`} className="flex flex-wrap gap-1">
+        {filters.map(({ id, label, groups }) => (
+          <Button
+            key={id}
+            size="xs-pill"
+            variant={filter === id ? "secondary" : "ghost"}
+            aria-pressed={filter === id}
+            onClick={() => setFilter(id)}
+          >
+            {label} <span className="tabular-nums text-muted-foreground">{groups.length}</span>
+          </Button>
+        ))}
+      </div>
+      {showSearch && (
+        <Input
+          size="compact"
+          aria-label={gt`Filter projects`}
+          placeholder={gt`Filter projects...`}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+        />
+      )}
+      <div className="-mx-1 max-h-56 overflow-y-auto">
+        {sections.every(({ groups }) => !groups.length) && (
+          <div className="px-1 py-3 text-center text-xs text-muted-foreground">
+            {filter === "unassigned" && !search
+              ? gt`All projects are assigned to a profile`
+              : gt`No matching projects`}
+          </div>
+        )}
+        {sections.map(
+          ({ title, groups }) =>
+            groups.length > 0 && (
+              <div key={title} className="not-first:mt-2">
+                {title && (
+                  <h3 className="px-1 py-1 text-xs font-medium text-muted-foreground">{title}</h3>
+                )}
+                {groups.map((project) => {
+                  const key = project.projectKey;
+                  const checked = selectedKeys.has(key);
+                  const others = otherProfilesByProjectKey.get(key) ?? [];
+                  return (
+                    <div
+                      key={key}
+                      className="group/project relative flex items-center rounded-md px-1 hover:bg-accent focus-within:bg-accent"
+                    >
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-label={project.displayName}
+                        aria-description={
+                          others.length
+                            ? gt`Also in ${{ profiles: others.map((other) => other.name).join(", ") }}`
+                            : undefined
+                        }
+                        aria-checked={checked}
+                        onClick={() => props.onToggle(key)}
+                        className="flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <ProjectFavicon
+                          project={project}
+                          fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
+                          className="size-4 shrink-0"
+                        />
+                        <span className="truncate">{project.displayName}</span>
+                        {!activeThreadCountByProjectKey.has(key) && (
+                          <span className="shrink-0 text-2xs text-muted-foreground">{gt`0 active`}</span>
+                        )}
+                        <span className="ms-auto flex shrink-0 items-center gap-0.5">
+                          <ProfileMembershipBadges others={others} />
+                        </span>
+                        <CheckIcon
+                          aria-hidden
+                          className={cn(
+                            "pointer-events-none size-3.5 shrink-0",
+                            onOpenProjectSettings && "ms-6",
+                            checked ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                      </button>
+                      {onOpenProjectSettings && (
+                        <span className="absolute end-5 opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 pointer-coarse:opacity-100">
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={gt`Project settings for ${{ name: project.displayName }}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              props.onDone();
+                              onOpenProjectSettings(project);
+                            }}
+                          >
+                            <SettingsIcon />
+                          </Button>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ),
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProfileEditor(
+  props: ProjectListProps & {
+    readonly isActive: boolean;
+    readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
+    readonly onDone: () => void;
+  },
+) {
   const gt = useGT();
   const messages = useMessages();
   const { profile } = props;
@@ -622,36 +1034,7 @@ function ProfileEditor(props: {
           </button>
         ))}
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">
-          {profile.projectKeys.length === 0 ? gt`Projects (none yet)` : gt`Projects`}
-        </span>
-        <div className="-mx-1 flex max-h-56 flex-col overflow-y-auto">
-          {props.scopeGroups.map((project) => {
-            const checked = profile.projectKeys.includes(project.projectKey);
-            return (
-              <button
-                key={project.projectKey}
-                type="button"
-                role="checkbox"
-                aria-checked={checked}
-                onClick={() => toggleProject(project.projectKey)}
-                className="flex min-h-7 items-center gap-2 rounded-md px-1 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
-              >
-                <ProjectFavicon
-                  project={project}
-                  fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
-                  className="size-4 shrink-0"
-                />
-                <span className="min-w-0 flex-1 truncate">{project.displayName}</span>
-                <CheckIcon
-                  className={cn("size-3.5 shrink-0", checked ? "opacity-100" : "opacity-0")}
-                />
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <ProfileProjectList {...props} onToggle={toggleProject} />
       <div className="flex items-center justify-between">
         <Button
           size="sm"

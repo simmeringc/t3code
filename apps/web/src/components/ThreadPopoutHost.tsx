@@ -3,13 +3,19 @@ import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { getClientSettings } from "~/hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type SidebarProfileJumpKeybindingCommand,
+  type KeybindingCommand,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
+import { sidebarProfileJumpIndexFromCommand } from "../keybindings";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
 import { usePanelAnimationSettings } from "../panelAnimations";
@@ -108,12 +114,23 @@ function startPopoutWindow(view: Window): () => void {
         | "workspace.toggleZen"
         | "sidebar.toggleBoringMultiline"
         | "sidebar.previousProfile"
-        | "sidebar.nextProfile",
+        | "sidebar.nextProfile"
+        | SidebarProfileJumpKeybindingCommand,
     ) =>
     (event: KeyboardEvent) => {
-      if (command === "sidebar.previousProfile" || command === "sidebar.nextProfile") {
+      const index = sidebarProfileJumpIndexFromCommand(command);
+      if (
+        index !== null ||
+        command === "sidebar.previousProfile" ||
+        command === "sidebar.nextProfile"
+      ) {
         const settings = getClientSettings();
-        if (!settings.sidebarProfilesEnabled || !settings.sidebarProfiles.length) return false;
+        if (
+          !settings.sidebarProfilesEnabled ||
+          !settings.sidebarProfiles.length ||
+          (index ?? 0) > settings.sidebarProfiles.length
+        )
+          return false;
       }
       event.preventDefault();
       event.stopPropagation();
@@ -133,6 +150,12 @@ function startPopoutWindow(view: Window): () => void {
         "sidebar.toggleBoringMultiline": revealAndDispatch("sidebar.toggleBoringMultiline"),
         "sidebar.previousProfile": revealAndDispatch("sidebar.previousProfile"),
         "sidebar.nextProfile": revealAndDispatch("sidebar.nextProfile"),
+        ...Object.fromEntries(
+          SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command) => [
+            command,
+            revealAndDispatch(command),
+          ]),
+        ),
         "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
         "project.addLocal": (event) => {
           const bridge = window.desktopBridge;

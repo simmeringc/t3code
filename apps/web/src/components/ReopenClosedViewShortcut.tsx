@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   type OrchestrationV2ThreadFamily,
   type ScopedThreadRef,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
@@ -75,6 +76,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "sidebar.toggleBoringMultiline",
   "sidebar.previousProfile",
   "sidebar.nextProfile",
+  ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
   "project.addLocal",
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",

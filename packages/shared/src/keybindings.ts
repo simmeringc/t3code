@@ -8,6 +8,7 @@ import {
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 
@@ -65,6 +66,13 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "cmd+ctrl+alt+shift+z", command: "workspace.toggleZen", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+b", command: "sidebar.toggleBoring", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+m", command: "sidebar.toggleBoringMultiline", when: "isMac" },
+  { key: "cmd+ctrl+alt+shift+,", command: "sidebar.previousProfile", when: "isMac" },
+  { key: "cmd+ctrl+alt+shift+.", command: "sidebar.nextProfile", when: "isMac" },
+  ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+    key: `cmd+ctrl+alt+shift+${index}`,
+    command,
+    when: "isMac",
+  })),
   { key: "f6", command: "workspace.focusNext" },
   { key: "shift+f6", command: "workspace.focusPrevious" },
   // Some browsers keep plain F6 for their own toolbars; mod+F6 reaches the page in all of them.

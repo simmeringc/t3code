@@ -34,6 +34,21 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
 export type ModelPickerJumpKeybindingCommand =
   (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
+export const SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS = [
+  "sidebar.profile.0",
+  "sidebar.profile.1",
+  "sidebar.profile.2",
+  "sidebar.profile.3",
+  "sidebar.profile.4",
+  "sidebar.profile.5",
+  "sidebar.profile.6",
+  "sidebar.profile.7",
+  "sidebar.profile.8",
+  "sidebar.profile.9",
+] as const;
+export type SidebarProfileJumpKeybindingCommand =
+  (typeof SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS)[number];
+
 const THREAD_KEYBINDING_COMMANDS = [
   "thread.stop",
   "thread.steerQueuedMessage",
@@ -74,6 +89,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "sidebar.toggleBoringMultiline",
   "sidebar.previousProfile",
   "sidebar.nextProfile",
+  ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
   "navigation.back",
   "navigation.forward",
   "terminal.toggle",

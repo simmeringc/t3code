@@ -7,7 +7,7 @@ import {
   type ClientSettings,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import appCss from "../../index.css?inline";
 import { act, render } from "../../../test/render";
@@ -30,7 +30,7 @@ import {
 
 const environmentId = EnvironmentId.make("local");
 const groups = buildSidebarProjectSnapshots({
-  projects: ["Alpha", "Beta"].map((title) => ({
+  projects: ["Alpha", "Beta", "Gamma", "Delta", "Echo", "Foxtrot"].map((title) => ({
     id: ProjectId.make(title),
     environmentId,
     title,
@@ -70,8 +70,10 @@ function setup(profiles: readonly SidebarProfile[] | null) {
     .spyOn(ensureLocalApi().persistence, "setClientSettings")
     .mockResolvedValue(undefined);
   const onScope = vi.fn();
+  const onSettings = vi.fn();
   return {
     onScope,
+    onSettings,
     save,
     bar: (threads: SidebarProfileBarProps["threads"] = []) => (
       <SharedTooltipProvider>
@@ -79,6 +81,7 @@ function setup(profiles: readonly SidebarProfile[] | null) {
         <div data-slot="sidebar" className="flex h-screen w-72 flex-col">
           <div data-sidebar="content" className="flex-1" />
           <SidebarProfileBar
+            onOpenProjectSettings={onSettings}
             scopeGroups={groups}
             projectGroups={groups}
             threads={threads}
@@ -240,4 +243,152 @@ it("moves the list during a Mac swipe and ignores momentum after switching once"
   });
   expect(list.style.transform).toBe("");
   expect(fixture.onScope).toHaveBeenCalledExactlyOnceWith(work.projectKeys);
+});
+
+it("jumps by position through all nine profiles and All projects with resolved Mac hints", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const profiles = Array.from({ length: 9 }, (_, index) => ({
+    ...work,
+    id: String(index),
+    name: `Team ${index + 1}`,
+  }));
+  using fixture = setup(profiles);
+  await using screen = await render(fixture.bar());
+  for (const [index, profile] of profiles.entries()) {
+    await act(() => dispatchMenuAction(`sidebar.profile.${index + 1}`));
+    expect(getActiveSidebarProfile()?.id).toBe(profile.id);
+  }
+  await act(() => dispatchMenuAction("sidebar.profile.0"));
+  expect(getActiveSidebarProfile()).toBeNull();
+  expect(fixture.onScope).toHaveBeenLastCalledWith([]);
+  for (const [name, digit] of [
+    ["All projects", 0],
+    ["Team 1", 1],
+    ["Team 9", 9],
+  ] as const) {
+    await userEvent.hover(screen.getByRole("button", { name }));
+    await expect.element(page.getByText(`${name} (⌃⌥⇧⌘${digit})`)).toBeVisible();
+  }
+});
+
+it("persists plain and Command drag in both directions without switching profiles", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using fixture = setup([work, home]);
+  await using screen = await render(fixture.bar());
+  const source = screen.getByRole("button", { name: "Work" });
+  const target = screen.getByRole("button", { name: "Home" });
+  for (const meta of [false, true]) {
+    await userEvent.hover(source);
+    let metaPressed = false;
+    source.element().addEventListener(
+      "pointerdown",
+      (event) => {
+        metaPressed = event instanceof PointerEvent && event.metaKey;
+      },
+      { once: true },
+    );
+    if (meta) await userEvent.keyboard("{Meta>}");
+    await commands.pointerDown();
+    try {
+      await userEvent.hover(target, { position: { x: meta ? 4 : 20, y: 12 }, force: true });
+      await expect.element(source).toHaveAttribute("data-dragging-profile");
+      source.element().dispatchEvent(new WheelEvent("wheel", { deltaX: 90, bubbles: true }));
+    } finally {
+      await commands.pointerUp();
+      if (meta) await userEvent.keyboard("{/Meta}");
+    }
+    expect(metaPressed).toBe(meta);
+    expect(getClientSettings().sidebarProfiles).toEqual(meta ? [work, home] : [home, work]);
+    expect(fixture.save).toHaveBeenLastCalledWith(getClientSettings());
+    expect(fixture.onScope).not.toHaveBeenCalled();
+    expect(getActiveSidebarProfile()).toBeNull();
+  }
+  await act(() => dispatchMenuAction("sidebar.profile.9"));
+  expect(fixture.onScope).not.toHaveBeenCalled();
+  await source.click();
+  expect(fixture.onScope).toHaveBeenCalledExactlyOnceWith(work.projectKeys);
+});
+
+it("ignores small movement and cancels an active drag on Escape or pointercancel", async () => {
+  using fixture = setup([work, home]);
+  await using screen = await render(fixture.bar());
+  const source = screen.getByRole("button", { name: "Work" });
+  const target = screen.getByRole("button", { name: "Home" });
+  for (const escape of [true, false]) {
+    await userEvent.hover(source);
+    let pointerId = 0;
+    source.element().addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event instanceof PointerEvent) pointerId = event.pointerId;
+      },
+      { once: true },
+    );
+    await commands.pointerDown();
+    try {
+      await userEvent.hover(source, { position: { x: 15, y: 12 }, force: true });
+      expect(source.element()).not.toHaveAttribute("data-dragging-profile");
+      await userEvent.hover(target, { position: { x: 20, y: 12 }, force: true });
+      await expect.element(source).toHaveAttribute("data-dragging-profile");
+      if (escape) await userEvent.keyboard("{Escape}");
+      else
+        source
+          .element()
+          .dispatchEvent(new PointerEvent("pointercancel", { pointerId, bubbles: true }));
+      await expect.element(source).not.toHaveAttribute("data-dragging-profile");
+    } finally {
+      await commands.pointerUp();
+    }
+  }
+  expect(fixture.save).not.toHaveBeenCalled();
+  expect(fixture.onScope).not.toHaveBeenCalled();
+});
+
+it("groups, filters and searches projects with activity, memberships and independent settings", async () => {
+  const profiles = [
+    work,
+    home,
+    ...["Lab", "Other", "Personal"].map((name) => ({ ...home, id: name, name })),
+  ];
+  using fixture = setup(profiles);
+  await using screen = await render(
+    fixture.bar([
+      makeThreadFixture({ environmentId, projectId: alpha.id }),
+      makeThreadFixture({ environmentId, projectId: beta.id, settledOverride: "settled" }),
+    ]),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Work" }), { button: "right" });
+  await expect.element(page.getByRole("textbox", { name: "Profile name" })).toHaveFocus();
+  const headings = () =>
+    page
+      .getByRole("heading")
+      .elements()
+      .map((el) => el.textContent);
+  expect(headings()).toEqual(["In this profile", "Unassigned", "In other profiles"]);
+  const project = (name: string) => page.getByRole("checkbox", { name });
+  expect(project("Alpha").element().textContent).not.toContain("0 active");
+  expect(project("Beta").element().textContent).toContain("0 active");
+  expect(project("Beta").element().querySelectorAll("[aria-label][role=img]")).toHaveLength(3);
+  expect(project("Beta").element().querySelector('[aria-label="Home"]')).toHaveTextContent("H");
+  expect(project("Beta").element().textContent).toContain("+1");
+  await page.getByRole("button", { name: "Unassigned 4" }).click();
+  expect(headings()).toEqual([]);
+  expect(page.getByRole("checkbox").elements()).toHaveLength(4);
+  await project("Gamma").click();
+  expect(project("Gamma").elements()).toHaveLength(0);
+  await page.getByRole("button", { name: "In profile 2" }).click();
+  expect(page.getByRole("checkbox").elements()).toHaveLength(2);
+  await page.getByRole("button", { name: "All 6" }).click();
+  const search = page.getByRole("textbox", { name: "Filter projects" });
+  await search.fill("missing");
+  await expect.element(page.getByText("No matching projects")).toBeVisible();
+  await search.fill(" bEt ");
+  expect(headings()).toEqual([]);
+  expect(page.getByRole("checkbox").elements()).toHaveLength(1);
+  await userEvent.hover(project("Beta"));
+  await page.getByRole("button", { name: "Project settings for Beta" }).click();
+  expect(fixture.onSettings).toHaveBeenCalledExactlyOnceWith(beta);
+  expect(getClientSettings().sidebarProfiles[0]?.projectKeys).not.toContain(beta.projectKey);
+  expect(fixture.onScope).not.toHaveBeenCalled();
+  await expect.element(search).not.toBeInTheDocument();
 });

@@ -5,6 +5,8 @@ import {
   type ResolvedKeybindingRule,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
   type ResolvedKeybindingsConfig,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type SidebarProfileJumpKeybindingCommand,
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type ModelPickerJumpKeybindingCommand,
   type ThreadJumpKeybindingCommand,
@@ -464,6 +466,13 @@ export function doneThreadDirectionFromCommand(command: string | null): "previou
   return null;
 }
 
+export function sidebarProfileJumpIndexFromCommand(command: string): number | null {
+  const index = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.indexOf(
+    command as SidebarProfileJumpKeybindingCommand,
+  );
+  return index === -1 ? null : index;
+}
+
 export function profileCycleDirectionFromCommand(command: KeybindingCommand | null): -1 | 1 | null {
   if (command === "sidebar.previousProfile") return -1;
   if (command === "sidebar.nextProfile") return 1;
@@ -479,6 +488,7 @@ export function isThreadNavigationShortcut(
   return (
     threadTraversalDirectionFromCommand(command) !== null ||
     profileCycleDirectionFromCommand(command) !== null ||
+    sidebarProfileJumpIndexFromCommand(command ?? "") !== null ||
     doneThreadDirectionFromCommand(command) !== null ||
     threadJumpIndexFromCommand(command ?? "") !== null
   );

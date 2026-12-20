@@ -5282,6 +5282,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       {sidebarProfilesEnabled && projectGroups.length > 0 ? (
         <SidebarProfileBar
+          onOpenProjectSettings={openProjectSettings}
           scopeGroups={scopeGroups}
           projectGroups={projectGroups}
           threads={threads}

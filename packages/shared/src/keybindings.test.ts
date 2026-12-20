@@ -19,6 +19,18 @@ import {
 
 it("matches shifted Option glyphs to the physical Hyper shortcuts on macOS", () => {
   for (const [key, code, command] of [
+    ["¯", "Comma", "sidebar.previousProfile"],
+    ["˘", "Period", "sidebar.nextProfile"],
+    ["º", "Digit0", "sidebar.profile.0"],
+    ["¡", "Digit1", "sidebar.profile.1"],
+    ["™", "Digit2", "sidebar.profile.2"],
+    ["£", "Digit3", "sidebar.profile.3"],
+    ["¢", "Digit4", "sidebar.profile.4"],
+    ["∞", "Digit5", "sidebar.profile.5"],
+    ["§", "Digit6", "sidebar.profile.6"],
+    ["¶", "Digit7", "sidebar.profile.7"],
+    ["•", "Digit8", "sidebar.profile.8"],
+    ["ª", "Digit9", "sidebar.profile.9"],
     ["Â", "KeyM", "sidebar.toggleBoringMultiline"],
     ["˛", "KeyX", "thread.toggleRead"],
   ] as const) {
