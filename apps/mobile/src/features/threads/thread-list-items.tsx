@@ -578,6 +578,7 @@ const FOLDER_DOT_CLASS_NAME: Record<ProjectFolderDot, string> = {
   attention: "bg-warning-foreground",
   failed: "bg-danger-foreground",
   unread: "bg-adaptive-emerald-600-400",
+  waiting: "bg-orange-500",
   working: "bg-adaptive-sky-600-400",
 };
 
@@ -605,9 +606,11 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
         ? gt`${{ project: scope.title }}, failed`
         : props.dot === "unread"
           ? gt`${{ project: scope.title }}, done`
-          : props.dot === "working"
-            ? gt`${{ project: scope.title }}, working`
-            : scope.title;
+          : props.dot === "waiting"
+            ? gt`${{ project: scope.title }}, waiting`
+            : props.dot === "working"
+              ? gt`${{ project: scope.title }}, working`
+              : scope.title;
   return (
     <View className={cn("mt-2 flex-row items-center", sidebarPane ? "pl-3 pr-1" : "pl-5 pr-3")}>
       <Pressable

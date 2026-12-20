@@ -11,6 +11,7 @@ import {
   changeThreadSwipe,
   DEFAULT_THREAD_SWIPES,
   partitionThreadList,
+  resolveProjectFolderDot,
   resolveThreadSwipeButtons,
   threadGroupHeadingsEqual,
   threadTitleActions,
@@ -225,4 +226,56 @@ describe("buildThreadListItems", () => {
       `${settledOpen!.id}:end=true:active=true:wake=false:div=false`,
     ]);
   });
+});
+
+it("resolves collapsed project folder dots with attention > failed > working > waiting > unread precedence", () => {
+  const baseReady = {
+    ...active!,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    pendingSubagentRequest: null,
+    pendingGuestMessageCount: 0,
+    remoteWorking: false,
+    runtime: null,
+  };
+  const runtimeBase = {
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerName: "Codex",
+    activeRunId: null,
+    lastError: null,
+    updatedAt: NOW,
+  };
+  const idle = {
+    ...baseReady,
+    runtime: { ...runtimeBase, status: "idle" as const },
+  };
+  const running = {
+    ...baseReady,
+    blockedOnThreadWait: false,
+    runtime: { ...runtimeBase, status: "running" as const, activeRunId: "run-1" as never },
+  };
+  const unread = {
+    ...baseReady,
+    lastVisitedAt: "2026-06-01T00:00:00.000Z",
+    latestRun: {
+      runId: "run-done" as never,
+      status: "completed" as const,
+      requestedAt: "2026-06-01T00:01:00.000Z",
+      startedAt: "2026-06-01T00:01:00.000Z",
+      completedAt: "2026-06-01T00:02:00.000Z",
+      assistantMessageId: null,
+    },
+  };
+  const failed = {
+    ...unread,
+    runtime: { ...runtimeBase, status: "failed" as const },
+    latestRun: { ...unread.latestRun, status: "failed" as const },
+  };
+  const approval = { ...baseReady, hasPendingApprovals: true };
+
+  expect(resolveProjectFolderDot([unread])).toBe("unread");
+  expect(resolveProjectFolderDot([unread, idle])).toBe("waiting");
+  expect(resolveProjectFolderDot([idle, running])).toBe("working");
+  expect(resolveProjectFolderDot([running, failed])).toBe("failed");
+  expect(resolveProjectFolderDot([failed, approval])).toBe("attention");
 });

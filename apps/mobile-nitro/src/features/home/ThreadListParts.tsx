@@ -80,6 +80,7 @@ const FOLDER_DOT_COLOR: Record<ProjectFolderDot, (theme: Theme) => string> = {
   attention: (theme) => theme.warningForeground,
   failed: (theme) => theme.danger,
   unread: (theme) => theme.online,
+  waiting: (theme) => theme.warning,
   working: (theme) => theme.working,
 };
 

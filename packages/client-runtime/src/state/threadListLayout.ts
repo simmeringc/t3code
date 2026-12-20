@@ -490,7 +490,7 @@ export function getThreadListOrderedSection(input: {
 }
 
 export type ThreadListVariant = "card" | "slim" | "folder";
-export type ProjectFolderDot = "attention" | "failed" | "unread" | "working";
+export type ProjectFolderDot = "attention" | "failed" | "unread" | "waiting" | "working";
 
 export const PROJECT_FOLDER_PREVIEW_COUNT = 6;
 
@@ -519,6 +519,7 @@ export function resolveProjectFolderDot(
 ): ProjectFolderDot | null {
   let hasFailed = false;
   let hasUnread = false;
+  let hasWaiting = false;
   let hasWorking = false;
   for (const thread of threads) {
     const status = resolveThreadListRowStatus(thread);
@@ -532,10 +533,18 @@ export function resolveProjectFolderDot(
       return "attention";
     if (status === "failed") hasFailed = true;
     else if (status === "ready" && hasUnseenCompletion(thread)) hasUnread = true;
-    else if (status === "working" || status === "preparing" || status === "waiting")
-      hasWorking = true;
+    else if (status === "working" || status === "preparing") hasWorking = true;
+    else if (status === "waiting") hasWaiting = true;
   }
-  return hasFailed ? "failed" : hasWorking ? "working" : hasUnread ? "unread" : null;
+  return hasFailed
+    ? "failed"
+    : hasWorking
+      ? "working"
+      : hasWaiting
+        ? "waiting"
+        : hasUnread
+          ? "unread"
+          : null;
 }
 
 /** Group active threads into boring-mode project folders and slice each folder's preview. */
