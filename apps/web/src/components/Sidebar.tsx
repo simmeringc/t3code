@@ -36,11 +36,6 @@ import {
   outlineRowStyle,
   type SidebarOutline,
 } from "./sidebar/boringSidebarProjection";
-import {
-  projectKey as entityProjectKey,
-  threadKey as entityThreadKey,
-} from "@t3tools/client-runtime/state/entities";
-import { getPrivacyMasker, usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1210,12 +1205,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 }
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
-  const mask = usePrivacyMask();
-  const displayThreadTitle = (thread: EnvironmentThreadShell) =>
-    getPrivacyMasker().thread(
-      thread.title,
-      entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
-    );
+  const displayThreadTitle = (thread: EnvironmentThreadShell) => thread.title;
   const gt = useGT();
   const messages = useMessages();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
@@ -1425,10 +1415,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   // Losing operate access cancels the rename without committing the title, so
   // the editor does not return and take focus when access comes back.
-  if (renamingThreadRef !== null && (mask.enabled || !canOperateRenamingThread))
-    setRenamingThreadRef(null);
+  if (renamingThreadRef !== null && !canOperateRenamingThread) setRenamingThreadRef(null);
   const renamingThreadKey =
-    renamingThreadRef !== null && !mask.enabled && canOperateRenamingThread
+    renamingThreadRef !== null && canOperateRenamingThread
       ? scopedThreadKey(renamingThreadRef)
       : null;
   const [renamingTitle, setRenamingTitle] = useState("");
@@ -1610,12 +1599,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const singleScope = scopedProjectGroups.length === 1 ? scopedProjectGroups[0] : undefined;
-  const scopeName = singleScope
-    ? mask.project(
-        singleScope.displayName,
-        entityProjectKey({ environmentId: singleScope.environmentId, projectId: singleScope.id }),
-      )
-    : "";
+  const scopeName = singleScope?.displayName ?? "";
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
@@ -2106,10 +2090,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // The ref write stops the compiler memoizing this, and every row receives it.
   const startThreadRename = useStableCallback((threadRef: ScopedThreadRef, title: string) => {
-    if (getPrivacyMasker().enabled) {
-      toastManager.add({ type: "info", title: gt`Disabled while privacy mode is on` });
-      return;
-    }
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
     setRenamingThreadRef(threadRef);
     setRenamingTitle(title);
@@ -2117,7 +2097,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const cancelThreadRename = () => setRenamingThreadRef(null);
   const commitThreadRename = (threadRef: ScopedThreadRef, title: string) => {
-    if (getPrivacyMasker().enabled) return;
     const originalTitle = renamingOriginalTitleRef.current;
     void (async () => {
       if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
@@ -2485,10 +2464,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       moveThreadContextDragGhost(point, {
         title: folderMove.thread.title.trim() || gt`Thread`,
-        threadKey: entityThreadKey({
-          environmentId: folderMove.thread.environmentId,
-          threadId: folderMove.thread.id,
-        }),
         count: 1,
       });
       return true;
@@ -2502,8 +2477,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     moveThreadContextDragGhost(point, {
       title,
       count: threads.length,
-      groupId: group?.id,
-      threadKey: threadRef ? entityThreadKey(threadRef) : undefined,
     });
     return true;
   };
@@ -2675,9 +2648,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!checkThreadOperations(targets, undefined, messages)) return;
     const refs = targets.map((member) => scopeThreadRef(member.environmentId, member.id));
     if (outline.section === "pinned") {
-      const confirmation = requestThreadGroupUnpinConfirmation(
-        mask.group(outline.group.name, outline.group.id),
-      );
+      const confirmation = requestThreadGroupUnpinConfirmation(outline.group.name);
       runSidebarBatch("Unpinned", refs, (ref, movement) =>
         attemptUnpin(ref, confirmation, movement),
       );
@@ -2935,10 +2906,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const listMotionAnimate = dragState === null && sidebarListItems.length + draftIds.length > 0;
   // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
-  // A privacy change must also discard exiting DOM clones carrying the old labels.
   const shelfLayoutKey = [
-    mask.enabled,
-    mask.maskPaths,
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
@@ -3617,10 +3585,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ? buildGroupMenuItems(
                     {
                       grouped: selectedThreads.some((thread) => thread.group),
-                      groups: groups.map((group) => ({
-                        ...group,
-                        name: mask.group(group.name, group.id),
-                      })),
+                      groups,
                       disabled: !canOperateThreads(selectedThreads),
                     },
                     messages,
@@ -3893,7 +3858,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
-                branch: thread.branch ? mask.branch(thread.branch) : null,
+                branch: thread.branch ?? null,
                 isPinned,
                 isSettled,
                 isSnoozed,

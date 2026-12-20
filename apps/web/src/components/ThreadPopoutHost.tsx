@@ -1,7 +1,5 @@
 import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
@@ -37,7 +35,6 @@ import {
   type ThreadPopout,
 } from "../threadPopoutStore";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
-import { canTogglePrivacyFromKey } from "./privacyShortcuts";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import { QuitHoldOverlay } from "./QuitHoldOverlay";
 import { Button } from "./ui/button";
@@ -105,7 +102,7 @@ function startPopoutWindow(view: Window): () => void {
     moveWorkspaceFocus(direction, undefined, view.document);
   };
   const revealAndDispatch =
-    (command: "recap.toggle" | "workspace.toggleZen" | "sidebar.toggleBoringMultiline") =>
+    (command: "workspace.toggleZen" | "sidebar.toggleBoringMultiline") =>
     (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -122,15 +119,6 @@ function startPopoutWindow(view: Window): () => void {
       {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
-        ...(RECAP_AND_PLAN_BOARD_DEFERRED
-          ? {}
-          : { "recap.toggle": revealAndDispatch("recap.toggle") }),
-        "privacy.toggle": (event) => {
-          if (!canTogglePrivacyFromKey(event)) return false;
-          event.preventDefault();
-          event.stopPropagation();
-          if (!event.repeat && !event.isComposing) dispatchMenuAction("privacy.toggle");
-        },
         "sidebar.toggleBoringMultiline": revealAndDispatch("sidebar.toggleBoringMultiline"),
         "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
         "project.addLocal": (event) => {
@@ -154,7 +142,6 @@ function startPopoutWindow(view: Window): () => void {
 }
 
 function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
-  const mask = usePrivacyMask();
   const { threadRef, ChatView } = popout;
   const router = useRouter();
   const [popoutRouter] = useState(() => createPopoutRouter(router));
@@ -196,9 +183,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>
-        {broadcasting ? APP_DISPLAY_NAME : shell && mask.thread(shell.title, threadKey(threadRef))}
-      </title>
+      <title>{broadcasting ? APP_DISPLAY_NAME : shell?.title}</title>
       <RouterContextProvider router={popoutRouter}>
         <OwnerWindowContext value={popout.window}>
           <PortalContainerContext value={popout.popups}>

@@ -87,10 +87,6 @@ describe("RPC authorization scopes", () => {
     }
   });
 
-  it("requires filesystem read access for project plans", () => {
-    expect(requiredScopeForRpcMethod(WS_METHODS.plansGetBoard)).toBe(AuthFilesystemReadScope);
-  });
-
   it("lets readers list local TCP ports", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.previewListLocalTcpPorts)).toBe(
       AuthOrchestrationReadScope,
@@ -143,57 +139,6 @@ it("requires operate permission for tool updates even alongside a read-only chec
   );
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
-
-it.effect("authorizes recap reads and generation independently", () =>
-  Effect.gen(function* () {
-    const tested = [WS_METHODS.recapGet, WS_METHODS.recapRefresh] as const;
-    const group = WsRpcGroup.omit(
-      ...[...WsRpcGroup.requests.keys()].filter(
-        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
-          !(tested as ReadonlyArray<string>).includes(tag),
-      ),
-    );
-    const target = { threadId: ThreadId.make("thread"), runId: RunId.make("run") };
-    const entry = {
-      ...target,
-      messageId: null,
-      messageUpdatedAt: null,
-      source: "empty",
-      generationState: "ready",
-      excerpt: "",
-      headline: null,
-      highlights: [],
-      askSummary: null,
-      needsDecision: false,
-    } as const;
-    const client = (
-      scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
-    ) =>
-      RpcTest.makeClient(group).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            group.toLayerHandler(WS_METHODS.recapGet, () => Effect.succeed({ entries: [entry] })),
-            group.toLayerHandler(WS_METHODS.recapRefresh, () => Effect.succeed({ entry })),
-            RpcAuthorization.layer([scope]),
-          ),
-        ),
-      );
-    const reader = yield* client(AuthOrchestrationReadScope);
-    const operator = yield* client(AuthOrchestrationOperateScope);
-    expect(yield* reader[WS_METHODS.recapGet]({ targets: [target] })).toEqual({ entries: [entry] });
-    expect(yield* reader[WS_METHODS.recapRefresh](target).pipe(Effect.flip)).toMatchObject({
-      _tag: "EnvironmentAuthorizationError",
-      requiredPermission: AuthOrchestrationOperateScope,
-    });
-    expect(yield* operator[WS_METHODS.recapRefresh](target)).toEqual({ entry });
-    expect(
-      yield* operator[WS_METHODS.recapGet]({ targets: [target] }).pipe(Effect.flip),
-    ).toMatchObject({
-      _tag: "EnvironmentAuthorizationError",
-      requiredPermission: AuthOrchestrationReadScope,
-    });
-  }),
-);
 
 describe("RPC scope middleware", () => {
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;

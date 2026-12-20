@@ -15,7 +15,6 @@ import {
   findStepFromShortcut,
   formatShortcutLabel,
   isZenModeToggleShortcut,
-  isRecapToggleShortcut,
   isRichTextBoldShortcut,
   isRichTextFormattingShortcut,
   isSidebarToggleShortcut,
@@ -899,49 +898,19 @@ describe("composer and pull request shortcuts", () => {
     }
   });
 
-  it("binds privacy to Hyper+H on macOS and retires the old shortcuts", () => {
-    for (const [key, code] of [
-      ["Ó", "KeyH"],
-      ["˙", "KeyH"],
-      ["H", "KeyH"],
-    ] as const) {
-      const chord = event({
-        key,
-        code,
-        metaKey: true,
-        ctrlKey: true,
-        altKey: true,
-        shiftKey: true,
-      });
-      assert.strictEqual(
-        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
-          platform: "MacIntel",
-          context: { terminalFocus: true },
-        }),
-        "privacy.toggle",
-      );
-      assert.notEqual(
-        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux" }),
-        "privacy.toggle",
-      );
-    }
-    for (const key of ["i", "u"]) {
-      const chord = event({
-        key,
-        code: "Key" + key.toUpperCase(),
-        metaKey: true,
-        ctrlKey: true,
-        altKey: true,
-        shiftKey: true,
-      });
-      assert.isFalse(
-        isRecapToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
-      );
-      assert.notEqual(
-        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
-        "thread.toggleRead",
-      );
-    }
+  it("leaves retired Hyper+U unbound", () => {
+    const chord = event({
+      key: "u",
+      code: "KeyU",
+      metaKey: true,
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    });
+    assert.notEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
+      "thread.toggleRead",
+    );
   });
 
   it("resolves Hyper+M in terminal focus for macOS two-line folder rows", () => {

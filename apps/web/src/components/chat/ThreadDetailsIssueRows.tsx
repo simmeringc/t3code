@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@t3tools/contracts";
 import { formatCount } from "@t3tools/shared/usageFormat";
 import { useGT, useLocale, plural, part } from "gt-react";
@@ -57,8 +56,7 @@ function LinkedIssueRow({
   const trackerPresentation = issueTrackerPresentation(link.tracker);
   const state = detail === null ? null : issueStatePresentation(detail.state);
   const Icon = state?.Icon ?? IssueGlyph.issue;
-  const mask = usePrivacyMask();
-  const title = mask.issue(detail?.title ?? link.title, link.url);
+  const title = detail?.title ?? link.title;
   const anchorProps = {
     href: link.url,
     target: "_blank",
@@ -156,7 +154,7 @@ function LinkedIssueRow({
               <PullRequestActorLabel actor={detail.author} tooltip={false} />
             ) : null}
             {trackerIcon}
-            <span className="truncate">{mask.repo(link.scope)}</span>
+            <span className="truncate">{link.scope}</span>
           </>
         }
         updatedAt={detail?.updatedAt ?? link.linkedAt}

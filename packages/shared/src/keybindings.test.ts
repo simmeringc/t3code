@@ -19,7 +19,6 @@ import {
 
 it("matches shifted Option glyphs to the physical Hyper shortcuts on macOS", () => {
   for (const [key, code, command] of [
-    ["Ó", "KeyH", "privacy.toggle"],
     ["Â", "KeyM", "sidebar.toggleBoringMultiline"],
     ["˛", "KeyX", "thread.toggleRead"],
   ] as const) {

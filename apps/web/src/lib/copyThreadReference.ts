@@ -1,8 +1,5 @@
-import type { PrivacyMasker } from "@t3tools/shared/privacyMask";
-import { getPrivacyMasker } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
@@ -58,32 +55,6 @@ export interface ActiveReferenceCopyTarget {
   readonly paletteSearchTerms: ReadonlyArray<string>;
   readonly successTitle: string;
   readonly failureTitle: string;
-}
-
-export function privacyCopyDescription(
-  target: ActiveReferenceCopyTarget | ThreadReferenceCopyTarget,
-  mask: PrivacyMasker,
-) {
-  switch (target.kind) {
-    case "file":
-    case "folder":
-      return mask.path(target.description);
-    case "thread": {
-      const source = target.fragment?.source;
-      return mask.thread(
-        target.description,
-        source?.threadId
-          ? threadKey({ environmentId: source.environmentId, threadId: source.threadId })
-          : undefined,
-      );
-    }
-    case "browser-url":
-    case "pull-request":
-    case "issue":
-      return mask.url(target.description);
-    default:
-      return target.description;
-  }
 }
 
 export interface ResolveActiveReferenceCopyTargetInput {
@@ -399,7 +370,7 @@ export async function copyActiveReference(
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );
     if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, privacyCopyDescription(target, getPrivacyMasker()));
+      showCopySuccessToast(target.successTitle, target.description);
     }
   } catch (error) {
     console.error(error);
@@ -438,7 +409,7 @@ export async function copyThreadReference(
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );
     if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, privacyCopyDescription(target, getPrivacyMasker()));
+      showCopySuccessToast(target.successTitle, target.description);
     }
   } catch (error) {
     console.error(error);

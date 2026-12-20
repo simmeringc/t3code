@@ -16,7 +16,6 @@ import { textDirection } from "~/textDirection";
 /** The Edit group fields. `onIconChange` gets null while the draft is not a valid icon. */
 export default function ThreadGroupIconEditor(props: {
   name: string;
-  readOnlyName: boolean;
   onNameChange: (name: string) => void;
   fallbackName: string;
   icon: ProjectIconOverride | null | undefined;
@@ -29,11 +28,10 @@ export default function ThreadGroupIconEditor(props: {
     <div className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="thread-group-name">
-          {props.readOnlyName ? <T>Name (hidden in privacy mode)</T> : <T>Name</T>}
+          <T>Name</T>
         </Label>
         <Input
           id="thread-group-name"
-          readOnly={props.readOnlyName}
           autoFocus
           value={props.name}
           maxLength={80}

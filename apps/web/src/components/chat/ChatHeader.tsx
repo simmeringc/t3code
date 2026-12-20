@@ -1,5 +1,3 @@
-import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { getPrivacyMasker, usePrivacyMask } from "~/hooks/usePrivacyMask";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -101,27 +99,17 @@ export const ChatHeader = memo(function ChatHeader({
   startRenameRef,
 }: ChatHeaderProps) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
-  const activeThreadTitle = mask.thread(originalTitle, threadKey(activeThreadRef));
-  const activeThreadLinkOrigin = origin && mask.environment(origin);
-  const parentThreadLink = parent && {
-    ...parent,
-    title: mask.thread(
-      parent.title,
-      threadKey(scopeThreadRef(activeThreadEnvironmentId, parent.threadId)),
-    ),
-  };
+  const activeThreadTitle = originalTitle;
+  const activeThreadLinkOrigin = origin;
+  const parentThreadLink = parent;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
   const activeProjectName = activeProject
     ? activeProject.isScratch
       ? gt`No project`
-      : mask.project(
-          resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings),
-          projectKey({ environmentId: activeProject.environmentId, projectId: activeProject.id }),
-        )
+      : resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
     : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -143,15 +131,13 @@ export const ChatHeader = memo(function ChatHeader({
   } | null>(null);
   if (
     renaming !== null &&
-    (mask.enabled ||
-      renaming.threadId !== activeThreadId ||
+    (renaming.threadId !== activeThreadId ||
       renaming.environmentId !== activeThreadEnvironmentId ||
       !canOperateThread)
   ) {
     setRenaming(null);
   }
   const renamingTitle =
-    !mask.enabled &&
     canOperateThread &&
     renaming?.threadId === activeThreadId &&
     renaming.environmentId === activeThreadEnvironmentId
@@ -201,10 +187,6 @@ export const ChatHeader = memo(function ChatHeader({
   const renameCommittedRef = useRef(false);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
-    if (getPrivacyMasker().enabled) {
-      toastManager.add({ type: "info", title: gt`Disabled while privacy mode is on` });
-      return;
-    }
     if (
       renamingTitle !== null ||
       !isServerThread ||
@@ -235,7 +217,6 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const commitRename = (title: string) => {
     setRenaming(null);
-    if (getPrivacyMasker().enabled) return;
     if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
     const resolution = resolveRenameCommit({
       title,

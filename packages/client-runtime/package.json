@@ -416,14 +416,6 @@
       "types": "./src/state/threadContextSummaries.ts",
       "default": "./src/state/threadContextSummaries.ts"
     },
-    "./state/plan-board": {
-      "types": "./src/state/planBoard.ts",
-      "default": "./src/state/planBoard.ts"
-    },
-    "./state/recap": {
-      "types": "./src/state/recap.ts",
-      "default": "./src/state/recap.ts"
-    },
     "./state/preview": {
       "types": "./src/state/preview.ts",
       "default": "./src/state/preview.ts"

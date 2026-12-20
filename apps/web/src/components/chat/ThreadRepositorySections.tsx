@@ -1,4 +1,3 @@
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import {
   addableTaskFolderRepositories,
   pinnableThreadRepositories,
@@ -99,12 +98,11 @@ const RepositorySection = memo(function RepositorySection(props: {
   const bodyId = `thread-repository-${props.sectionKey}`;
   const gt = useGT();
   const formatDiffTotal = useDiffTotalFormat();
-  const mask = usePrivacyMask();
 
   return (
     <div
       role="group"
-      aria-label={gt`Repository ${{ name: mask.repo(props.name) }}`}
+      aria-label={gt`Repository ${{ name: props.name }}`}
       data-thread-details-repository-overflow={props.overflow || undefined}
       className="flex flex-col"
     >
@@ -125,17 +123,15 @@ const RepositorySection = memo(function RepositorySection(props: {
           aria-hidden
         />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span dir={textDirection(mask.repo(props.name))} className="min-w-0 max-w-2/3 truncate">
-            {mask.repo(props.name)}
+          <span dir={textDirection(props.name)} className="min-w-0 max-w-2/3 truncate">
+            {props.name}
           </span>
           <span className="min-w-0 flex-1 truncate font-normal text-muted-foreground">
             {summary === null
               ? (status.error ?? "")
               : !summary.isRepository
                 ? gt`Not a Git repository`
-                : summary.branch
-                  ? mask.branch(summary.branch)
-                  : gt`Detached HEAD`}
+                : (summary.branch ?? gt`Detached HEAD`)}
           </span>
           {summary?.isRepository ? (
             <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums">
@@ -166,7 +162,7 @@ const RepositorySection = memo(function RepositorySection(props: {
         <div id={bodyId} className="flex flex-col ps-4">
           {props.showActions ? (
             <GitActionsControl
-              target={{ key: props.sectionKey, cwd: props.cwd, name: mask.repo(props.name) }}
+              target={{ key: props.sectionKey, cwd: props.cwd, name: props.name }}
               threadRef={props.threadRef}
               owner={props.owner}
               showChanges={false}
@@ -208,7 +204,6 @@ function OtherRepositoryItems(props: {
     }),
   );
   const gt = useGT();
-  const mask = usePrivacyMask();
   if (folders.data === null) {
     return (
       <MenuItem disabled>
@@ -239,9 +234,7 @@ function OtherRepositoryItems(props: {
   return repositories.map((repository) => (
     <MenuItem key={repository.repositoryPath} onClick={() => props.onPick(repository)}>
       <FolderGitIcon />
-      <MenuItemLabel dir={textDirection(repository.name)}>
-        {mask.repo(repository.name)}
-      </MenuItemLabel>
+      <MenuItemLabel dir={textDirection(repository.name)}>{repository.name}</MenuItemLabel>
     </MenuItem>
   ));
 }
@@ -273,7 +266,6 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
   });
   const [addingName, setAddingName] = useState<string | null>(null);
   const gt = useGT();
-  const mask = usePrivacyMask();
 
   const { taskFolder } = props;
   const sections = threadRepositorySections({
@@ -298,7 +290,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: m(msg`Could not add ${{ name: mask.repo(repository.name) }}`),
+          title: m(msg`Could not add ${{ name: repository.name }}`),
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -367,7 +359,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
             <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
               {addingName === null
                 ? gt`Other repositories...`
-                : gt`Adding a worktree of ${{ name: mask.repo(addingName) }}...`}
+                : gt`Adding a worktree of ${{ name: addingName }}...`}
             </span>
           </MenuTrigger>
           <MenuPopup align="start">

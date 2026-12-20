@@ -1,6 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
-import { projectKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type {
   EditorId,
   EnvironmentId,
@@ -25,7 +22,6 @@ import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsCiPanel } from "./ThreadDetailsCiPanel";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
-import { ThreadDetailsProjectPlan } from "./ThreadDetailsProjectPlan";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
@@ -116,10 +112,6 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 );
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
-  const mask = usePrivacyMask();
-  const planBoardEnabled = useClientSettings(
-    (s) => !RECAP_AND_PLAN_BOARD_DEFERRED && s.planBoardEnabled,
-  );
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -184,9 +176,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={`${planBoardEnabled}:${order.join()}:${THREAD_DETAILS_ITEMS.filter(
-        (item) => visible[item.id],
-      )
+      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
         .join()}`}
       onContextMenu={(event) => {
@@ -305,7 +295,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 showActions={visible.gitActions}
                 showChanges={visible.changes}
                 gitCwd={props.gitCwd}
-                name={mask.project(props.activeProjectName ?? "", projectKey(props))}
+                name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}
                 activeThreadRef={activeThreadRef}
                 {...(props.draftId ? { draftId: props.draftId } : {})}
@@ -343,19 +333,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadAutomationsPanel
                 environmentId={props.environmentId}
                 threadId={props.threadId}
-              />
-            ) : null,
-          projectPlan:
-            density === "full" &&
-            !props.draftId &&
-            planBoardEnabled &&
-            visible.projectPlan &&
-            project &&
-            scratchWorkspaceRoot !== undefined &&
-            !isScratchProject(project, scratchWorkspaceRoot) ? (
-              <ThreadDetailsProjectPlan
-                environmentId={props.environmentId}
-                projectId={props.projectId}
               />
             ) : null,
           relationships:

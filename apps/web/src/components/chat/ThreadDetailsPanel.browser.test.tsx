@@ -472,30 +472,6 @@ it("lists a linked issue when the project root is not a repository", async () =>
     .toBeInTheDocument();
 });
 
-it("hides deferred Plans even with saved preferences and preserves the row choice", async () => {
-  using stack = new DisposableStack();
-  const initial = getClientSettings();
-  stack.defer(() => __setClientSettingsForTests(initial));
-  const settings = {
-    ...initial,
-    threadDetailsItems: { projectPlan: true },
-    planBoardEnabled: true,
-  };
-  __setClientSettingsForTests(settings);
-  using fixture = setup({ workspaceRoot: "/repo", folder: "/repo" });
-  await using screen = await render(<Panel fixture={fixture} />);
-  const row = page.getByRole("button", { name: /^Project plan/ });
-  await expect.element(row).not.toBeInTheDocument();
-  __setClientSettingsForTests({ ...settings, planBoardEnabled: false });
-  await screen.rerender(<Panel fixture={fixture} worktreePath={null} />);
-  await expect.element(row).not.toBeInTheDocument();
-  expect(getClientSettings().threadDetailsItems.projectPlan).toBe(true);
-  __setClientSettingsForTests(settings);
-  state.workspaceRoot = SCRATCH_ROOT;
-  await screen.rerender(<Panel fixture={fixture} worktreePath="/scratch" />);
-  await expect.element(row).not.toBeInTheDocument();
-});
-
 it("only offers CI in full Git checkouts with a loaded, non-scratch project and a visible item", async () => {
   using stack = new DisposableStack();
   const initial = getClientSettings();

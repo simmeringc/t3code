@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import type { ClientSettings } from "@t3tools/contracts";
 import { arrayMove } from "@dnd-kit/sortable";
 import { msg } from "gt-react";
@@ -24,7 +23,6 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: true,
   },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
-  { id: "projectPlan", label: msg("Project plan"), defaultVisible: false },
   {
     id: "lineage",
     label: msg({ context: "thread details item: parent and child agents" })`Lineage`,
@@ -40,10 +38,6 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: false,
   },
 ] as const;
-
-export const AVAILABLE_THREAD_DETAILS_ITEMS = THREAD_DETAILS_ITEMS.filter(
-  (item) => !RECAP_AND_PLAN_BOARD_DEFERRED || item.id !== "projectPlan",
-);
 
 export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];
 export type ThreadDetailsVisibility = Readonly<Record<ThreadDetailsItemId, boolean>>;
@@ -92,9 +86,7 @@ export function setThreadDetailsItem(
 }
 
 export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibility) {
-  return AVAILABLE_THREAD_DETAILS_ITEMS.every(
-    (item) => visibility[item.id] === item.defaultVisible,
-  );
+  return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
 }
 
 // The card's movable blocks. A block in a group shares one section with group neighbors next to it.
@@ -114,7 +106,6 @@ export const THREAD_DETAILS_BLOCKS = [
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
   },
   { id: "automations", group: null, label: msg("Automations") },
-  { id: "projectPlan", group: null, label: msg("Project plan") },
   { id: "relationships", group: null, label: msg("Lineage and side chats") },
   { id: "tasks", group: null, label: msg("Agent tasks") },
   { id: "usage", group: null, label: msg("Usage limits") },

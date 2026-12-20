@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { useGT } from "gt-react";
 import { FolderTreeIcon, Rows2Icon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -9,7 +8,6 @@ import {
   type RefObject,
 } from "react";
 
-import { RecapSidebarHeaderButton } from "../recap/RecapSidebarHeaderButton";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
@@ -132,9 +130,6 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {!RECAP_AND_PLAN_BOARD_DEFERRED && (
-          <RecapSidebarHeaderButton Button={SidebarHeaderIconButton} />
-        )}
         {hasProjects || boringSidebarEnabled ? (
           <SidebarHeaderIconButton
             label={boringSidebarAriaLabel}

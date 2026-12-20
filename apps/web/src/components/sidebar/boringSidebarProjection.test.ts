@@ -6,7 +6,6 @@ import {
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
-import { createPrivacyMasker } from "@t3tools/shared/privacyMask";
 import * as DateTime from "effect/DateTime";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,8 +19,6 @@ import {
   groupAssignments,
   outlineRowStyle,
   projectBoringFolder,
-  sidebarGroupLabel,
-  sidebarThreadLabel,
 } from "./boringSidebarProjection";
 import { buildSidebarOutlines } from "./SidebarThreadGroup";
 
@@ -219,7 +216,7 @@ describe("Boring folder projection", () => {
       ...tail,
     ]);
   });
-  it("keeps icon tint, end rounding, privacy aliases and project icon visibility consistent", () => {
+  it("keeps icon tint, end rounding, and project icon visibility consistent", () => {
     const a = row("a", { group }),
       b = row("b", { group });
     const outline = projectBoringFolder(input([a, b])).outlines[0]!;
@@ -233,16 +230,6 @@ describe("Boring folder projection", () => {
       lastInGroup: true,
       hideProjectIcon: false,
     });
-    const mask = createPrivacyMasker({ enabled: true, maskPaths: true });
-    expect(sidebarGroupLabel(mask, outline.group)).toBe(mask.group(group.name, group.id));
-    expect(sidebarGroupLabel(mask, outline.group)).not.toBe(group.name);
-    expect(sidebarThreadLabel(mask, a)).not.toBe(a.title);
-    expect(sidebarThreadLabel(mask, a)).not.toBe(
-      sidebarThreadLabel(mask, { ...a, environmentId: remote }),
-    );
-    expect(sidebarThreadLabel(createPrivacyMasker({ enabled: false, maskPaths: false }), a)).toBe(
-      a.title,
-    );
   });
   it.each([null, manual])(
     "honors each machine and the client switch without changing membership (%o)",

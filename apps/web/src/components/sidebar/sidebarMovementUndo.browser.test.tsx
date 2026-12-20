@@ -63,7 +63,6 @@ function setup(stack: DisposableStack, persistent = true) {
     ...DEFAULT_CLIENT_SETTINGS,
     boringSidebarEnabled: true,
     boringSidebarFloatOnStateChange: false,
-    privacyModeEnabled: true,
     sidebarPersistentMovementUndo: persistent,
   });
   stack.use(vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel"));

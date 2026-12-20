@@ -1,4 +1,3 @@
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -141,7 +140,6 @@ export function BranchToolbarBranchSelector({
   composerTarget,
 }: BranchToolbarBranchSelectorProps) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const messages = useMessages();
   const composerFloatingLayerProps = useComposerMenuProps();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -785,7 +783,7 @@ export function BranchToolbarBranchSelector({
     {
       activeWorktreePath,
       effectiveEnvMode,
-      resolvedActiveBranch: resolvedActiveBranch && mask.branch(resolvedActiveBranch),
+      resolvedActiveBranch,
       resolvedActiveBranchIsRemote,
       startFromOrigin,
     },
@@ -864,9 +862,7 @@ export function BranchToolbarBranchSelector({
               </span>
             }
             description={
-              <span className="truncate text-muted-foreground text-xs">
-                {prReference && mask.repo(prReference)}
-              </span>
+              <span className="truncate text-muted-foreground text-xs">{prReference}</span>
             }
           />
         </ComboboxItem>
@@ -883,7 +879,7 @@ export function BranchToolbarBranchSelector({
         >
           <span className="truncate">
             <T>
-              Create new ref &quot;<Var>{mask.branch(newRefName)}</Var>&quot;
+              Create new ref &quot;<Var>{newRefName}</Var>&quot;
             </T>
           </span>
         </ComboboxItem>

@@ -1,6 +1,4 @@
 import { useDroppable } from "@dnd-kit/core";
-import { projectKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -74,10 +72,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const displayName = usePrivacyMask().project(
-    group.displayName,
-    projectKey({ environmentId: group.environmentId, projectId: group.id }),
-  );
+  const displayName = group.displayName;
   const [dragOver, setDragOver] = useState<Edge | null>(null);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =

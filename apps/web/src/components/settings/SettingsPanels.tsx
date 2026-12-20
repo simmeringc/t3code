@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -107,7 +106,6 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
-import { useRecapOverlayStore } from "../../state/recapOverlayStore";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -519,12 +517,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.ciStatusShowOtherRepos !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos
       ? [gt`Show other repos`]
       : []),
-    ...(settings.privacyModeEnabled !== DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled
-      ? [gt`Screen-share privacy mode`]
-      : []),
-    ...(settings.privacyModeMaskPaths !== DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths
-      ? [gt`Mask local paths & repo URLs`]
-      : []),
     ...(settings.zenModeScope !== DEFAULT_UNIFIED_SETTINGS.zenModeScope
       ? [gt`Zen mode scope`]
       : []),
@@ -571,27 +563,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.usageHeatmapRange !== DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange
       ? [gt`Activity heatmap range`]
       : []),
-    ...(RECAP_AND_PLAN_BOARD_DEFERRED
-      ? []
-      : [
-          ...(settings.recapSidebarBadgeEnabled !==
-          DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled
-            ? [gt`Recap sidebar badge`]
-            : []),
-          ...(settings.recapAiHighlightsEnabled !==
-          DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled
-            ? [gt`AI highlights in Recap`]
-            : []),
-          ...(settings.planBoardEnabled !== DEFAULT_UNIFIED_SETTINGS.planBoardEnabled
-            ? [gt`Plan board`]
-            : []),
-          ...(settings.planBoardInferWorktrees !== DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees
-            ? [gt`Infer worktrees from Git`]
-            : []),
-          ...(settings.recapPrewarmEnabled !== DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled
-            ? [gt`Prewarm Recap highlights`]
-            : []),
-        ]),
     ...(settings.livePortsShowOtherLocalPorts !==
     DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts
       ? [gt`Show other local ports in Servers`]
@@ -817,8 +788,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       ciStatusPollingEnabled: DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled,
       ciStatusShowDeployments: DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments,
       ciStatusShowOtherRepos: DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos,
-      privacyModeEnabled: DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled,
-      privacyModeMaskPaths: DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths,
       zenModeScope: DEFAULT_UNIFIED_SETTINGS.zenModeScope,
       zenModeFullScreen: DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen,
       zenModeExpandChat: DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat,
@@ -835,15 +804,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageActiveHoursStart: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart,
       usageActiveHoursEnd: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd,
       usageHeatmapRange: DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange,
-      ...(RECAP_AND_PLAN_BOARD_DEFERRED
-        ? {}
-        : {
-            planBoardEnabled: DEFAULT_UNIFIED_SETTINGS.planBoardEnabled,
-            planBoardInferWorktrees: DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees,
-            recapSidebarBadgeEnabled: DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled,
-            recapAiHighlightsEnabled: DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled,
-            recapPrewarmEnabled: DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled,
-          }),
       livePortsShowOtherLocalPorts: DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts,
       livePortsTcpDiscoveryEnabled: DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
       livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
@@ -1030,33 +990,6 @@ export function GeneralSettingsPanel() {
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
         <SidebarNavigationSettings />
-        {!RECAP_AND_PLAN_BOARD_DEFERRED && (
-          <SettingsRow
-            devicePreference
-            {...setting("recap-sidebar-badge")}
-            description={gt`Show the Recap button in the sidebar with the number of threads that need your attention.`}
-            resetAction={
-              settings.recapSidebarBadgeEnabled !==
-              DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset Recap sidebar badge to default`}
-                  onClick={() =>
-                    updateSettings({
-                      recapSidebarBadgeEnabled: DEFAULT_UNIFIED_SETTINGS.recapSidebarBadgeEnabled,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                checked={settings.recapSidebarBadgeEnabled}
-                onCheckedChange={(checked) => updateSettings({ recapSidebarBadgeEnabled: checked })}
-                aria-label={gt`Recap sidebar badge`}
-              />
-            }
-          />
-        )}
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}
@@ -1390,61 +1323,6 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
-          }
-        />
-        <SettingsRow
-          devicePreference
-          {...setting("privacy-mode")}
-          description={gt`Masks project names, repo slugs, branches, and thread titles in app chrome, window titles, and notifications.`}
-          status={
-            <T>
-              Privacy mode does not redact chat transcripts, tool or terminal output, raw code or
-              diffs, Preview pages, or server-side Pushover alerts.
-            </T>
-          }
-          resetAction={
-            settings.privacyModeEnabled !== DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset screen-share privacy mode to default`}
-                onClick={() =>
-                  updateSettings({
-                    privacyModeEnabled: DEFAULT_UNIFIED_SETTINGS.privacyModeEnabled,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.privacyModeEnabled}
-              onCheckedChange={(checked) => updateSettings({ privacyModeEnabled: checked })}
-              aria-label={gt`Screen-share privacy mode`}
-            />
-          }
-        />
-        <SettingsRow
-          devicePreference
-          {...setting("privacy-mode-mask-paths")}
-          description={gt`Also mask workspace and worktree paths, repo URLs, and links to pull requests and deployments.`}
-          resetAction={
-            settings.privacyModeMaskPaths !== DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset local path and repo URL masking to default`}
-                onClick={() =>
-                  updateSettings({
-                    privacyModeMaskPaths: DEFAULT_UNIFIED_SETTINGS.privacyModeMaskPaths,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              disabled={!settings.privacyModeEnabled}
-              checked={settings.privacyModeMaskPaths}
-              onCheckedChange={(checked) => updateSettings({ privacyModeMaskPaths: checked })}
-              aria-label={gt`Mask local paths & repo URLs`}
-            />
           }
         />
         <SettingsRow
@@ -2603,131 +2481,6 @@ export function ThreadsSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      {!RECAP_AND_PLAN_BOARD_DEFERRED && (
-        <SettingsSection
-          id="recap-and-plans"
-          title={gt`Recap & plans`}
-          headerAction={
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => useRecapOverlayStore.getState().openOverlay({ tab: "needs-you" })}
-              >
-                {gt`Open Recap`}
-              </Button>
-              {settings.planBoardEnabled && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => useRecapOverlayStore.getState().openOverlay({ tab: "plans" })}
-                >
-                  {gt`Open Plans`}
-                </Button>
-              )}
-            </div>
-          }
-        >
-          <SettingsRow
-            devicePreference
-            {...setting("recap-ai-highlights")}
-            description={gt`For finalized assistant replies longer than 240 characters, Recap sends up to 4,000 characters per reply to your Text generation model. If it’s unavailable, Recap automatically uses a fallback model. Turn this off to use only plain-text excerpts without calling a model.`}
-            resetAction={
-              settings.recapAiHighlightsEnabled !==
-              DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset AI highlights in Recap to default`}
-                  onClick={() =>
-                    updateSettings({
-                      recapAiHighlightsEnabled: DEFAULT_UNIFIED_SETTINGS.recapAiHighlightsEnabled,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                checked={settings.recapAiHighlightsEnabled}
-                onCheckedChange={(checked) => updateSettings({ recapAiHighlightsEnabled: checked })}
-                aria-label={gt`AI highlights in Recap`}
-              />
-            }
-          />
-          <SettingsRow
-            devicePreference
-            {...setting("recap-prewarm")}
-            description={gt`This device quietly requests highlights 30 seconds after a thread finishes if the reply is still unread, the window is visible, the connection is active, and you have permission to run the thread.`}
-            resetAction={
-              settings.recapPrewarmEnabled !== DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset Prewarm Recap highlights to default`}
-                  onClick={() =>
-                    updateSettings({
-                      recapPrewarmEnabled: DEFAULT_UNIFIED_SETTINGS.recapPrewarmEnabled,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                disabled={!settings.recapAiHighlightsEnabled}
-                checked={settings.recapPrewarmEnabled}
-                onCheckedChange={(checked) => updateSettings({ recapPrewarmEnabled: checked })}
-                aria-label={gt`Prewarm Recap highlights`}
-              />
-            }
-          />
-          <SettingsRow
-            devicePreference
-            {...setting("plan-board-enabled")}
-            description={gt`Show the Plans tab in Recap and allow the optional Project plan row in Thread details.`}
-            resetAction={
-              settings.planBoardEnabled !== DEFAULT_UNIFIED_SETTINGS.planBoardEnabled ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset Plan board to default`}
-                  onClick={() =>
-                    updateSettings({ planBoardEnabled: DEFAULT_UNIFIED_SETTINGS.planBoardEnabled })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                checked={settings.planBoardEnabled}
-                onCheckedChange={(checked) => updateSettings({ planBoardEnabled: checked })}
-                aria-label={gt`Plan board`}
-              />
-            }
-          />
-          <SettingsRow
-            devicePreference
-            {...setting("plan-board-infer-worktrees")}
-            description={gt`Show Git worktrees, branches and checkout status when a project has no plan files.`}
-            resetAction={
-              settings.planBoardInferWorktrees !==
-              DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset Infer worktrees from Git to default`}
-                  onClick={() =>
-                    updateSettings({
-                      planBoardInferWorktrees: DEFAULT_UNIFIED_SETTINGS.planBoardInferWorktrees,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <Switch
-                disabled={!settings.planBoardEnabled}
-                checked={settings.planBoardInferWorktrees}
-                onCheckedChange={(checked) => updateSettings({ planBoardInferWorktrees: checked })}
-                aria-label={gt`Infer worktrees from Git`}
-              />
-            }
-          />
-        </SettingsSection>
-      )}
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow
           serverScoped

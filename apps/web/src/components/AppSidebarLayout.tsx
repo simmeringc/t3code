@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -12,16 +11,13 @@ import {
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
-import { CommandCenterOverlay } from "./recap/CommandCenterOverlay";
 import {
   effectiveSidebarOpen,
   effectiveRightPanelOpen,
   effectiveTerminalOpen,
   useZenModeStore,
 } from "../zenModeStore";
-import { registerPrivacyShellCommands } from "./privacyShortcuts";
 import { registerZenShellCommands } from "./zenShortcuts";
-import { registerRecapShellCommands, useRecapQuietPrewarm } from "./recap/recapShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import {
@@ -357,9 +353,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     );
   };
   const disposers = [
-    registerPrivacyShellCommands(),
     registerZenShellCommands(),
-    ...(RECAP_AND_PLAN_BOARD_DEFERRED ? [] : [registerRecapShellCommands()]),
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
@@ -378,11 +372,6 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   return () => {
     for (const dispose of disposers) dispose();
   };
-}
-
-function RecapCommandCenter() {
-  useRecapQuietPrewarm();
-  return <CommandCenterOverlay />;
 }
 
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
@@ -617,7 +606,6 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        {!RECAP_AND_PLAN_BOARD_DEFERRED && <RecapCommandCenter />}
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

@@ -8,7 +8,7 @@ import {
   orderBoringFolderBlocks,
   type BoringFolderOrderOptions,
 } from "@t3tools/client-runtime/state/boring-folder-order";
-import { arrayElementsEqual, threadKey } from "@t3tools/client-runtime/state/entities";
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell as Thread } from "@t3tools/client-runtime/state/models";
 import {
   buildProjectGroups,
@@ -18,7 +18,6 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { listedThreadGroups, threadGroups } from "@t3tools/client-runtime/state/thread-groups";
 import { PROJECT_FOLDER_PREVIEW_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
-import type { PrivacyMasker } from "@t3tools/shared/privacyMask";
 import { groupIconColor } from "../../projectIconColors";
 import {
   threadGroupDestinations,
@@ -38,17 +37,6 @@ export interface SidebarOutline {
   readonly collapsed: boolean;
   readonly sharedWakeAt: string | null;
   readonly anchorKey?: string;
-}
-
-export function sidebarGroupLabel(mask: PrivacyMasker, group: ThreadGroup) {
-  return mask.group(group.name, group.id);
-}
-
-export function sidebarThreadLabel(
-  mask: PrivacyMasker,
-  thread: Pick<Thread, "title" | "id" | "environmentId">,
-) {
-  return mask.thread(thread.title, threadKey(scopeThreadRef(thread.environmentId, thread.id)));
 }
 
 function projectFolderResolver(

@@ -233,8 +233,7 @@ vi.mock("../components/ui/toast", () => ({
 }));
 vi.mock("./useHandleNewThread", () => ({ useNewThreadHandler: () => async () => {} }));
 vi.mock("./useSettings", () => ({
-  isClientSettingsHydrated: () => true,
-  getClientSettings: () => ({ privacyModeEnabled: false, privacyModeMaskPaths: true }),
+  getClientSettings: () => ({ sidebarPersistentMovementUndo: false }),
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       sidebarThreadSortOrder: "createdAt",

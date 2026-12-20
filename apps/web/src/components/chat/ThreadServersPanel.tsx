@@ -292,7 +292,6 @@ function ThreadServersList(props: ThreadServersPanelProps) {
     const destination = row.threadId;
     return (
       <LivePortRow
-        environmentId={environmentId}
         key={`${row.key}:${Boolean(stopTarget)}`}
         row={row}
         current={current}

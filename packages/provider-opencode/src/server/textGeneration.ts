@@ -24,7 +24,6 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generatePrContent",
   "generateBranchName",
   "generateThreadTitle",
-  "generateThreadRecap",
   "generateReviewGuide",
   "generateTranscriptionPostProcessing",
 ]);
@@ -232,12 +231,10 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
             client.session.create(
               {
                 title: `T3 Code ${input.operation}`,
-                // Zen free models need a tool, but recaps must never read the checkout.
+                // OpenCode Zen refuses free-model requests that carry no tools, so keep read.
                 permission: [
                   { permission: "*", pattern: "*", action: "deny" },
-                  ...(input.operation === "generateThreadRecap"
-                    ? []
-                    : [{ permission: "read", pattern: "*", action: "allow" as const }]),
+                  { permission: "read", pattern: "*", action: "allow" },
                 ],
               },
               { signal },

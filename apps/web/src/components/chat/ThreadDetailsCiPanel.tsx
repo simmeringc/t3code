@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { projectKey } from "@t3tools/client-runtime/state/entities";
 import type {
   CiGetRepoStatusResult,
   CiRerunFailedJobsResult,
@@ -16,7 +15,6 @@ import { use, useEffect, useImperativeHandle, useRef, useState, type Ref } from 
 
 import { useDocumentVisible } from "~/hooks/useDocumentVisible";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { ensureLocalApi } from "~/localApi";
@@ -294,19 +292,16 @@ function ThisRepo({
   includeDeployments: boolean;
 }) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const open = useOpenCiLink();
   const groups = branchGroups(status);
   return (
     <>
       <Hint>
-        {gt`This repo`} · {mask.repo(repository.fullName)}
+        {gt`This repo`} · {repository.fullName}
       </Hint>
       {groups.map(({ branch, runs }) => (
         <div key={branch}>
-          {branch && status.defaultBranch !== status.currentBranch && (
-            <Hint>{mask.branch(branch)}</Hint>
-          )}
+          {branch && status.defaultBranch !== status.currentBranch && <Hint>{branch}</Hint>}
           {runs.map((run) => (
             <Workflow
               key={`${repository.repositoryUrl}:${run.id}:${run.runAttempt}:${run.headSha}`}
@@ -324,7 +319,7 @@ function ThisRepo({
           {status.deployments.map((deployment) => {
             const url = deploymentLink(deployment);
             const host = url && new URL(url).host;
-            const name = mask.environment(deployment.environment);
+            const name = deployment.environment;
             const content = (
               <>
                 <span className="flex-1 truncate">{name}</span>
@@ -332,11 +327,7 @@ function ThisRepo({
               </>
             );
             return url ? (
-              <ThreadDetailsControl
-                key={deployment.id}
-                onClick={() => open(url)}
-                title={mask.url(url)}
-              >
+              <ThreadDetailsControl key={deployment.id} onClick={() => open(url)} title={url}>
                 {content}
                 {host === repository.host || host === "github.com" ? (
                   <GitHubLinkIcon />
@@ -366,7 +357,6 @@ function OtherRepos({
   refreshRef: Ref<{ forceRefresh: () => void }>;
 }) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const open = useOpenCiLink();
   const registry = use(RegistryContext);
   const allReposAtom = repoCiEnvironment.allReposStatus({
@@ -383,9 +373,9 @@ function OtherRepos({
   if (!query.data.repos.length) return <Hint>{gt`No other GitHub repos.`}</Hint>;
   return (
     <>
-      {query.data.repos.map(({ repository, projectId, projectTitle, latestRun, state }) => {
-        const project = mask.project(projectTitle, projectKey({ environmentId, projectId }));
-        const repo = mask.repo(repository.fullName);
+      {query.data.repos.map(({ repository, projectTitle, latestRun, state }) => {
+        const project = projectTitle;
+        const repo = repository.fullName;
         return (
           <ThreadDetailsControl
             key={repository.repositoryUrl}
@@ -417,17 +407,13 @@ function OtherRepos({
 
 function Workflow(props: RunProps) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const [open, setOpen] = useState(false);
   const { run } = props;
-  const workflow = mask.enabled ? gt`Workflow` : run.workflowName || run.name || gt`Workflow`;
+  const workflow = run.workflowName || run.name || gt`Workflow`;
   const label = gt`${{ workflow }} #${{ number: run.runNumber }}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<ThreadDetailsControl />}
-        title={mask.enabled ? label : run.displayTitle}
-      >
+      <PopoverTrigger render={<ThreadDetailsControl />} title={run.displayTitle}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <Status value={run.conclusion ?? run.status} />
       </PopoverTrigger>
@@ -440,7 +426,6 @@ function Workflow(props: RunProps) {
 
 function RunDetails({ checkout, repository, run, refresh, label }: RunProps & { label: string }) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const open = useOpenCiLink();
   const { environmentId } = checkout;
   const canRerun = useAtomValue(repoCiEnvironment.canRerunAtom(environmentId));
@@ -454,9 +439,7 @@ function RunDetails({ checkout, repository, run, refresh, label }: RunProps & { 
   return (
     <div className="space-y-2 text-xs wrap-anywhere">
       <PopoverTitle>{label}</PopoverTitle>
-      {!mask.enabled && run.displayTitle && (
-        <p className="text-muted-foreground">{run.displayTitle}</p>
-      )}
+      {run.displayTitle && <p className="text-muted-foreground">{run.displayTitle}</p>}
       {error ? (
         <p>{gt`Could not load jobs.`}</p>
       ) : !data ? (
@@ -464,10 +447,10 @@ function RunDetails({ checkout, repository, run, refresh, label }: RunProps & { 
       ) : (
         <>
           {!data.jobs.length && <p>{gt`No jobs yet.`}</p>}
-          {data.jobs.map((job, index) => (
+          {data.jobs.map((job) => (
             <div key={job.id}>
               <div className="flex justify-between gap-2">
-                <span>{mask.enabled ? gt`Job ${{ number: index + 1 }}` : job.name}</span>
+                <span>{job.name}</span>
                 <Status value={job.conclusion ?? job.status} />
               </div>
               {job.steps
@@ -477,7 +460,7 @@ function RunDetails({ checkout, repository, run, refresh, label }: RunProps & { 
                     key={step.number}
                     className="flex justify-between gap-2 ps-3 text-muted-foreground"
                   >
-                    <span>{mask.enabled ? gt`Step ${{ number: step.number }}` : step.name}</span>
+                    <span>{step.name}</span>
                     <Status value={step.conclusion ?? step.status} />
                   </div>
                 ))}
@@ -517,7 +500,6 @@ const outcomes = {
 function Rerun({ checkout, repository, run, refresh, label }: RunProps & { label: string }) {
   const gt = useGT();
   const m = useMessages();
-  const mask = usePrivacyMask();
   const rerun = useAtomCommand(repoCiEnvironment.rerunFailedJobs, { reportFailure: false });
   const [state, setState] = useState<
     "idle" | "confirm" | "pending" | CiRerunFailedJobsResult["outcome"]
@@ -552,11 +534,10 @@ function Rerun({ checkout, repository, run, refresh, label }: RunProps & { label
   return (
     <div className="space-y-2 border-t pt-2">
       <p>
-        {mask.repo(repository.fullName)} · {label}
+        {repository.fullName} · {label}
       </p>
       <p>
-        {run.headBranch ? mask.branch(run.headBranch) : gt`Unknown branch`} ·{" "}
-        <code>{run.headSha.slice(0, 7)}</code>
+        {run.headBranch ?? gt`Unknown branch`} · <code>{run.headSha.slice(0, 7)}</code>
       </p>
       <p>{gt`Re-running failed jobs may trigger deployments.`}</p>
       <div className="flex justify-end gap-2">

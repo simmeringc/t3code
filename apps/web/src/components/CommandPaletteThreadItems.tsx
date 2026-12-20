@@ -1,4 +1,3 @@
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
@@ -151,7 +150,6 @@ function useThreadActionItems(input: {
   readonly runThread: (thread: SidebarThreadSummary) => Promise<void>;
 }) {
   const { activeThread, runThread } = input;
-  const mask = usePrivacyMask();
   const messages = useMessages();
   const gt = useGT();
   const threads = usePaletteThreadShells();
@@ -192,13 +190,12 @@ function useThreadActionItems(input: {
           <ThreadCommandSubtitle
             project={projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(projectKey) ?? []}
-            projectTitle={projectTitle ? mask.project(projectTitle, projectKey) : null}
-            environmentLabel={mask.environment(
+            projectTitle={projectTitle ?? null}
+            environmentLabel={
               projectEnvironmentLocationById.get(thread.environmentId)?.label ??
-                gt({ context: "machine location" })`Remote`,
-              thread.environmentId,
-            )}
-            branch={thread.branch && mask.branch(thread.branch)}
+              gt({ context: "machine location" })`Remote`
+            }
+            branch={thread.branch}
             worktreePath={thread.worktreePath}
             isCurrent={
               thread.id === activeThread?.id && thread.environmentId === activeThread.environmentId

@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import {
   STATIC_KEYBINDING_COMMANDS,
   type ClientSettings,
@@ -390,9 +389,7 @@ export function buildKeybindingRows(
       previewLabels: [],
     });
   }
-  const rows = [...rowsById.values()].filter(
-    (row) => !RECAP_AND_PLAN_BOARD_DEFERRED || row.command !== "recap.toggle",
-  );
+  const rows = [...rowsById.values()];
 
   const rowsWithConflicts = rows.map((row) => {
     const conflicts = keybindingConflictLabels(
@@ -548,7 +545,6 @@ export function buildKeybindingCommandOptions(
   for (const binding of keybindings) {
     commands.add(binding.command);
   }
-  if (RECAP_AND_PLAN_BOARD_DEFERRED) commands.delete("recap.toggle");
   const labels = new Map<KeybindingCommand, string>();
   const label = (command: KeybindingCommand) => {
     const cached = labels.get(command);
@@ -574,9 +570,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.recent.next": msg("Recent Threads: Next"),
   "thread.recent.previous": msg("Recent Threads: Previous"),
   "sidebar.toggle": msg("Sidebar: Toggle"),
-  "privacy.toggle": msg("Toggle screen-share privacy mode"),
   "workspace.toggleZen": msg("Toggle Zen mode"),
-  "recap.toggle": msg("Toggle Recap Command Center"),
   "sidebar.toggleBoringMultiline": msg("Sidebar: Toggle Two-Line Folder Rows"),
   "sidebar.toggleBoring": msg("Sidebar: Toggle Boring Sidebar"),
   "navigation.back": msg("Navigation: Back"),

@@ -12,7 +12,7 @@ import {
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
   setThreadDetailsItem,
-  AVAILABLE_THREAD_DETAILS_ITEMS,
+  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
@@ -26,7 +26,7 @@ export function ThreadDetailsItemsMenuItems() {
         <MenuGroupLabel>
           <T>Show in thread details</T>
         </MenuGroupLabel>
-        {AVAILABLE_THREAD_DETAILS_ITEMS.map((item) => (
+        {THREAD_DETAILS_ITEMS.map((item) => (
           <MenuCheckboxItem
             key={item.id}
             checked={visibility[item.id]}

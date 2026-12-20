@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  isDefaultThreadDetailsVisibility,
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
@@ -32,7 +31,6 @@ describe("thread details items", () => {
     });
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
-    expect(visibility.projectPlan).toBe(false);
     expect(visibility.ciStatus).toBe(true);
     expect(visibility.servers).toBe(true);
     expect(visibility.gitActions).toBe(false);
@@ -77,17 +75,7 @@ describe("thread details items", () => {
       "repositories",
       "servers",
       "automations",
-      "projectPlan",
     ]);
-  });
-
-  it("ignores deferred plan visibility without ignoring available item changes", () => {
-    const saved = resolveThreadDetailsVisibility({
-      threadDetailsItems: { projectPlan: true },
-      threadDetailsUsageEnabled: false,
-    });
-    expect(isDefaultThreadDetailsVisibility(saved)).toBe(true);
-    expect(isDefaultThreadDetailsVisibility({ ...saved, servers: false })).toBe(false);
   });
 
   it("saves an order equal to the default as empty", () => {

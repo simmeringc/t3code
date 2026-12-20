@@ -453,14 +453,6 @@ import {
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import * as RepoCi from "./repoCi.ts";
-import { PlanBoardError, PlanBoardGetInput, PlanBoardGetResult } from "./planBoard.ts";
-import {
-  RecapError,
-  RecapGetInput,
-  RecapGetResult,
-  RecapRefreshInput,
-  RecapRefreshResult,
-} from "./recap.ts";
 import {
   ThreadContextSummariesInput,
   ThreadContextSummariesResult,
@@ -729,9 +721,6 @@ export const WS_METHODS = {
   ciGetRunJobs: "ci.getRunJobs",
   ciListAllReposStatus: "ci.listAllReposStatus",
   ciRerunFailedJobs: "ci.rerunFailedJobs",
-  plansGetBoard: "plans.getBoard",
-  recapGet: "recap.get",
-  recapRefresh: "recap.refresh",
   usageGetAnalytics: "usage.getAnalytics",
   threadContextSummaries: "orchestration.getThreadContextSummaries",
   serverRefreshUsageRates: "server.refreshUsageRates",
@@ -1398,24 +1387,6 @@ const WsCiRerunFailedJobsRpc = Rpc.make(WS_METHODS.ciRerunFailedJobs, {
   payload: RepoCi.CiRerunFailedJobsInput,
   success: RepoCi.CiRerunFailedJobsResult,
   error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
-});
-
-const WsPlansGetBoardRpc = Rpc.make(WS_METHODS.plansGetBoard, {
-  payload: PlanBoardGetInput,
-  success: PlanBoardGetResult,
-  error: Schema.Union([PlanBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsRecapGetRpc = Rpc.make(WS_METHODS.recapGet, {
-  payload: RecapGetInput,
-  success: RecapGetResult,
-  error: Schema.Union([RecapError, EnvironmentAuthorizationError]),
-});
-
-const WsRecapRefreshRpc = Rpc.make(WS_METHODS.recapRefresh, {
-  payload: RecapRefreshInput,
-  success: RecapRefreshResult,
-  error: Schema.Union([RecapError, EnvironmentAuthorizationError]),
 });
 
 const WsUsageGetAnalyticsRpc = Rpc.make(WS_METHODS.usageGetAnalytics, {
@@ -2961,9 +2932,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsCiGetRunJobsRpc,
   WsCiListAllReposStatusRpc,
   WsCiRerunFailedJobsRpc,
-  WsPlansGetBoardRpc,
-  WsRecapGetRpc,
-  WsRecapRefreshRpc,
   WsUsageGetAnalyticsRpc,
   WsThreadContextSummariesRpc,
   WsServerRefreshUsageRatesRpc,

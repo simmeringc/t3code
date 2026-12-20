@@ -16,7 +16,6 @@ import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -93,58 +92,6 @@ const layerEmptySourceControlRegistry = Layer.effect(
     ),
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
-
-const recap = {
-  headline: "Build passed.",
-  highlights: ["Tests passed."],
-  askSummary: null,
-  needsDecision: false,
-};
-
-it.effect("routes recaps to a configured text generator without an agent", () =>
-  Effect.gen(function* () {
-    const instanceId = ProviderInstanceId.make("router");
-    const service = yield* TextGeneration.make.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ProviderInstanceRegistry.layerEmpty,
-          TextGenerators.layer.pipe(
-            Layer.provide(FetchHttpClient.layer),
-            Layer.provide(NodeServices.layer),
-            Layer.provide(NodeCrypto.layer),
-          ),
-          layerEmptySourceControlRegistry,
-          ProviderInstallationGate.layer,
-        ).pipe(
-          Layer.provideMerge(
-            ServerSettings.layerTest({
-              textGenerators: {
-                [instanceId]: {
-                  kind: "openaiCompatible",
-                  baseUrl: "https://router.test/v1",
-                  apiKey: "test-key",
-                  enabled: true,
-                },
-              },
-            }),
-          ),
-        ),
-      ),
-    );
-    const result = yield* service
-      .generateThreadRecap({
-        cwd: "/tmp",
-        assistantReply: "The build and tests passed.",
-        modelSelection: { instanceId, model: "some/model" },
-      })
-      .pipe(
-        Effect.provideService(FetchHttpClient.Fetch, async () =>
-          Response.json({ choices: [{ message: { content: JSON.stringify(recap) } }] }),
-        ),
-      );
-    expect(result).toEqual(recap);
-  }),
 );
 
 const PREFLIGHT_PRIMARY_STATES = [
@@ -229,7 +176,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
         textGeneration: makeRecordingTextGeneration(
           calls,
-          JSON.stringify({ title: "Generated title", ...recap }),
+          JSON.stringify({ title: "Generated title" }),
         ),
       };
     });
@@ -268,29 +215,25 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
-    const input = {
-      cwd: "/tmp",
-      modelSelection:
-        primaryState === "disabled, thread default model cannot generate text"
-          ? threadDefault
-          : selection,
-      projectId,
-    };
     const generated = yield* service
-      .generateThreadTitle({ ...input, message: "hello", linkedContext: "" })
-      .pipe(Effect.exit);
-    const generatedRecap = yield* service
-      .generateThreadRecap({ ...input, assistantReply: "The build and tests passed." })
+      .generateThreadTitle({
+        cwd: "/tmp",
+        message: "hello",
+        linkedContext: "",
+        modelSelection:
+          primaryState === "disabled, thread default model cannot generate text"
+            ? threadDefault
+            : selection,
+        projectId,
+      })
       .pipe(Effect.exit);
     if (primaryState === "disabled, fallback disabled for project") {
       expect(Exit.isFailure(generated)).toBe(true);
-      expect(Exit.isFailure(generatedRecap)).toBe(true);
       expect(calls).toEqual([]);
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
-    expect(generatedRecap).toEqual(Exit.succeed(recap));
-    const expectedSelection =
+    expect(calls).toEqual([
       primaryState === "ready" || primaryState === "pending"
         ? selection
         : primaryState === "disabled, thread default model cannot generate text"
@@ -299,8 +242,8 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
               model:
                 DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
             }
-          : threadDefault;
-    expect(calls).toEqual([expectedSelection, expectedSelection]);
+          : threadDefault,
+    ]);
   }),
 );
 

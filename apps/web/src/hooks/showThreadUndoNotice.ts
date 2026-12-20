@@ -12,7 +12,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { getMessages, mSource, msg, plural, part, type Msg } from "gt-react";
 import { create } from "zustand";
-import { getPrivacyMasker } from "./usePrivacyMask";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { MessageResolver } from "../i18n/messages";
@@ -352,7 +351,7 @@ onMovementNotice((movement) => {
     const group = movement.editedGroup;
     const summary =
       movement.confirmation && group
-        ? m(msg`Undid edit to ${{ name: getPrivacyMasker().group(group.name, group.id) }}`)
+        ? m(msg`Undid edit to ${{ name: group.name }}`)
         : movementSummary(movement, m);
     const label = threadUndoLabel(appAtomRegistry.get(primaryServerKeybindingsAtom), m);
     announce(

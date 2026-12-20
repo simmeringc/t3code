@@ -27,8 +27,7 @@ export function limitSection(value: string, maxChars: number): string {
   return `${truncated}\n\n[truncated]`;
 }
 
-export function sliceWholeGraphemes(value: string, maxUnits: number): string {
-  if (value.length <= maxUnits) return value;
+function sliceWholeGraphemes(value: string, maxUnits: number): string {
   let result = "";
   for (const { segment } of graphemeSegmenter().segment(value)) {
     if (result.length + segment.length > maxUnits) break;

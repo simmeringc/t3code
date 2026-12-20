@@ -1,4 +1,3 @@
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -362,8 +361,6 @@ function RemoteSubagentRow(props: {
     title: childTitle ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
     isSubagent: true,
   });
-  const mask = usePrivacyMask();
-  const title = mask.thread(rawTitle, threadKey(childRef));
   const opener = useLinkedThreadOpener(props.parentRef, remoteChild, rawTitle);
   const trigger = useSideThreadTrigger();
   return (
@@ -391,9 +388,9 @@ function RemoteSubagentRow(props: {
           <span className="min-w-0 flex-1">
             <span
               className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
-              dir={textDirection(title)}
+              dir={textDirection(rawTitle)}
             >
-              {title}
+              {rawTitle}
             </span>
           </span>
           <span
@@ -401,7 +398,7 @@ function RemoteSubagentRow(props: {
           >
             <span className="truncate">
               <T>
-                on <Var>{mask.environment(remoteChild.label, remoteChild.environmentId)}</Var>
+                on <Var>{remoteChild.label}</Var>
               </T>
             </span>
             <span className="shrink-0 tabular-nums">
@@ -416,11 +413,11 @@ function RemoteSubagentRow(props: {
         </TooltipTrigger>
         <TooltipPopup side="left">
           <LineageTooltipContent
-            title={title}
+            title={rawTitle}
             hint={
               opener?.mode === "linked"
-                ? gt`Read the thread on ${{ label: mask.environment(remoteChild.label, remoteChild.environmentId) }}`
-                : gt`Open on ${{ label: mask.environment(remoteChild.label, remoteChild.environmentId) }}`
+                ? gt`Read the thread on ${{ label: remoteChild.label }}`
+                : gt`Open on ${{ label: remoteChild.label }}`
             }
           />
         </TooltipPopup>
@@ -448,10 +445,8 @@ function DelegatedFromRow(props: {
   const parentTitle = useQuietThreadShellSelector(parentRef, selectShellTitle);
   const readParent = useAtomCommand(threadTitlesRead);
   const [opening, setOpening] = useState(false);
-  const mask = usePrivacyMask();
-  const rawLabel = environment?.label ?? props.fallbackLabel;
-  const label = rawLabel && mask.environment(rawLabel, delegatedFrom.environmentId);
-  const title = mask.thread(parentTitle ?? delegatedFrom.title, threadKey(parentRef));
+  const label = environment?.label ?? props.fallbackLabel;
+  const title = parentTitle ?? delegatedFrom.title;
   // The parent may have been deleted there since delegation, and the shell can't
   // tell a deleted parent from one this client never loaded, so ask its environment.
   const openParent = async () => {
@@ -526,7 +521,7 @@ function DelegatedFromRow(props: {
                 ? label
                   ? gt`Delegated from ${{ label }}. Connect to it to open the parent thread.`
                   : gt`Delegated from a linked environment. Connect to it to open the parent thread.`
-                : gt`Open parent agent on ${{ label: mask.environment(environment.label, delegatedFrom.environmentId) }}`
+                : gt`Open parent agent on ${{ label: environment.label }}`
             }
           />
         </TooltipPopup>
@@ -542,7 +537,6 @@ export function ThreadRelationshipsPanel(props: {
   readonly showSideChats: boolean;
   readonly hideSubagents?: boolean | undefined;
 }) {
-  const mask = usePrivacyMask();
   const gt = useGT();
   const m = useMessages();
   const ref = scopeThreadRef(props.environmentId, props.threadId);
@@ -933,20 +927,12 @@ export function ThreadRelationshipsPanel(props: {
     }
   };
 
-  const rawParentTitle =
+  const parentTitle =
     mergeTargetThreadId === null
       ? null
       : isHiddenRelation(mergeTargetThreadId)
         ? null
         : (graph.nodes.get(mergeTargetThreadId)?.thread?.title ?? null);
-
-  const parentTitle =
-    rawParentTitle &&
-    mergeTargetThreadId &&
-    mask.thread(
-      rawParentTitle,
-      threadKey(scopeThreadRef(props.environmentId, mergeTargetThreadId)),
-    );
   const renderRelationshipRow = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
     const node = graph.nodes.get(threadId);
     // The family read is fresher than an archived snapshot's copy of an omitted child.
@@ -989,21 +975,18 @@ export function ThreadRelationshipsPanel(props: {
           ["pending", "running", "waiting"].includes(agent.nativeStatus))) &&
       agent.startedAt &&
       ["pending", "running", "waiting"].includes(agent.status);
-    const threadTitle = mask.thread(
-      relationshipThreadTitle({
-        title:
-          workflowGroup?.workflow.workflowName ??
-          // Fresher than an archived snapshot's copy.
-          (Object.hasOwn(resolvedThreadTitles, threadId)
-            ? resolvedThreadTitles[threadId]
-            : undefined) ??
-          childThread?.title ??
-          agent?.title ??
-          threadId,
-        isSubagent,
-      }),
-      threadKey(scopeThreadRef(props.environmentId, threadId)),
-    );
+    const threadTitle = relationshipThreadTitle({
+      title:
+        workflowGroup?.workflow.workflowName ??
+        // Fresher than an archived snapshot's copy.
+        (Object.hasOwn(resolvedThreadTitles, threadId)
+          ? resolvedThreadTitles[threadId]
+          : undefined) ??
+        childThread?.title ??
+        agent?.title ??
+        threadId,
+      isSubagent,
+    });
     const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
     const providerInstanceId =
       childSelection?.instanceId ?? agent?.providerInstanceId ?? childThread?.providerInstanceId;

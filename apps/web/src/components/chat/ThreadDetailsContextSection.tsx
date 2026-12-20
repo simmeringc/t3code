@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { canDetachThreadProviderSession } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   THREAD_CONTEXT_SUMMARY_MAX_IDS,
@@ -24,7 +23,6 @@ import {
 } from "lucide-react";
 import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDocumentVisible } from "../../hooks/useDocumentVisible";
-import { usePrivacyMask } from "../../hooks/usePrivacyMask";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
@@ -546,7 +544,6 @@ export function ThreadDetailsContextSection({
   readonly usage: ThreadDetailsUsageInput;
 }) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const trigger = useSideThreadTrigger();
@@ -743,9 +740,6 @@ export function ThreadDetailsContextSection({
       providers,
       fallbackLabel: gt`Agent`,
     });
-    const maskedTitle = item.childThreadId
-      ? mask.thread(item.title, threadKey(scopeThreadRef(environmentId, item.childThreadId)))
-      : item.title;
     const childId = item.childThreadId;
     const interactiveProps = childId
       ? trigger((intent) => openChildThread(childId, intent))
@@ -755,7 +749,7 @@ export function ThreadDetailsContextSection({
       <SubagentContextRow
         key={item.key}
         item={item}
-        title={maskedTitle}
+        title={item.title}
         modelDisplay={subagentModelDisplay}
         usage={subagentUsage}
         dimmed={dimmed}

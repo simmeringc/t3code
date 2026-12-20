@@ -1,6 +1,3 @@
-import { sidebarThreadLabel } from "./boringSidebarProjection";
-import { projectKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -361,7 +358,6 @@ function SidebarThreadTooltip({
   terminalProcessCount: number;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
-  const mask = usePrivacyMask();
   const worktreePath = thread.worktreePath?.trim();
   const previousProviderNames = thread.providerInstanceHistory
     .filter((instanceId) => instanceId !== modelInstanceId)
@@ -372,7 +368,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={sidebarThreadLabel(mask, thread)}
+        title={thread.title}
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -419,18 +415,13 @@ function SidebarThreadTooltip({
         {thread.branch ? (
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
-            <MiddleTruncate value={mask.branch(thread.branch)} className="flex" />
+            <MiddleTruncate value={thread.branch} className="flex" />
           </div>
         ) : null}
         {worktreePath ? (
           <div className="flex min-w-0 items-center gap-2">
             <FolderGit2Icon className="size-3 shrink-0 stroke-muted-foreground" />
-            <MiddleTruncate
-              value={formatWorktreePathForDisplay(
-                mask.path(worktreePath, projectKey(thread), project?.workspaceRoot),
-              )}
-              className="flex"
-            />
+            <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
           </div>
         ) : null}
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
@@ -1054,18 +1045,15 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
-function useSidebarLabels(
+function resolveSidebarLabels(
   thread: SidebarThreadSummary,
   props: Pick<SidebarThreadRowProps, "projectDisplayName" | "environmentLabel">,
 ) {
-  const mask = usePrivacyMask();
-  const displayTitle = sidebarThreadLabel(mask, thread);
-  const projectDisplayName =
-    props.projectDisplayName && mask.project(props.projectDisplayName, projectKey(thread));
-  const environmentLabel =
-    props.environmentLabel && mask.environment(props.environmentLabel, thread.environmentId);
-
-  return { mask, displayTitle, projectDisplayName, environmentLabel };
+  return {
+    displayTitle: thread.title,
+    projectDisplayName: props.projectDisplayName,
+    environmentLabel: props.environmentLabel,
+  };
 }
 
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
@@ -1093,11 +1081,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variant,
     variantAction,
   } = props;
-  const { mask, displayTitle, projectDisplayName, environmentLabel } = useSidebarLabels(
+  const { displayTitle, projectDisplayName, environmentLabel } = resolveSidebarLabels(
     thread,
     props,
   );
-  const isRenaming = props.isRenaming && !mask.enabled;
+  const isRenaming = props.isRenaming;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
@@ -1653,19 +1641,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       render={
         <span
           role="img"
-          aria-label={mask.branch(checkoutThread.branch)}
+          aria-label={checkoutThread.branch}
           className="inline-flex shrink-0 items-center"
         />
       }
       side="top"
-      label={mask.branch(checkoutThread.branch)}
+      label={checkoutThread.branch}
     >
       <GitBranchIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
     </SharedTooltipTrigger>
   ) : null;
   const worktreeIndicator = <ThreadWorktreeIndicator thread={checkoutThread} />;
   const branchName = checkoutThread.branch ? (
-    <MiddleTruncate value={mask.branch(checkoutThread.branch)} showTitle={false} />
+    <MiddleTruncate value={checkoutThread.branch} showTitle={false} />
   ) : null;
   const providerIcon = (
     <SidebarProviderStack
@@ -2479,7 +2467,10 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const thread =
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
-  const { displayTitle, projectDisplayName, environmentLabel } = useSidebarLabels(thread, props);
+  const { displayTitle, projectDisplayName, environmentLabel } = resolveSidebarLabels(
+    thread,
+    props,
+  );
   const accessibility = resolveSidebarRowAccessibility({
     title: displayTitle,
     statusLabel: null,

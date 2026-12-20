@@ -1,6 +1,4 @@
-import { sidebarGroupLabel, type SidebarOutline } from "./boringSidebarProjection";
-import { projectKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
+import type { SidebarOutline } from "./boringSidebarProjection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -292,8 +290,7 @@ export function SidebarThreadGroup(props: {
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
   const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
   const { environmentId } = members[0]!;
-  const mask = usePrivacyMask();
-  const groupName = sidebarGroupLabel(mask, group);
+  const groupName = group.name;
   const [menuOpen, setMenuOpen] = useState(false);
   // Right click opens the menu at the pointer; the ⋯ button opens it under the button.
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
@@ -534,12 +531,8 @@ export function SidebarThreadGroup(props: {
                     key={`${projectRef.environmentId}:${projectRef.projectId}`}
                     onClick={() => props.onNewThread(projectRef)}
                   >
-                    {mask.project(projectLabel, projectKey(projectRef))}
-                    {environmentLabel ? (
-                      <MenuItemDetail>
-                        {mask.environment(environmentLabel, projectRef.environmentId)}
-                      </MenuItemDetail>
-                    ) : null}
+                    {projectLabel}
+                    {environmentLabel ? <MenuItemDetail>{environmentLabel}</MenuItemDetail> : null}
                   </MenuItem>
                 ))}
               </MenuSubPopup>

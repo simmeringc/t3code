@@ -1,5 +1,3 @@
-import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   formatCount,
@@ -14,7 +12,7 @@ import { ArrowUpRightIcon } from "lucide-react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { cn } from "../../lib/utils";
-import { readThreadShell, useProjects } from "../../state/entities";
+import { readThreadShell } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
@@ -31,21 +29,6 @@ import {
 } from "./UsageAnalyticsSection.logic";
 import { TOKEN_TYPE_COLORS } from "./usageBreakdown";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
-
-// Usage aggregates by project ID or root, without an environment on the aggregate row.
-// Reuse the scoped alias when the ID identifies a single workspace.
-export function useUsageProjectLabel() {
-  const mask = usePrivacyMask();
-  const projects = useProjects();
-  const ids = new Map<string, string>();
-  if (mask.enabled) {
-    for (const { id, environmentId } of projects) {
-      ids.set(id, ids.has(id) ? id : projectKey({ environmentId, projectId: id }));
-    }
-  }
-  return (label: string, key: string) =>
-    key === "__unattributed__" ? label : mask.project(label, ids.get(key) ?? key);
-}
 
 type BreakdownProps<Fields extends keyof DashboardAnalytics = keyof DashboardAnalytics> = {
   analytics: Pick<DashboardAnalytics, Fields>;
@@ -100,7 +83,6 @@ export function UsageProjectBreakdownTable({
   metric,
   onProject,
 }: BreakdownProps<"projects" | "activeProjectKey">) {
-  const projectLabel = useUsageProjectLabel();
   const gt = useGT();
   const locale = useLocale();
   const cost = metric === "cost";
@@ -123,9 +105,7 @@ export function UsageProjectBreakdownTable({
         <tbody>
           {!analytics.projects.length && <EmptyRow columns={7} />}
           {rankUsage(analytics.projects, metric).map((row) => {
-            const label = row.unattributed
-              ? gt`Unattributed`
-              : projectLabel(row.label, row.projectKey);
+            const label = row.unattributed ? gt`Unattributed` : row.label;
             const selected = row.projectKey === analytics.activeProjectKey;
             const sortedProviders = row.providers
               .filter((p) => metricValue(p, metric) > 0)
@@ -403,7 +383,6 @@ export function UsageSessionBreakdownTable({
   const gt = useGT();
   const locale = useLocale();
   const navigate = useNavigate();
-  const mask = usePrivacyMask();
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-end text-sm whitespace-nowrap tabular-nums">
@@ -424,11 +403,7 @@ export function UsageSessionBreakdownTable({
         <tbody>
           {!analytics.sessions.length && <EmptyRow columns={8} />}
           {rankUsage(analytics.sessions, metric).map((row) => {
-            const { threadId, environmentId } = row;
-            const title = mask.thread(
-              row.title,
-              threadId ? threadKey({ environmentId, threadId }) : row.sessionId,
-            );
+            const { threadId, environmentId, title } = row;
             const provider = PROVIDER_PRESENTATION[row.provider];
             return (
               <tr
@@ -453,16 +428,7 @@ export function UsageSessionBreakdownTable({
                     aria-pressed={row.projectKey === analytics.activeProjectKey}
                     onClick={() => onProject(row.projectKey, row.projectLabel)}
                   >
-                    <span className="max-w-32 truncate">
-                      {row.projectKey === "__unattributed__"
-                        ? row.projectLabel
-                        : mask.project(
-                            row.projectLabel,
-                            row.projectId
-                              ? projectKey({ environmentId, projectId: row.projectId })
-                              : row.projectKey,
-                          )}
-                    </span>
+                    <span className="max-w-32 truncate">{row.projectLabel}</span>
                   </Button>
                 </td>
                 <td className="text-start">

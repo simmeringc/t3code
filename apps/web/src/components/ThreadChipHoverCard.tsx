@@ -1,7 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { Atom } from "effect/reactivity";
 import { CircleAlertIcon, GitBranchIcon } from "lucide-react";
@@ -33,13 +31,6 @@ export function ThreadChipHoverCard(props: {
 }) {
   const gt = useGT();
   const shell = useQuietThreadShell(props.threadRef);
-  const mask = usePrivacyMask();
-  const projectTitle = props.project
-    ? mask.project(
-        props.project.title,
-        projectKey({ environmentId: props.project.environmentId, projectId: props.project.id }),
-      )
-    : "";
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(
     shell?.environmentId ?? null,
   );
@@ -61,10 +52,7 @@ export function ThreadChipHoverCard(props: {
     : shell?.modelSelection.model.trim();
   return (
     <ThreadHoverCard
-      title={mask.thread(
-        props.title,
-        shell ? threadKey({ environmentId: shell.environmentId, threadId: shell.id }) : undefined,
-      )}
+      title={props.title}
       footer={
         supportsMultiplePullRequests && shell && shell.pullRequests.length > 0 ? (
           <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -84,15 +72,18 @@ export function ThreadChipHoverCard(props: {
             fallbackProjects={props.iconFallbacks}
             className="size-3 shrink-0"
           />
-          <div className="min-w-0 truncate text-foreground/75" dir={textDirection(projectTitle)}>
-            {projectTitle}
+          <div
+            className="min-w-0 truncate text-foreground/75"
+            dir={textDirection(props.project.title)}
+          >
+            {props.project.title}
           </div>
         </div>
       ) : null}
       {shell?.branch ? (
         <div className="flex min-w-0 items-center gap-2">
           <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
-          <MiddleTruncate value={mask.branch(shell.branch)} className="flex" />
+          <MiddleTruncate value={shell.branch} className="flex" />
         </div>
       ) : null}
       {provider && modelLabel ? (

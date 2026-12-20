@@ -136,8 +136,6 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as RepoCiService from "./sourceControl/RepoCiService.ts";
-import * as PlanBoardService from "./plans/PlanBoardService.ts";
-import * as ThreadRecapService from "./recap/ThreadRecapService.ts";
 import * as LocalTcpPortsService from "./preview/LocalTcpPortsService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
@@ -809,7 +807,6 @@ const layerServerRestart = Layer.effect(
 );
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-  ThreadRecapService.layer,
   AgentAwarenessRelay.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -981,7 +978,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = Layer.merge(PlanBoardService.layer, RepoCiService.layer).pipe(
+const layerRuntimeDependencies = RepoCiService.layer.pipe(
   Layer.provide(GitVcsDriver.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(

@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -71,9 +70,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",
-  "privacy.toggle",
   "workspace.toggleZen",
-  ...(RECAP_AND_PLAN_BOARD_DEFERRED ? [] : ["recap.toggle" as const]),
   "sidebar.toggleBoring",
   "sidebar.toggleBoringMultiline",
   "project.addLocal",
@@ -446,12 +443,10 @@ export function ReopenClosedViewShortcut() {
     void preview
       .setForwardedShortcuts(
         commands.flatMap((command) =>
-          effectiveShortcutsForCommand(keybindings, command, options)
-            .filter((shortcut) => command !== "privacy.toggle" || shortcut.key !== "escape")
-            .map((shortcut) => ({
-              command,
-              shortcut,
-            })),
+          effectiveShortcutsForCommand(keybindings, command, options).map((shortcut) => ({
+            command,
+            shortcut,
+          })),
         ),
       )
       .catch(() => undefined);

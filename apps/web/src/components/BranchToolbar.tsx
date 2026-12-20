@@ -1,4 +1,3 @@
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -258,7 +257,6 @@ const RunContextSelector = memo(function RunContextSelector({
   onAddToMachine,
 }: RunContextSelectorProps) {
   const gt = useGT();
-  const mask = usePrivacyMask();
   const m = useMessages();
   const [menuOpen, setMenuOpen] = useState(false);
   const setEnvironmentPinned = useSetEnvironmentPinned();
@@ -284,11 +282,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const workspaceLabel = forceNewWorktree
     ? resolveEnvModeLabel("worktree", m)
     : envModeLocked
-      ? resolveLockedWorkspaceLabel(
-          activeWorktreePath && mask.path(activeWorktreePath, undefined, workspaceRoot),
-          effectiveEnvMode,
-          m,
-        )
+      ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
       : effectiveEnvMode === "worktree"
         ? resolveEnvModeLabel("worktree", m)
         : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
@@ -299,9 +293,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const isLocked =
     envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
   const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
-  const machineLabel =
-    autoEnvironmentLabel ??
-    (activeEnvironment ? mask.environment(activeEnvironment.label, environmentId) : gt`Run on`);
+  const machineLabel = autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`;
   const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
   const panelLabel = isPanel ? gt`Run context: ${{ context }}` : undefined;
   const workspacePath =
@@ -320,9 +312,7 @@ const RunContextSelector = memo(function RunContextSelector({
         isPanel
           ? forceNewWorktree
             ? gt`Each model starts in its own worktree.`
-            : workspacePath
-              ? mask.path(workspacePath, undefined, workspaceRoot)
-              : workspaceLabel
+            : (workspacePath ?? workspaceLabel)
           : workspaceLabel
       }
     >
@@ -485,10 +475,10 @@ const RunContextSelector = memo(function RunContextSelector({
                         <span className="flex w-full min-w-0 items-center gap-1.5">
                           <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
                           <span className="min-w-0 flex-1 truncate" dir={textDirection(env.label)}>
-                            {mask.environment(env.label, env.environmentId)}
+                            {env.label}
                           </span>
                           <ProjectPinButton
-                            name={mask.environment(env.label, env.environmentId)}
+                            name={env.label}
                             pinned={env.pinned === true}
                             shortcutLabel={pinShortcutLabel}
                             onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
@@ -518,7 +508,7 @@ const RunContextSelector = memo(function RunContextSelector({
                         <span className="flex min-w-0 items-center gap-1.5">
                           <EnvironmentMachineIcon kind={target.machine} className="size-3" />
                           <span className="min-w-0 truncate" dir={textDirection(target.label)}>
-                            {mask.environment(target.label)}
+                            {target.label}
                           </span>
                         </span>
                       </MenuItem>
@@ -771,7 +761,6 @@ export const BranchToolbar = memo(function BranchToolbar({
   onEnvironmentChange,
   trailing,
 }: BranchToolbarProps) {
-  const mask = usePrivacyMask();
   const m = useMessages();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
@@ -947,14 +936,7 @@ export const BranchToolbar = memo(function BranchToolbar({
                 onAutoEnvironment={onAutoEnvironment}
                 envLocked={machineLocked}
                 environmentId={environmentId}
-                availableEnvironments={
-                  mask.enabled
-                    ? availableEnvironments.map((env) => ({
-                        ...env,
-                        label: mask.environment(env.label, env.environmentId),
-                      }))
-                    : availableEnvironments
-                }
+                availableEnvironments={availableEnvironments}
                 {...(showEnvironmentPicker ? { onEnvironmentChange } : {})}
                 {...(addTargets.length > 0 ? { onAddToMachine: () => onAddToMachine(null) } : {})}
               />

@@ -45,7 +45,6 @@ beforeEach(() => {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     sidebarManualProjectOrder: ["a", "b"],
-    privacyModeEnabled: true,
   });
   appAtomRegistry.ensureNode(connected).setInitialValue([thread.environmentId]);
   vi.spyOn(session, "readEnvironmentScope").mockReturnValue(true);
@@ -216,7 +215,7 @@ it("reverses group add, move, edit and ungroup in one checked frame per submissi
     if (group === edited) {
       await vi.advanceTimersByTimeAsync(0);
       expect(announcements.announce).toHaveBeenCalledWith(
-        expect.stringMatching(/^Undid edit to Group [0-9]+$/),
+        "Undid edit to Second",
         "thread-undo-notice",
       );
     }

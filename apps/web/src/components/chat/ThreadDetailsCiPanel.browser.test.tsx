@@ -127,7 +127,7 @@ const others: CiListAllReposStatusResult = {
 
 function setup(
   data: CiGetRepoStatusResult = status,
-  options: { privacy?: boolean; poll?: boolean; write?: boolean } = {},
+  options: { poll?: boolean; write?: boolean } = {},
 ) {
   const registry = AtomRegistry.make();
   const initial = getClientSettings();
@@ -136,8 +136,6 @@ function setup(
     ciStatusPollingEnabled: options.poll ?? false,
     ciStatusShowOtherRepos: true,
     ciStatusShowDeployments: true,
-    privacyModeEnabled: options.privacy ?? false,
-    privacyModeMaskPaths: true,
   });
   localStorage.removeItem(panelKey);
   localStorage.removeItem(otherKey);
@@ -429,36 +427,23 @@ it.each([
   expect(f.active.calls).toHaveBeenCalledOnce();
 });
 
-it("masks private labels and URLs, preserves external targets and hides unauthorized reruns", async () => {
+it("preserves external targets and hides unauthorized reruns", async () => {
   using f = setup(
     { ...status, defaultBranch: "private/main", defaultBranchRuns: [] },
-    { privacy: true, write: false },
+    { write: false },
   );
   await using screen = await render(f.panel());
   await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await screen.getByRole("button", { name: "Other repos" }).click();
   expect(screen.container.querySelectorAll("[data-github-link-icon]")).toHaveLength(2);
   expect(f.other.calls).toHaveBeenCalledOnce();
-  await screen.getByRole("button", { name: /Environment/ }).click();
+  await screen.getByRole("button", { name: /production/ }).click();
   expect(f.open).toHaveBeenCalledWith("https://private.example.org");
-  await screen.getByRole("button", { name: /Workflow #42/ }).click();
-  await expect.element(page.getByText("Step 1")).toBeVisible();
+  await screen.getByRole("button", { name: /CI #42/ }).click();
   await expect.element(page.getByRole("button", { name: "Re-run failed" })).not.toBeInTheDocument();
-  expect(document.body.innerText).not.toMatch(/private/i);
-  for (const node of document.querySelectorAll("[title],[aria-label]")) {
-    expect([node.getAttribute("title"), node.getAttribute("aria-label")].join(" ")).not.toMatch(
-      /private/i,
-    );
-  }
   await act(() => f.registry.set(f.write, true));
   await page.getByRole("button", { name: "Re-run failed" }).click();
   await expect.element(page.getByText(/abcdef0/)).toBeVisible();
-  expect(document.body.innerText).not.toMatch(/private/i);
-  for (const node of document.querySelectorAll("[title],[aria-label]")) {
-    expect([node.getAttribute("title"), node.getAttribute("aria-label")].join(" ")).not.toMatch(
-      /private/i,
-    );
-  }
   const runLink = page.getByRole("button", { name: "Open run on GitHub" });
   expect(runLink.element().querySelector("[data-github-link-icon]")).not.toBeNull();
   await runLink.click();

@@ -1,5 +1,3 @@
-import { PrivacyModeBannerPill } from "../PrivacyModeBannerPill";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -66,7 +64,6 @@ import { UsageActivityHeatmap } from "./UsageActivityHeatmap";
 import type { HeatmapRange } from "./UsageActivityHeatmap.logic";
 import {
   UsageProviderBreakdownCard,
-  useUsageProjectLabel,
   UsageTokenComposition,
   UsageModelDeltaBadge,
   UsageProjectBreakdownTable,
@@ -214,8 +211,6 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
-  const mask = usePrivacyMask();
-  const projectLabel = useUsageProjectLabel();
   const navigate = useNavigate();
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -258,20 +253,12 @@ export function UsagePage() {
   const isPast24Hours = windowDays === 1;
   const {
     merged: answeredUsage,
-    environments: rawEnvironments,
-    selectedEnvironments: rawSelected,
+    environments,
+    selectedEnvironments,
     shown,
     isPartial,
     refresh,
   } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
-  const environments = rawEnvironments.map((e) => ({
-    ...e,
-    label: mask.environment(e.label, e.environmentId),
-  }));
-  const selectedEnvironments = rawSelected.map((e) => ({
-    ...e,
-    label: mask.environment(e.label, e.environmentId),
-  }));
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -497,10 +484,10 @@ export function UsagePage() {
           <Button
             variant="secondary"
             size="xs-pill"
-            aria-label={gt`Clear project filter ${{ project: projectLabel(project.label, project.key) }}`}
+            aria-label={gt`Clear project filter ${{ project: project.label }}`}
             onClick={() => setProject(null)}
           >
-            <span className="max-w-40 truncate">{gt`Project: ${{ project: projectLabel(project.label, project.key) }}`}</span>
+            <span className="max-w-40 truncate">{gt`Project: ${{ project: project.label }}`}</span>
             <XIcon aria-hidden />
           </Button>
         </div>
@@ -639,7 +626,6 @@ export function UsagePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
-          <PrivacyModeBannerPill keybindings={keybindings} />
           <AppRouteModalClose />
         </header>
 
@@ -686,7 +672,7 @@ export function UsagePage() {
                   </p>
                 )}
                 {project && (
-                  <p className="text-xs text-muted-foreground">{gt`Insights, activity, models and sessions show ${{ project: projectLabel(project.label, project.key) }}. Providers, totals, time breakdown and model details cover all projects.`}</p>
+                  <p className="text-xs text-muted-foreground">{gt`Insights, activity, models and sessions show ${{ project: project.label }}. Providers, totals, time breakdown and model details cover all projects.`}</p>
                 )}
                 <UsageActivityHeatmap
                   analytics={analyticsView.analytics}
@@ -1376,7 +1362,6 @@ function UsageCoverageNotice({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const mask = usePrivacyMask();
   const failed = environments.filter((environment) => environment.error !== null);
   const mismatchByEnvironment = new Map(
     contractMismatches.map((mismatch) => [mismatch.environmentId, mismatch]),
@@ -1393,23 +1378,17 @@ function UsageCoverageNotice({
     <div className="flex flex-col gap-1 border-t border-border px-2 py-2 text-xs text-muted-foreground">
       {failed.map((environment) => (
         <span key={environment.label}>
-          {gt`${{ environment: mask.environment(environment.label, environment.environmentId) }}: ${{ error: environment.error }}`}
+          {gt`${{ environment: environment.label }}: ${{ error: environment.error }}`}
         </span>
       ))}
       {incompatible.map(({ environment, mismatch }) => (
         <span key={environment.environmentId}>
-          {formatUsageContractMismatch(
-            mask.environment(environment.label, environment.environmentId),
-            mismatch,
-            m,
-          )}
+          {formatUsageContractMismatch(environment.label, mismatch, m)}
         </span>
       ))}
       {duplicateSources.length > 0 ? (
         <span>
-          {mask.enabled
-            ? gt`Counted once across environments sharing a transcript directory`
-            : gt`Counted once across environments sharing a transcript directory: ${{ sources: duplicateSources.join(", ") }}`}
+          {gt`Counted once across environments sharing a transcript directory: ${{ sources: duplicateSources.join(", ") }}`}
         </span>
       ) : null}
     </div>

@@ -250,15 +250,6 @@ describe("searchSettings", () => {
     }
   });
 
-  it("routes both screen-share privacy settings to General", () => {
-    for (const [query, id] of [
-      ["screen-share privacy mode", "privacy-mode"],
-      ["mask local paths", "privacy-mode-mask-paths"],
-    ] as const) {
-      expect(searchSettings(query)[0]).toMatchObject({ id, to: "/settings/general" });
-    }
-  });
-
   it("finds the session switch and all Zen preferences in Appearance", () => {
     for (const [query, id] of [
       ["focus mode", "zen-mode"],
@@ -267,18 +258,6 @@ describe("searchSettings", () => {
       ["expand chat width in zen mode", "zen-mode-expand-chat"],
     ] as const) {
       expect(searchSettings(query)[0]).toMatchObject({ id, to: "/settings/appearance" });
-    }
-  });
-
-  it("omits deferred Recap and plan board preferences and shortcuts", () => {
-    for (const query of [
-      "recap",
-      "plan board",
-      "infer worktrees",
-      "project plan autopilot slices",
-      "toggle recap command center",
-    ]) {
-      expect(searchSettings(query)).toEqual([]);
     }
   });
 

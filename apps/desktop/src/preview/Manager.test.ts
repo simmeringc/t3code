@@ -860,18 +860,6 @@ describe("PreviewManager", () => {
         expect(send).toHaveBeenLastCalledWith("desktop:menu-action", "thread.copyReference");
         expect(focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
         send.mockClear();
-        focus.mockClear();
-        yield* manager.setForwardedShortcuts([
-          { command: "recap.toggle", shortcut: parseKeybindingShortcut("cmd+ctrl+alt+shift+i")! },
-        ]);
-        beforeInput(
-          { preventDefault } as never,
-          { ...key, key: "I", control: true, alt: true, shift: true } as never,
-        );
-        expect(focus).toHaveBeenCalledOnce();
-        expect(send).toHaveBeenCalledExactlyOnceWith("desktop:menu-action", "recap.toggle");
-        expect(focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
-        send.mockClear();
         yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
 
         Object.assign(newer.webContents, { focusedFrame: null });

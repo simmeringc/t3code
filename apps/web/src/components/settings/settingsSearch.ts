@@ -1,4 +1,3 @@
-import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -219,23 +218,21 @@ export function keybindingSearchAnchorId<Command extends KeybindingCommand>(comm
 
 const untranslated = ((message) => message) as MessageResolver;
 
-const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.filter(
-  (command) => !RECAP_AND_PLAN_BOARD_DEFERRED || command !== "recap.toggle",
-)
-  .toSorted((left, right) => commandLabel(left).localeCompare(commandLabel(right)))
-  .map((command) => {
-    const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
-      (binding) => binding.key,
-    );
-    return {
-      id: keybindingSearchAnchorId(command),
-      title: commandLabel(command, untranslated),
-      to: "/settings/keybindings" as const,
-      keybindingCommand: command,
-      searchTerms: [command, ...defaultKeys],
-      secondary: true,
-    };
-  });
+const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right) =>
+  commandLabel(left).localeCompare(commandLabel(right)),
+).map((command) => {
+  const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
+    (binding) => binding.key,
+  );
+  return {
+    id: keybindingSearchAnchorId(command),
+    title: commandLabel(command, untranslated),
+    to: "/settings/keybindings" as const,
+    keybindingCommand: command,
+    searchTerms: [command, ...defaultKeys],
+    secondary: true,
+  };
+});
 
 export function sourceControlHostSettingsSearchId(kind: string) {
   return `source-control-host-${kind}` as const;
@@ -278,7 +275,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
-const ALL_SETTINGS_SEARCH_ITEMS = [
+const SETTINGS_SEARCH_ITEMS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -464,36 +461,6 @@ const ALL_SETTINGS_SEARCH_ITEMS = [
         "customize show hide panel card environment editor scripts branch pull request git changes ci deploys servers automations lineage usage limits 5 hour weekly quota tokens context window",
       ),
     ],
-  },
-  {
-    id: "recap-sidebar-badge",
-    title: msg("Recap sidebar badge"),
-    to: "/settings/general",
-    searchTerms: [msg("command center attention count needs you")],
-  },
-  {
-    id: "recap-ai-highlights",
-    title: msg("AI highlights in Recap"),
-    to: "/settings/threads",
-    searchTerms: [msg("recap and plans text generation model summary privacy excerpts")],
-  },
-  {
-    id: "recap-prewarm",
-    title: msg("Prewarm Recap highlights"),
-    to: "/settings/threads",
-    searchTerms: [msg("recap and plans background pre-warm unread completion")],
-  },
-  {
-    id: "plan-board-enabled",
-    title: msg("Plan board"),
-    to: "/settings/threads",
-    searchTerms: [msg("recap plans autopilot progress")],
-  },
-  {
-    id: "plan-board-infer-worktrees",
-    title: msg("Infer worktrees from Git"),
-    to: "/settings/threads",
-    searchTerms: [msg("recap plans branches checkouts")],
   },
   {
     id: "live-ports-other-local-ports",
@@ -1063,18 +1030,6 @@ const ALL_SETTINGS_SEARCH_ITEMS = [
     title: msg("External quota sources"),
     to: "/settings/usage",
     searchTerms: [msg("usage limit sources cli proxy http quota providers")],
-  },
-  {
-    id: "privacy-mode",
-    title: msg("Screen-share privacy mode"),
-    to: "/settings/general",
-    searchTerms: [msg("screen sharing hide project names branches thread titles notifications")],
-  },
-  {
-    id: "privacy-mode-mask-paths",
-    title: msg("Mask local paths & repo URLs"),
-    to: "/settings/general",
-    searchTerms: [msg("privacy mode workspace worktree directory repository links")],
   },
   {
     id: "time-format",
@@ -1933,12 +1888,6 @@ const ALL_SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("restore reopen deleted history projects")],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
-
-const SETTINGS_SEARCH_ITEMS = ALL_SETTINGS_SEARCH_ITEMS.filter(
-  (item) =>
-    !RECAP_AND_PLAN_BOARD_DEFERRED ||
-    (!item.id.startsWith("recap-") && !item.id.startsWith("plan-board-")),
-);
 
 export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 

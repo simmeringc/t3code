@@ -1,6 +1,3 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -76,7 +73,6 @@ function PortAction({
 }
 
 export function LivePortRow({
-  environmentId,
   row,
   current,
   overflow,
@@ -93,7 +89,6 @@ export function LivePortRow({
   stoppingThisRow,
   onStop,
 }: {
-  environmentId: EnvironmentId;
   row: LocalPortRow;
   current: boolean;
   overflow: boolean;
@@ -116,16 +111,7 @@ export function LivePortRow({
   const view = useOwnerWindow();
   const modifier = isMacPlatform(view.navigator.platform) ? "⌘-click" : "Ctrl-click";
   const { port, pid, url } = row;
-  const mask = usePrivacyMask();
-  const threadTitle = row.threadId
-    ? mask.thread(
-        row.threadTitle ?? row.threadId,
-        threadKey({ environmentId, threadId: row.threadId }),
-      )
-    : "";
-  const project = row.projectId
-    ? projectKey({ environmentId, projectId: row.projectId })
-    : undefined;
+  const threadTitle = row.threadId ? (row.threadTitle ?? row.threadId) : "";
   const address = url ?? `localhost:${port}`;
   const process = displayProcessName(row.processName);
   const origin = current
@@ -139,7 +125,7 @@ export function LivePortRow({
       : null;
   const subtitle = [
     forwardedPort !== undefined ? gt`Forwarded to :${{ port: forwardedPort }}` : null,
-    !current && row.projectLabel && mask.project(row.projectLabel, project),
+    !current && row.projectLabel,
     origin,
     process,
     !origin && !row.projectLabel && pid !== null ? gt`PID ${{ pid }}` : null,
@@ -194,7 +180,7 @@ export function LivePortRow({
             <div className="flex max-w-72 flex-col gap-0.5 wrap-anywhere">
               <span>{address}</span>
               {pid !== null && <span>{gt`PID ${{ pid }}`}</span>}
-              {row.cwd && <span>{mask.path(row.cwd, project, row.checkoutRoot ?? undefined)}</span>}
+              {row.cwd && <span>{row.cwd}</span>}
               {subtitle && <span>{subtitle}</span>}
               <span className="text-muted-foreground">
                 {url === null

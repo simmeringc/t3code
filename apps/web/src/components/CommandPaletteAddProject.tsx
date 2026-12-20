@@ -1,4 +1,3 @@
-import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import {
   type AddProjectRemoteSource,
   type NewProjectPublishTarget,
@@ -162,7 +161,6 @@ export function RemoteRepositorySummary(props: {
   readonly title: string;
   readonly description: string;
 }) {
-  const mask = usePrivacyMask();
   return (
     <div className="shrink-0 p-2 pb-0">
       <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
@@ -172,11 +170,9 @@ export function RemoteRepositorySummary(props: {
         <PickerRowContent
           variant="palette"
           icon={remoteProjectSourceIcon(props.source, ITEM_ICON_CLASS)}
-          title={<span className="truncate">{mask.repo(props.title)}</span>}
+          title={<span className="truncate">{props.title}</span>}
           description={
-            <span className="truncate text-muted-foreground/85 text-xs">
-              {mask.url(props.description, props.title)}
-            </span>
+            <span className="truncate text-muted-foreground/85 text-xs">{props.description}</span>
           }
         />
       </div>

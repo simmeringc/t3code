@@ -449,8 +449,6 @@ export const ClientSettingsSchema = Schema.Struct({
   ciStatusPollingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   ciStatusShowDeployments: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   ciStatusShowOtherRepos: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  privacyModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  privacyModeMaskPaths: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   zenModeScope: ZenModeScope.pipe(
     Schema.withDecodingDefault(Effect.succeed("sidebars-and-right-panel" as const)),
   ),
@@ -477,11 +475,6 @@ export const ClientSettingsSchema = Schema.Struct({
   usageActiveHoursEnd: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })).pipe(
     Schema.withDecodingDefault(Effect.succeed(24)),
   ),
-  recapSidebarBadgeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  recapAiHighlightsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  planBoardEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  planBoardInferWorktrees: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  recapPrewarmEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   livePortsShowOtherLocalPorts: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

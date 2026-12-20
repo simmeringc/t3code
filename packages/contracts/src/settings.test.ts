@@ -432,16 +432,6 @@ it("enables CI status preferences for older clients and preserves opt-outs", () 
   }
 });
 
-it("defaults privacy off with path masking ready and preserves independent choices", () => {
-  const defaults = { privacyModeEnabled: false, privacyModeMaskPaths: true };
-  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
-  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
-  expect(decodeClientSettings({})).toMatchObject(defaults);
-  expect(decodeClientSettings({ privacyModeEnabled: true }).privacyModeMaskPaths).toBe(true);
-  const choices = { privacyModeEnabled: true, privacyModeMaskPaths: false };
-  expect(encodeClientSettings(decodeClientSettings(choices))).toMatchObject(choices);
-});
-
 it("defaults Zen preferences without persisting the session", () => {
   const defaults = {
     zenModeScope: "sidebars-and-right-panel",
@@ -458,29 +448,6 @@ it("defaults Zen preferences without persisting the session", () => {
     expect(encoded).not.toHaveProperty("zenModeActive");
   }
   expect(() => decodeClientSettings({ zenModeScope: "unknown" })).toThrow();
-});
-
-it("defaults missing Recap and plan board settings and preserves explicit choices across versions", () => {
-  const defaults = {
-    recapSidebarBadgeEnabled: false,
-    recapAiHighlightsEnabled: false,
-    recapPrewarmEnabled: false,
-    planBoardEnabled: false,
-    planBoardInferWorktrees: false,
-  };
-  expect(decodeClientSettings({})).toMatchObject(defaults);
-  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
-  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
-  const overrides = {
-    recapSidebarBadgeEnabled: true,
-    recapAiHighlightsEnabled: true,
-    recapPrewarmEnabled: true,
-    planBoardEnabled: true,
-    planBoardInferWorktrees: true,
-  };
-  expect(
-    encodeClientSettings(decodeClientSettings({ ...overrides, futureField: true })),
-  ).toMatchObject(overrides);
 });
 
 describe("usage and live ports client settings", () => {

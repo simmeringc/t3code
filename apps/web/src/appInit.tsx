@@ -1,5 +1,3 @@
-import { projectKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { getPrivacyMasker, subscribePrivacyMask } from "~/hooks/usePrivacyMask";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -45,7 +43,6 @@ import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
   isClientSettingsHydrated,
-  subscribeClientSettingsHydration,
   startModelPreferencesMigration,
   subscribeClientSettings,
 } from "./hooks/useSettings";
@@ -187,7 +184,6 @@ export function startDocumentTitle(router: AppRouter): () => void {
               scopeProjectRef(thread.environmentId, thread.projectId),
             ),
           );
-    const mask = getPrivacyMasker();
     const title = resolveWindowTitle({
       appDisplayName: resolveServerBackedAppDisplayName({
         baseName: APP_BASE_NAME,
@@ -196,16 +192,8 @@ export function startDocumentTitle(router: AppRouter): () => void {
         primaryServerVersion:
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
-      projectTitle: project?.isScratch
-        ? m(msg("No project"))
-        : project
-          ? mask.project(
-              project.title,
-              projectKey({ environmentId: project.environmentId, projectId: project.id }),
-            )
-          : null,
-      threadTitle:
-        thread && openThreadRef ? mask.thread(thread.title, threadKey(openThreadRef)) : null,
+      projectTitle: project?.isScratch ? m(msg("No project")) : (project?.title ?? null),
+      threadTitle: thread?.title ?? null,
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
           threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread, m),
@@ -248,8 +236,6 @@ export function startDocumentTitle(router: AppRouter): () => void {
     appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true }),
     appAtomRegistry.subscribe(environmentProjects.projectsAtom, write),
     subscribeClientSettings(write),
-    subscribeClientSettingsHydration(write),
-    subscribePrivacyMask(write),
     onLocaleChange(write),
     router.subscribe("onResolved", updateOpenThread),
     useComposerDraftStore.subscribe(updateOpenThread),
