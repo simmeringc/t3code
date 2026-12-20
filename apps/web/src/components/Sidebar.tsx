@@ -1507,6 +1507,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
+  const rawProjectScopeKeys = activeProfile ? activeProfile.projectKeys : persistedProjectScopeKeys;
   const scopeGroups = pickableProjectGroups(projectGroups);
   const {
     projectScopeKeys: chosenProjectScopeKeys,
@@ -1514,7 +1515,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
     groups: projectGroups,
-    keys: persistedProjectScopeKeys,
+    keys: rawProjectScopeKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
@@ -1577,7 +1578,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const keys = filterSidebarProjectScopeKeysByEnvironment({
       groups: projectGroups,
       environmentIds: environments.map((environment) => environment.environmentId),
-      keys: persistedProjectScopeKeys,
+      keys: rawProjectScopeKeys,
       settings: projectGroupingSettings,
       excludedEnvironmentIds: next,
     });
@@ -1600,7 +1601,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const toggleProjectScopeKey = useStableCallback((key: string) =>
     setProjectScopeKeys(
       projectScopeKeys.includes(key)
-        ? persistedProjectScopeKeys.filter(
+        ? rawProjectScopeKeys.filter(
             (candidate) =>
               resolveSidebarProjectScopeKey({
                 groups: projectGroups,
@@ -1608,7 +1609,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 settings: projectGroupingSettings,
               }) !== key,
           )
-        : [...persistedProjectScopeKeys, key],
+        : [...rawProjectScopeKeys, key],
     ),
   );
   // The widened scope outlives the reveal, so it is written back to the persisted
@@ -1622,6 +1623,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setPersistedProjectScopeKeys([]);
     setActiveSidebarProfileId(null);
   }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles uiStateStore scope keys with the active profile for downstream listeners (badges, Cmd+N)
+  useEffect(() => {
+    if (!activeProfile || revealWidensScope) return;
+    if (
+      persistedProjectScopeKeys.length === activeProfile.projectKeys.length &&
+      persistedProjectScopeKeys.every((key, index) => key === activeProfile.projectKeys[index])
+    ) {
+      return;
+    }
+    setPersistedProjectScopeKeys(activeProfile.projectKeys);
+  }, [activeProfile, persistedProjectScopeKeys, revealWidensScope, setPersistedProjectScopeKeys]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
@@ -4682,7 +4694,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {emptyProfileActive && projects.length > 0 ? (
+              {emptyProfileActive && projectGroups.length > 0 ? (
                 <>
                   <span>{gt`No projects in ${{ profile: activeProfile.name }} yet`}</span>
                   <span>

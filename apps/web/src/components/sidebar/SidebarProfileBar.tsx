@@ -233,6 +233,15 @@ export function SidebarProfileBar({
     });
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.shiftKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return;
+      const bar = rootRef.current;
+      if (
+        bar &&
+        event.target instanceof Node &&
+        bar.contains(event.target) &&
+        bar.scrollWidth > bar.clientWidth
+      ) {
+        return;
+      }
       window.clearTimeout(idleTimer);
       idleTimer = window.setTimeout(reset, SWIPE_IDLE_MS);
       if (done) return;
@@ -285,7 +294,7 @@ export function SidebarProfileBar({
   return (
     <div
       ref={rootRef}
-      data-sidebar-profile-bar
+      data-sidebar-profile-bar={hasProfiles ? "active" : ""}
       // Lines up with the sidebar rows and footer, which pad by the same inset.
       style={{ paddingInline: "var(--sidebar-content-inset)" }}
       className="flex shrink-0 items-center gap-1 overflow-x-auto pt-1.5 pb-0.5 [scrollbar-width:none]"
@@ -352,11 +361,22 @@ function AllProjectsChip({
   badge?: ProfileBadge | undefined;
 }) {
   const gt = useGT();
+  const visibleBadge = active ? undefined : badge;
   return (
     <ProfileChip
-      label={gt`All projects`}
+      label={
+        visibleBadge ? (
+          <span className="flex flex-col gap-0.5">
+            <span>{gt`All projects`}</span>
+            <BadgeSummary badge={visibleBadge} />
+          </span>
+        ) : (
+          gt`All projects`
+        )
+      }
+      ariaLabel={gt`All projects`}
       active={active}
-      badge={active ? undefined : badge}
+      badge={visibleBadge}
       className="text-muted-foreground"
       onClick={() => switchTo(null)}
     >
