@@ -228,6 +228,7 @@ import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/thre
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
+  isThreadRoutePathname,
   resolveActiveThreadRouteRef,
   resolveThreadRouteTarget,
 } from "../threadRoutes";
@@ -2154,16 +2155,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) {
       setOpenMobile(false);
     }
-    if (sidebarProfilesEnabled) {
-      const targetKey = scopedThreadKey(threadRef);
-      const current = getActiveSidebarProfile();
-      recordThreadLastViewedProfile(targetKey, current ? current.id : null);
-    }
-    return router.navigate({
+    const navigation = router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(threadRef),
       ...(state ? { state } : {}),
     });
+    if (sidebarProfilesEnabled) {
+      const targetKey = scopedThreadKey(threadRef);
+      void navigation.then(() => {
+        if (!isThreadRoutePathname(router.latestLocation.pathname, threadRef)) return;
+        const current = getActiveSidebarProfile();
+        recordThreadLastViewedProfile(targetKey, current ? current.id : null);
+      });
+    }
+    return navigation;
   };
 
   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
