@@ -183,6 +183,31 @@ export function cycleSidebarProfile(
   return profiles[(index + direction + count) % count] ?? null;
 }
 
+export function resolveUniqueOwningProfile(input: {
+  readonly profiles: readonly SidebarProfile[];
+  readonly projectGroups: readonly Pick<
+    SidebarProjectSnapshot,
+    "projectKey" | "memberProjectRefs"
+  >[];
+  readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
+}): SidebarProfile | null {
+  if (!input.thread || input.profiles.length === 0) return null;
+  const { environmentId, projectId } = input.thread;
+  const group = input.projectGroups.find((candidate) =>
+    candidate.memberProjectRefs.some(
+      (ref) => ref.environmentId === environmentId && ref.projectId === projectId,
+    ),
+  );
+  if (!group) return null;
+  let match: SidebarProfile | null = null;
+  for (const profile of input.profiles) {
+    if (!profile.projectKeys.includes(group.projectKey)) continue;
+    if (match !== null) return null;
+    match = profile;
+  }
+  return match;
+}
+
 export interface ProfileBadge {
   readonly dotClass: string;
   readonly pulse: boolean;

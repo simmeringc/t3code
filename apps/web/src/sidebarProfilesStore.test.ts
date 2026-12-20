@@ -24,6 +24,7 @@ import {
   profileInitial,
   reorderSidebarProfileList,
   resolveProfileBadges,
+  resolveUniqueOwningProfile,
   setActiveSidebarProfileId,
   updateSidebarProfile,
   useActiveSidebarProfile,
@@ -186,6 +187,34 @@ describe("sidebar profiles", () => {
     expect(cycleSidebarProfile(profiles, home.id, -1)).toBe(work);
     expect(cycleSidebarProfile(profiles, work.id, -1)).toBeNull();
     expect(cycleSidebarProfile(profiles, "missing", -1)).toBe(home);
+  });
+
+  it("resolves a unique owning profile for a thread and returns null on zero or multiple owners", () => {
+    const thread = makeThreadFixture();
+    const remoteThread = { ...thread, environmentId: EnvironmentId.make("remote") };
+    const projectGroups = [
+      {
+        projectKey: "team",
+        memberProjectRefs: [
+          { environmentId: thread.environmentId, projectId: thread.projectId },
+          { environmentId: remoteThread.environmentId, projectId: remoteThread.projectId },
+        ],
+      },
+    ];
+    expect(
+      resolveUniqueOwningProfile({ profiles: [work, home], projectGroups, thread: remoteThread }),
+    ).toEqual(work);
+    expect(
+      resolveUniqueOwningProfile({
+        profiles: [work, { ...home, projectKeys: ["team"] }],
+        projectGroups,
+        thread,
+      }),
+    ).toBeNull();
+    expect(resolveUniqueOwningProfile({ profiles: [home], projectGroups, thread })).toBeNull();
+    expect(
+      resolveUniqueOwningProfile({ profiles: [work], projectGroups, thread: undefined }),
+    ).toBeNull();
   });
 });
 

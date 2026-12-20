@@ -189,12 +189,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import {
-  getClientSettings,
-  getClientSettingsHydratedSnapshot,
-  updateClientSettings,
-  useClientSettings,
-} from "../hooks/useSettings";
+import { getClientSettings, updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
@@ -339,10 +334,11 @@ import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import { SidebarProfileBar } from "./sidebar/SidebarProfileBar";
 import {
   useActiveSidebarProfile,
+  useSidebarProfiles,
   useSidebarProfilesEnabled,
   getActiveSidebarProfile,
+  resolveUniqueOwningProfile,
   setActiveSidebarProfileId,
-  updateSidebarProfile,
 } from "../sidebarProfilesStore";
 import {
   composerDraftHasUserContent,
@@ -1407,6 +1403,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const sidebarProfilesEnabled = useSidebarProfilesEnabled();
+  const sidebarProfiles = useSidebarProfiles();
   const activeProfile = useActiveSidebarProfile();
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
@@ -1499,10 +1496,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
     applyProjectScopeKeys(keys);
-    const profile = getActiveSidebarProfile();
-    if (!profile || !getClientSettingsHydratedSnapshot()) return;
-    if (keys.length === 0) setActiveSidebarProfileId(null);
-    else updateSidebarProfile(profile.id, { projectKeys: keys });
+    // Top-left scope picks act as temporary ad-hoc filters so saved profiles are never overwritten.
+    if (getActiveSidebarProfile()) setActiveSidebarProfileId(null);
   });
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
@@ -1554,6 +1549,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? null
         : `page:${routeUtilityPathname}`);
 
+  const routeRowThread =
+    routeRowThreadKey === null
+      ? undefined
+      : threads.find((candidate) => threadShellKey(candidate) === routeRowThreadKey);
+
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
   // thread once. Render decides the widening, so the first frame of the new route
@@ -1567,12 +1567,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeProfile?.projectKeys.length === 0 ? NO_PROJECT_KEYS : chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
-    findThread: (key) =>
-      key === routeRowThreadKey
-        ? threads.find((candidate) => threadShellKey(candidate) === key)
-        : undefined,
+    findThread: (key) => (key === routeRowThreadKey ? routeRowThread : undefined),
   });
-  const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
+  const revealCandidateProfile =
+    revealWidensScope && activeProfile !== null && sidebarProfilesEnabled
+      ? resolveUniqueOwningProfile({
+          profiles: sidebarProfiles,
+          projectGroups,
+          thread: routeRowThread,
+        })
+      : null;
+  const revealCandidateScope = revealCandidateProfile
+    ? resolveSidebarProjectScope({
+        groups: projectGroups,
+        keys: revealCandidateProfile.projectKeys,
+        settings: projectGroupingSettings,
+        canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+      })
+    : null;
+  const revealTargetProfile =
+    revealCandidateProfile &&
+    routeRowThread &&
+    revealCandidateScope?.scopedProjectKeys?.has(
+      `${routeRowThread.environmentId}:${routeRowThread.projectId}`,
+    )
+      ? revealCandidateProfile
+      : null;
+  const revealTargetScope = revealTargetProfile ? revealCandidateScope : null;
+  const projectScopeKeys = revealTargetScope
+    ? revealTargetScope.projectScopeKeys
+    : revealWidensScope
+      ? []
+      : chosenProjectScopeKeys;
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
@@ -1616,13 +1642,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scope. Route changes arrive from history, links and the palette, and only this
   // component holds the project groups that decide a widening, so no single
   // navigation handler can make the write.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope back to the persisted sidebar scope and clears selection
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope or auto-switched profile back to persisted sidebar state
   useEffect(() => {
     if (!revealWidensScope) return;
     clearSelection();
-    setPersistedProjectScopeKeys([]);
-    setActiveSidebarProfileId(null);
-  }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
+    setPersistedProjectScopeKeys(revealTargetProfile ? revealTargetProfile.projectKeys : []);
+    setActiveSidebarProfileId(revealTargetProfile ? revealTargetProfile.id : null);
+  }, [clearSelection, revealTargetProfile, revealWidensScope, setPersistedProjectScopeKeys]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles uiStateStore scope keys with the active profile for downstream listeners (badges, Cmd+N)
   useEffect(() => {
     if (!activeProfile || revealWidensScope) return;
@@ -1644,7 +1670,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
-  const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
+  const effectiveProfile = revealWidensScope ? revealTargetProfile : activeProfile;
+  const scopedProjectGroups = revealTargetScope
+    ? revealTargetScope.projectGroups
+    : revealWidensScope
+      ? []
+      : chosenProjectGroups;
   const singleScope = scopedProjectGroups.length === 1 ? scopedProjectGroups[0] : undefined;
   const scopeName = singleScope?.displayName ?? "";
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
@@ -1652,9 +1683,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeProfile !== null && activeProfile.projectKeys.length === 0 && !revealWidensScope;
   const scopedProjectKeys = emptyProfileActive
     ? NO_PROJECT_KEYS
-    : revealWidensScope
-      ? null
-      : chosenScopeProjectKeys;
+    : revealTargetScope
+      ? revealTargetScope.scopedProjectKeys
+      : revealWidensScope
+        ? null
+        : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1775,7 +1808,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      (activeProfile === null && scopedProjectGroups.length > 0) ||
+      (effectiveProfile === null && scopedProjectGroups.length > 0) ||
       (group.pinned && !group.archived),
   });
 
