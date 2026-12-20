@@ -258,16 +258,16 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  it.effect("moves the saved Ctrl+Tab defaults to sidebar order only once", () =>
+  it.effect("moves the saved Ctrl+Tab defaults back to recent threads only once", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-      const recent = { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" } as const;
-      const custom = { key: "ctrl+j", command: "thread.recent.next" } as const;
+      const sidebarNext = { key: "ctrl+tab", command: "thread.next", when: "isDesktop" } as const;
+      const custom = { key: "ctrl+j", command: "thread.next" } as const;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
         { key: "mod+shift+]", command: "thread.next" },
         { key: "mod+shift+[", command: "thread.previous" },
-        recent,
-        { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
+        sidebarNext,
+        { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
         custom,
       ]);
 
@@ -277,22 +277,22 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepEqual(
         persisted.filter((rule) => rule.key.endsWith("+tab")),
         [
-          { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
-          { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+          { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
+          { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
         ],
       );
       assert.deepEqual(
-        persisted.filter((rule) => rule.command === "thread.recent.next"),
-        [custom],
+        persisted.filter((rule) => rule.command === "thread.next"),
+        [{ key: "mod+shift+]", command: "thread.next" }, custom],
       );
 
-      // A user can opt back into recent threads after upgrading.
+      // A user can opt back into sidebar order after migrating.
       yield* keybindings.upsertKeybindingRule({
-        ...recent,
-        replace: { ...recent, command: "thread.next" },
+        ...sidebarNext,
+        replace: { ...sidebarNext, command: "thread.recent.next" },
       });
       yield* keybindings.syncDefaultKeybindingsOnStartup;
-      assert.deepEqual((yield* readKeybindingsConfig(keybindingsConfigPath)).at(-1), recent);
+      assert.deepEqual((yield* readKeybindingsConfig(keybindingsConfigPath)).at(-1), sidebarNext);
     }).pipe(Effect.provide(layerKeybindings())),
   );
 

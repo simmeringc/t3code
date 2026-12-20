@@ -111,14 +111,14 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly replaceWith?: KeybindingRule;
 }> = [
   {
-    id: "thread.next:ctrl+tab",
-    match: { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
-    replaceWith: defaultKeybinding("thread.next", "ctrl+tab"),
+    id: "thread.recent.next:ctrl+tab",
+    match: { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+    replaceWith: defaultKeybinding("thread.recent.next", "ctrl+tab"),
   },
   {
-    id: "thread.previous:ctrl+shift+tab",
-    match: { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
-    replaceWith: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
+    id: "thread.recent.previous:ctrl+shift+tab",
+    match: { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+    replaceWith: defaultKeybinding("thread.recent.previous", "ctrl+shift+tab"),
   },
   {
     id: "composer.sendBackground:mod+enter",
