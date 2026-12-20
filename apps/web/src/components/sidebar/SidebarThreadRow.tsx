@@ -1985,7 +1985,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       isWokeStatus && variantAction === "settle" && showSnoozeButton && handleDismissWoke !== null;
     const showsStatusInSlot =
       !pendingSync &&
-      !(variantAction === "unsnooze" && props.snoozeWakeLabelText !== null) &&
+      !(variantAction === "unsnooze" && props.snoozedUntil !== null) &&
       (inFolder || isWokeStatus) &&
       topStatus !== null;
     const keepStatusGlyphOnHover = hoverControlRenders && showsStatusInSlot && !wokeUsesSnoozeIcon;

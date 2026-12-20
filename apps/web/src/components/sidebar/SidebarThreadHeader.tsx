@@ -1,12 +1,6 @@
 import { RECAP_AND_PLAN_BOARD_DEFERRED } from "~/components/recap/deferred";
 import { useGT } from "gt-react";
-import {
-  FolderTreeIcon,
-  Rows2Icon,
-  SearchIcon,
-  SquarePenIcon,
-  XIcon,
-} from "lucide-react";
+import { FolderTreeIcon, Rows2Icon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,

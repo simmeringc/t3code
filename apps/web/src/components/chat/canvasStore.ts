@@ -35,6 +35,7 @@ export interface ChatCanvasMeasurements {
   readonly viewportWidth?: number;
   readonly isFullWidth?: boolean;
   readonly narrowestWidth?: number;
+  readonly widestWidth?: number;
   /** Set while panel transitions resize the canvas. */
   readonly transition?: {
     /** The last frame before these transitions took over. */
@@ -94,6 +95,7 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.viewportWidth === b.viewportWidth &&
   a.isFullWidth === b.isFullWidth &&
   a.narrowestWidth === b.narrowestWidth &&
+  a.widestWidth === b.widestWidth &&
   a.transition?.from.width === b.transition?.from.width &&
   a.transition?.from.cardReserve === b.transition?.from.cardReserve &&
   a.transition?.from.chatLeft === b.transition?.from.chatLeft &&
@@ -247,6 +249,8 @@ export function resolveChatCanvasModel({
       geometry,
       hasDetailsCard: detailsCardInlineOpen && detailsCard !== null,
       preview,
+      lane,
+      topInset: detailsCardTopInset,
       cardWaitsForTransition:
         detailsCardInlineOpen && threadRef !== null && preferredDetailsCard === null,
     },
@@ -377,16 +381,45 @@ function reserveWaitingCardLane(
     geometry,
     hasDetailsCard,
     preview,
+    lane,
+    topInset,
     cardWaitsForTransition,
   }: {
     measurements: ChatCanvasMeasurements;
     geometry: LaneGeometry;
     hasDetailsCard: boolean;
     preview: ChatCanvasPreview | null;
+    lane: { padding: number; minChatWidth: number };
+    topInset: number;
     cardWaitsForTransition: boolean;
   },
 ) {
-  const widestWidth = measurements.widestWidth ?? measurements.width;
+  if (geometry.alignment === "canvas" && measurements.transition) {
+    if (!cardWaitsForTransition || preview !== null) {
+      return { layout, chatLaneInsetEnd: `${layout.chat.insetEnd}px` };
+    }
+    const { width, padding, maxChatWidth } = measurements;
+    const waiting = waitingCardLane(measurements);
+    const { chat, htmlPreview } = waiting.layout;
+    return {
+      layout: {
+        ...layout,
+        htmlPreview: {
+          left: Math.max(padding, htmlPreview.left - (chat.left - waiting.chatLeft)),
+          width: htmlPreview.width,
+        },
+        chat: {
+          left: waiting.chatLeft,
+          width: chat.width,
+          insetStart: 0,
+          insetEnd: Math.max(0, width - waiting.chatLeft * 2 - chat.width),
+        },
+      },
+      chatLaneInsetEnd: `max(0px, min(${waiting.liveCardReserve} - ${padding - DETAILS_CARD_CLEARANCE}px, 2 * ${waiting.liveCardReserve} + ${DETAILS_CARD_CLEARANCE * 2 + maxChatWidth}px - 100%), 100% - ${waiting.maxChatLeft * 2 + maxChatWidth}px)`,
+    };
+  }
+  const widestWidth =
+    measurements.widestWidth ?? measurements.transition?.endWidth ?? measurements.width;
   const unchanged = {
     layout,
     chatLaneInsetEnd: resolveChatLaneInsetEndCss(

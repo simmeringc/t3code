@@ -48,12 +48,11 @@ function measureTransitionWidths(element: HTMLElement, transitions: CSSTransitio
     animation.currentTime = endTimes[index] ?? 0;
   });
   const endWidth = element.clientWidth;
-  const widestWidth = endWidth;
   const widestCanvasLeft = element.getBoundingClientRect().left;
   transitions.forEach((animation, index) => {
     animation.currentTime = times[index] ?? null;
   });
-  return { transitions, narrowestWidth, endWidth, widestWidth, widestCanvasLeft };
+  return { transitions, narrowestWidth, endWidth, widestCanvasLeft };
 }
 
 export function ChatCanvas({

@@ -351,8 +351,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             planBoardEnabled &&
             visible.projectPlan &&
             project &&
-            serverConfig &&
-            !isScratchProject(project, serverConfig.scratchWorkspaceRoot) ? (
+            scratchWorkspaceRoot !== undefined &&
+            !isScratchProject(project, scratchWorkspaceRoot) ? (
               <ThreadDetailsProjectPlan
                 environmentId={props.environmentId}
                 projectId={props.projectId}

@@ -3194,7 +3194,7 @@ export default function ChatView(props: ChatViewProps) {
       entry.enabled &&
       entry.isAvailable,
   );
-  const pendingHandoff = usePendingHandoffRow(
+  const { endpoints: pendingHandoff, row: pendingHandoffRow } = usePendingHandoffRow(
     environmentId,
     providerEnvironmentId,
     gitCwd,
@@ -4136,10 +4136,10 @@ export default function ChatView(props: ChatViewProps) {
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
     missingWorkspace === null ? (
-      pendingHandoff
+      pendingHandoffRow
     ) : (
       <>
-        {pendingHandoff}
+        {pendingHandoffRow}
         <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
@@ -5217,17 +5217,20 @@ function usePendingHandoffRow(
   );
   const available = providerEnvironmentId === undefined ? EMPTY_PROVIDERS : providers;
   const endpoints = resolvePendingHandoff(projection, selection, available, freshSession);
-  if (endpoints === null) return null;
-  return (
-    <div className="chat-content-lane">
-      <HandoffRow
-        environmentId={environmentId}
-        endpoints={endpoints}
-        providers={resolveProvidersForCwd(available, cwd)}
-        pending
-      />
-    </div>
-  );
+  if (endpoints === null) return { endpoints: null, row: null };
+  return {
+    endpoints,
+    row: (
+      <div className="chat-content-lane">
+        <HandoffRow
+          environmentId={environmentId}
+          endpoints={endpoints}
+          providers={resolveProvidersForCwd(available, cwd)}
+          pending
+        />
+      </div>
+    ),
+  };
 }
 
 // Chromium on Linux pastes PRIMARY into the focused editable unless the middle mouseup is cancelled.

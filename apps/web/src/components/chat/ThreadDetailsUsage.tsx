@@ -121,13 +121,7 @@ export function ThreadDetailsUsage(props: UsageProps) {
   );
 }
 
-function ThreadOnlyUsage({
-  environmentId,
-  providerInstanceId,
-  model,
-  sources,
-  cwd,
-}: UsageProps) {
+function ThreadOnlyUsage({ environmentId, providerInstanceId, model, sources, cwd }: UsageProps) {
   const gt = useGT();
   const m = useMessages();
   const providers = resolveProvidersForCwd(

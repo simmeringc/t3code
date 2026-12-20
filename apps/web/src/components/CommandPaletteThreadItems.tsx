@@ -1,4 +1,3 @@
-import { projectKey } from "@t3tools/client-runtime/state/entities";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";

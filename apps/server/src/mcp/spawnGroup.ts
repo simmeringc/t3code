@@ -6,7 +6,11 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
-import { AUTOMATIC_THREAD_GROUPS, canShareGroup, newGroupFor } from "../orchestration-v2/threadGroups.ts";
+import {
+  AUTOMATIC_THREAD_GROUPS,
+  canShareGroup,
+  newGroupFor,
+} from "../orchestration-v2/threadGroups.ts";
 import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 

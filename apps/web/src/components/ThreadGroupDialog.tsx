@@ -190,7 +190,6 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     request.kind === "add" ? request.threads : [],
   );
   const setGroups = useSetThreadGroups();
-  const removing = request.kind === "dissolve";
   const groupName = threadGroupName(name);
   // Match only offered groups so typing a name cannot silently reopen a settled group.
   const namedGroup =
@@ -218,7 +217,6 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const title = request.kind === "rename" ? gt`Edit group` : gt`Add to group`;
   const submit = () => {
     if (busy) return;
-    if (removing) return void apply(null);
     if (groupName === null || icon === null) return;
     void apply(
       request.kind === "rename"
@@ -310,17 +308,12 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
               <T>Cancel</T>
             </Button>
-            <Button
-              type="submit"
-              disabled={busy || (!removing && (groupName === null || icon === null))}
-            >
-              {removing
-                ? title
-                : request.kind === "rename"
-                  ? gt`Save`
-                  : namedGroup
-                    ? gt`Add to group`
-                    : gt`Create group`}
+            <Button type="submit" disabled={busy || groupName === null || icon === null}>
+              {request.kind === "rename"
+                ? gt`Save`
+                : namedGroup
+                  ? gt`Add to group`
+                  : gt`Create group`}
             </Button>
           </DialogFooter>
         </form>

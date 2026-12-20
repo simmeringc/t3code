@@ -1,4 +1,7 @@
-import { projectKey, threadKey as entityThreadKey } from "@t3tools/client-runtime/state/entities";
+import {
+  projectKey as entityProjectKey,
+  threadKey as entityThreadKey,
+} from "@t3tools/client-runtime/state/entities";
 import { usePrivacyMask } from "~/hooks/usePrivacyMask";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
@@ -376,7 +379,7 @@ function RecentThreadRow(props: {
     thread.title,
     entityThreadKey({ environmentId: thread.environmentId, threadId: thread.id }),
   );
-  const projectTitle = project && mask.project(project.title, projectKey(thread));
+  const projectTitle = project && mask.project(project.title, entityProjectKey(thread));
   const spoken = [
     title,
     projectTitle,

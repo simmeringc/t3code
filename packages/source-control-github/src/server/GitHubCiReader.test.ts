@@ -66,6 +66,7 @@ const harness = Effect.fn("CiTest.harness")(function* (
     Effect.provideService(GitHubRest, {
       credential: () => Effect.succeed({ fingerprint, token: Redacted.make("fixture") }),
       appCredential: () => Effect.succeedNone,
+      withRepositoryAccount: (_input, effect) => effect,
       rest: Effect.fnUntraced(function* (input) {
         requests.push(input);
         expect((yield* PinnedGitHubCredential)?.credentialFingerprint).toBe(fingerprint);
@@ -384,6 +385,7 @@ it.effect(
                   },
             ),
           appCredential: () => Effect.succeedNone,
+          withRepositoryAccount: (_input, effect) => effect,
           rest: Effect.fnUntraced(function* (input) {
             const pinned = yield* PinnedGitHubCredential;
             const fingerprint = pinned?.credentialFingerprint ?? "none";

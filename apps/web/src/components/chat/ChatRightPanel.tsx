@@ -70,7 +70,6 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
         {...tabs}
         mode="sheet"
         inlineSize={inlineSize}
-        layoutControls={layoutControls}
         previewSessions={previewState.sessions}
         desktopByTabId={previewState.desktopByTabId}
         previewRuntimeTabId={resolvePreviewRuntimeTabId}

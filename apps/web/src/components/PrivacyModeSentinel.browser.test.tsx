@@ -251,7 +251,6 @@ it("updates mounted breadcrumbs, sidebar, linked tabs, palette and both document
           onToggle={noop}
           onSettle={noop}
           timestampFormat={settings.timestampFormat}
-          snoozeNow={now}
           onSnooze={noop}
           onWake={noop}
           onEdit={noop}
@@ -280,9 +279,10 @@ it("updates mounted breadcrumbs, sidebar, linked tabs, palette and both document
         />
       </ul>
       <ThreadChipHoverCard
+        threadRef={{ environmentId: thread.environmentId, threadId: thread.id }}
         title={thread.title}
         project={project}
-        shell={thread}
+        iconFallbacks={[]}
         unreadable={false}
       />
       <ThreadWorktreeIndicator thread={thread} />
