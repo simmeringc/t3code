@@ -16,7 +16,16 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectionStore from "./ProjectionStore.ts";
+
+export interface ThreadCompactionRow {
+  readonly providerThreadId: string | null;
+  readonly beforeTokenCount: number | null;
+  readonly afterTokenCount: number | null;
+  readonly updatedAt: string;
+}
 
 export interface ThreadContextSourceRecords {
   readonly thread: Pick<
@@ -31,6 +40,7 @@ export interface ThreadContextSourceRecords {
   >;
   readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>;
   readonly attempts: ReadonlyArray<Pick<OrchestrationV2RunAttempt, "id" | "runId">>;
+  readonly compactions?: ReadonlyArray<ThreadCompactionRow> | undefined;
 }
 
 function toSnapshotFromTurnUsage(
@@ -59,10 +69,16 @@ function toSnapshotFromTurnUsage(
   };
 }
 
+function asNonNegativeInt(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : null;
+}
+
 export function summarizeThreadContextRecords(
   records: ThreadContextSourceRecords,
 ): ThreadContextSummaryEntry {
-  const { thread, providerThreads, providerTurns, runs, attempts } = records;
+  const { thread, providerThreads, providerTurns, runs, attempts, compactions = [] } = records;
   const activeProviderThread =
     (thread.activeProviderThreadId !== null
       ? providerThreads.find((candidate) => candidate.id === thread.activeProviderThreadId)
@@ -111,20 +127,58 @@ export function summarizeThreadContextRecords(
     }
   }
 
-  const contextUsage =
+  let compactionCount = 0;
+  let latestCompactionBeforeTokens: number | null = null;
+  let latestCompactionAfterTokens: number | null = null;
+  let latestCompactionAt: string | null = null;
+  for (const compaction of compactions) {
+    if (
+      activeProviderThread !== undefined &&
+      compaction.providerThreadId !== null &&
+      compaction.providerThreadId !== activeProviderThread.id
+    ) {
+      continue;
+    }
+    compactionCount += 1;
+    latestCompactionBeforeTokens = asNonNegativeInt(compaction.beforeTokenCount);
+    latestCompactionAfterTokens = asNonNegativeInt(compaction.afterTokenCount);
+    latestCompactionAt = compaction.updatedAt;
+  }
+
+  let contextUsage =
     latestTurnUsage !== null
       ? toSnapshotFromTurnUsage(latestTurnUsage)
       : (activeProviderThread?.contextUsage ?? null);
 
-  const updatedAt =
+  let updatedAt =
     latestTurnUsage?.updatedAt ??
     DateTime.formatIso(activeProviderThread?.updatedAt ?? thread.updatedAt);
+
+  if (
+    latestCompactionAt !== null &&
+    latestCompactionAfterTokens !== null &&
+    (contextUsage === null || Date.parse(latestCompactionAt) > Date.parse(updatedAt))
+  ) {
+    const maxTokens = contextUsage?.maxTokens;
+    contextUsage = {
+      usedTokens: latestCompactionAfterTokens,
+      ...(maxTokens !== undefined && maxTokens > 0 ? { maxTokens } : {}),
+      ...(latestCompactionBeforeTokens !== null
+        ? { totalProcessedTokens: latestCompactionBeforeTokens }
+        : {}),
+      compactsAutomatically: true,
+    };
+    updatedAt = latestCompactionAt;
+  }
 
   return {
     threadId: thread.id,
     providerInstanceId: thread.modelSelection.instanceId,
     modelSelection: thread.modelSelection,
     contextUsage,
+    compactionCount,
+    latestCompactionBeforeTokens,
+    latestCompactionAfterTokens,
     updatedAt,
   };
 }
@@ -138,14 +192,58 @@ export class ThreadContextSummaryService extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadContextSummaryService") {}
 
+interface RawCompactionQueryRow {
+  readonly provider_thread_id: string | null;
+  readonly updated_at: string;
+  readonly before_token_count: number | null;
+  readonly after_token_count: number | null;
+  readonly completed_at: string | null;
+}
+
 const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const sqlOption = yield* Effect.serviceOption(SqlClient.SqlClient);
+
+  const readCompactions = Effect.fn("ThreadContextSummaryService.readCompactions")(function* (
+    threadId: ThreadId,
+  ): Effect.fn.Return<ReadonlyArray<ThreadCompactionRow>, never> {
+    if (Option.isNone(sqlOption)) return [];
+    const sql = sqlOption.value;
+    return yield* sql<RawCompactionQueryRow>`
+      SELECT
+        provider_thread_id,
+        updated_at,
+        json_extract(payload_json, '$.beforeTokenCount') AS before_token_count,
+        json_extract(payload_json, '$.afterTokenCount') AS after_token_count,
+        json_extract(payload_json, '$.completedAt') AS completed_at
+      FROM orchestration_v2_projection_turn_items
+      WHERE thread_id = ${threadId}
+        AND type = 'compaction'
+        AND status = 'completed'
+      ORDER BY ordinal ASC
+    `.pipe(
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          providerThreadId: row.provider_thread_id,
+          beforeTokenCount: asNonNegativeInt(row.before_token_count),
+          afterTokenCount: asNonNegativeInt(row.after_token_count),
+          updatedAt:
+            typeof row.completed_at === "string" && row.completed_at.length > 0
+              ? row.completed_at
+              : row.updated_at,
+        })),
+      ),
+      Effect.orElseSucceed(() => [] as ReadonlyArray<ThreadCompactionRow>),
+    );
+  });
 
   const readOne = Effect.fn("ThreadContextSummaryService.readOne")(function* (threadId: ThreadId) {
     return yield* projections
       .getThreadRecords(threadId, ["providerThreads", "providerTurns", "runs", "attempts"])
       .pipe(
-        Effect.map(summarizeThreadContextRecords),
+        Effect.zipWith(readCompactions(threadId), (records, compactions) =>
+          summarizeThreadContextRecords({ ...records, compactions }),
+        ),
         Effect.catchTags({
           ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
         }),

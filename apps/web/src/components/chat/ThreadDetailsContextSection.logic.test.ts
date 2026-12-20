@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import {
   compactContextModelLabel,
+  compactionSummaryFromContextSummary,
   contextBarTone,
   partitionContextSubagents,
   resolveContextModelDisplay,
@@ -268,5 +269,43 @@ describe("ThreadDetailsContextSection.logic", () => {
     expect(summary.latestBeforeTokens).toBe(850_000);
     expect(summary.latestAfterTokens).toBe(140_000);
     expect(summary.latestAt).toBe("2026-12-17T10:00:00.000Z");
+  });
+
+  it("maps server subthread compaction fields into a ThreadCompactionSummary", () => {
+    expect(
+      compactionSummaryFromContextSummary({
+        threadId: ThreadId.make("child-1"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-6.3-astra",
+        },
+        contextUsage: { usedTokens: 48_000, maxTokens: 400_000 },
+        compactionCount: 0,
+        updatedAt: "2026-12-17T10:00:00.000Z",
+      }),
+    ).toBeNull();
+
+    expect(
+      compactionSummaryFromContextSummary({
+        threadId: ThreadId.make("child-1"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-6.3-astra",
+        },
+        contextUsage: { usedTokens: 48_000, maxTokens: 400_000 },
+        compactionCount: 2,
+        latestCompactionBeforeTokens: 320_000,
+        latestCompactionAfterTokens: 48_000,
+        updatedAt: "2026-12-17T10:00:00.000Z",
+      }),
+    ).toEqual({
+      count: 2,
+      totalCount: 2,
+      latestBeforeTokens: 320_000,
+      latestAfterTokens: 48_000,
+      latestAt: "2026-12-17T10:00:00.000Z",
+    });
   });
 });

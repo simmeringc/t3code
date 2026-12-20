@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, ThreadId } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, ThreadId } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
@@ -19,6 +19,9 @@ export const ThreadContextSummaryEntry = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   contextUsage: Schema.NullOr(ThreadTokenUsageSnapshot),
+  compactionCount: Schema.optional(NonNegativeInt),
+  latestCompactionBeforeTokens: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  latestCompactionAfterTokens: Schema.optional(Schema.NullOr(NonNegativeInt)),
   updatedAt: IsoDateTime,
 });
 export type ThreadContextSummaryEntry = typeof ThreadContextSummaryEntry.Type;

@@ -18,6 +18,7 @@ import {
   ChevronDownIcon,
   MoreHorizontalIcon,
   PanelRightIcon,
+  RotateCcwIcon,
   SquareIcon,
   UnplugIcon,
 } from "lucide-react";
@@ -56,6 +57,7 @@ import { HiddenThreadContext } from "./backgroundThread";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
+  compactionSummaryFromContextSummary,
   contextBarTone,
   partitionContextSubagents,
   resolveContextModelDisplay,
@@ -107,6 +109,19 @@ function useActiveSubagentContextPolling(enabled: boolean, refresh: () => void) 
     const timer = view.setInterval(refresh, ACTIVE_SUBAGENT_CONTEXT_POLL_MS);
     return () => view.clearInterval(timer);
   }, [enabled, refresh, view]);
+}
+
+function CompactionCountBadge({ count }: { readonly count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      aria-hidden
+      className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold tabular-nums text-error-foreground"
+    >
+      <RotateCcwIcon className="size-2.5 shrink-0" />
+      {count}
+    </span>
+  );
 }
 
 function ContextTooltipBreakdown({
@@ -226,7 +241,7 @@ function ContextTooltipBreakdown({
         )}
       </div>
       {compactions && compactions.count > 0 ? (
-        <span className="mt-0.5 border-t border-border/60 pt-1 text-muted-foreground">
+        <span className="mt-0.5 border-t border-border/60 pt-1 font-medium text-error-foreground">
           {compactions.latestBeforeTokens !== null && compactions.latestAfterTokens !== null
             ? compactions.count === 1
               ? gt`Compacted once (${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
@@ -326,11 +341,13 @@ function resolveMeterMetrics(usage: ContextWindowSnapshot | null) {
 function MainContextRow({
   modelDisplay,
   usage,
+  compactionCount = 0,
   striped = false,
   tooltip,
 }: {
   readonly modelDisplay: ContextModelDisplay;
   readonly usage: ContextWindowSnapshot | null;
+  readonly compactionCount?: number;
   readonly striped?: boolean;
   readonly tooltip: ReactNode;
 }) {
@@ -338,13 +355,17 @@ function MainContextRow({
   const locale = useFormattingLocale();
   const { fill, tick, tone } = resolveMeterMetrics(usage);
   const value = formatFraction(usage, locale, "-");
-  const label = modelDisplay.shortLabel;
-  const ariaValue =
+  const baseAriaValue =
     fill !== null
       ? gt`${{ used: fill }}% used, ${{ value }}`
       : usage !== null
         ? gt`${{ value }} tokens used`
         : gt`Waiting for context usage`;
+  const ariaValue =
+    compactionCount > 0
+      ? gt`${{ value: baseAriaValue }}, compacted ${{ count: compactionCount }} times`
+      : baseAriaValue;
+  const label = modelDisplay.shortLabel;
 
   return (
     <Tooltip>
@@ -374,19 +395,22 @@ function MainContextRow({
           barColor={modelDisplay.barColor}
           striped={striped}
         />
-        <span
-          className={cn(
-            "text-end font-medium whitespace-nowrap tabular-nums",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : usage === null || striped
-                  ? "text-muted-foreground"
-                  : "text-foreground/80",
-          )}
-        >
-          {value}
+        <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap tabular-nums">
+          <CompactionCountBadge count={compactionCount} />
+          <span
+            className={cn(
+              "text-end font-medium",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : usage === null || striped
+                    ? "text-muted-foreground"
+                    : "text-foreground/80",
+            )}
+          >
+            {value}
+          </span>
         </span>
       </TooltipTrigger>
       <TooltipPopup side="left" sideOffset={16}>
@@ -401,6 +425,7 @@ function SubagentContextRow({
   title,
   modelDisplay,
   usage,
+  compactions,
   dimmed,
   stopping,
   stopDisabled,
@@ -411,6 +436,7 @@ function SubagentContextRow({
   readonly title: string;
   readonly modelDisplay: ContextModelDisplay;
   readonly usage: ContextWindowSnapshot | null;
+  readonly compactions: ThreadCompactionSummary | null;
   readonly dimmed: boolean;
   readonly stopping: boolean;
   readonly stopDisabled: boolean;
@@ -422,6 +448,7 @@ function SubagentContextRow({
   const locale = useFormattingLocale();
   const { fill, tick, tone } = resolveMeterMetrics(usage);
   const value = formatFraction(usage, locale, "-");
+  const compactionCount = compactions?.count ?? 0;
   const hasElapsed =
     !item.isFailed && !item.parked && deriveSubagentElapsedMs(item.timing, 0) !== null;
   const statusLabel = threadRelationshipStatusLabel(item.displayStatus, m);
@@ -429,12 +456,16 @@ function SubagentContextRow({
   const trailingVisibilityClass = onStop
     ? "group-hover/ctx-agent:opacity-0 group-focus-within/ctx-agent:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0"
     : "";
-  const ariaValue =
+  const baseAriaValue =
     fill !== null
       ? gt`${{ used: fill }}% used, ${{ value }}`
       : usage !== null
         ? gt`${{ value }} tokens used`
         : gt`Waiting for context usage`;
+  const ariaValue =
+    compactionCount > 0
+      ? gt`${{ value: baseAriaValue }}, compacted ${{ count: compactionCount }} times`
+      : baseAriaValue;
   const isInteractive = interactiveProps !== undefined;
   const triggerClassName = cn(
     "flex w-full flex-col gap-1 rounded-lg px-2.5 py-1.5 text-left outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
@@ -509,19 +540,22 @@ function SubagentContextRow({
               barColor={modelDisplay.barColor}
               dimmed={dimmed}
             />
-            <span
-              className={cn(
-                "text-end font-medium whitespace-nowrap tabular-nums",
-                tone === "error"
-                  ? "text-error-foreground"
-                  : tone === "warning"
-                    ? "text-warning-foreground"
-                    : usage === null || dimmed
-                      ? "text-muted-foreground"
-                      : "text-foreground/80",
-              )}
-            >
-              {value}
+            <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap tabular-nums">
+              <CompactionCountBadge count={compactionCount} />
+              <span
+                className={cn(
+                  "text-end font-medium",
+                  tone === "error"
+                    ? "text-error-foreground"
+                    : tone === "warning"
+                      ? "text-warning-foreground"
+                      : usage === null || dimmed
+                        ? "text-muted-foreground"
+                        : "text-foreground/80",
+                )}
+              >
+                {value}
+              </span>
             </span>
           </div>
         </TooltipTrigger>
@@ -532,6 +566,7 @@ function SubagentContextRow({
             header={title}
             subtitle={`${originLabel} · ${statusLabel}`}
             elapsed={hasElapsed ? <AgentElapsed agent={item.timing} /> : null}
+            compactions={compactions}
             footerHint={item.childThreadId ? gt`Click to open` : null}
           />
         </TooltipPopup>
@@ -707,12 +742,10 @@ export function ThreadDetailsContextSection({
   ).length;
   const previousFailedCount = previousSubagents.filter((item) => item.isFailed).length;
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
-  const headingParts = [
-    gt({ context: "thread details section: thread and subagent context windows" })`Context`,
-    ...(runningCount > 0 ? [gt`${{ runningCount }} running`] : []),
-    ...(compactions.count > 0 ? [gt`${{ count: compactions.count }} compacted`] : []),
-  ];
-  const sectionTitle = headingParts.join(" · ");
+  const sectionTitle =
+    runningCount > 0
+      ? gt`Context · ${{ runningCount }} running`
+      : gt({ context: "thread details section: thread and subagent context windows" })`Context`;
 
   const detach = async () => {
     if (!canDetach || detaching) return;
@@ -763,6 +796,7 @@ export function ThreadDetailsContextSection({
   const renderSubagent = (item: ContextSubagentItem, dimmed: boolean) => {
     const summary = item.childThreadId ? summaryByThreadId.get(item.childThreadId) : undefined;
     const subagentUsage = snapshotFromContextSummary(summary);
+    const subagentCompactions = compactionSummaryFromContextSummary(summary);
     const subagentProviderInstanceId =
       summary?.providerInstanceId ?? item.subagent.providerInstanceId;
     const subagentModelSelection =
@@ -793,6 +827,7 @@ export function ThreadDetailsContextSection({
         title={item.title}
         modelDisplay={subagentModelDisplay}
         usage={subagentUsage}
+        compactions={subagentCompactions}
         dimmed={dimmed}
         stopping={stoppingId === item.key}
         stopDisabled={stoppingId !== null}
@@ -861,6 +896,7 @@ export function ThreadDetailsContextSection({
         <MainContextRow
           modelDisplay={mainModelDisplay}
           usage={usage.contextWindow}
+          compactionCount={compactions.count}
           striped={pendingHandoff !== null || freshSessionPending}
           tooltip={
             <ContextTooltipBreakdown

@@ -420,3 +420,16 @@ export function summarizeThreadCompactions(
     latestAt,
   };
 }
+
+export function compactionSummaryFromContextSummary(
+  entry: ThreadContextSummaryEntry | undefined,
+): ThreadCompactionSummary | null {
+  if (!entry || !entry.compactionCount || entry.compactionCount <= 0) return null;
+  return {
+    count: entry.compactionCount,
+    totalCount: entry.compactionCount,
+    latestBeforeTokens: entry.latestCompactionBeforeTokens ?? null,
+    latestAfterTokens: entry.latestCompactionAfterTokens ?? null,
+    latestAt: entry.updatedAt,
+  };
+}

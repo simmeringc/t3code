@@ -129,4 +129,49 @@ describe("summarizeThreadContextRecords", () => {
     expect(summary.contextUsage).toEqual({ usedTokens: 18_000, maxTokens: 400_000 });
     expect(summary.updatedAt).toBe("2026-12-17T09:55:00.000Z");
   });
+
+  it("counts active provider thread compactions and reflects post-compaction token usage", () => {
+    const records: ThreadContextSourceRecords = {
+      thread: {
+        id: THREAD_ID,
+        activeProviderThreadId: PROVIDER_THREAD_NEW,
+        modelSelection: {
+          instanceId: PROVIDER_INSTANCE,
+          model: "gpt-6.3-astra",
+        },
+        updatedAt: DateTime.makeUnsafe("2026-12-17T10:00:00.000Z"),
+      },
+      providerThreads: [
+        {
+          id: PROVIDER_THREAD_NEW,
+          contextUsage: { usedTokens: 320_000, maxTokens: 400_000 },
+          updatedAt: DateTime.makeUnsafe("2026-12-17T09:50:00.000Z"),
+        },
+      ],
+      providerTurns: [],
+      runs: [],
+      attempts: [],
+      compactions: [
+        {
+          providerThreadId: PROVIDER_THREAD_OLD,
+          beforeTokenCount: 200_000,
+          afterTokenCount: 30_000,
+          updatedAt: "2026-12-17T09:40:00.000Z",
+        },
+        {
+          providerThreadId: PROVIDER_THREAD_NEW,
+          beforeTokenCount: 320_000,
+          afterTokenCount: 48_000,
+          updatedAt: "2026-12-17T09:59:00.000Z",
+        },
+      ],
+    };
+
+    const summary = summarizeThreadContextRecords(records);
+    expect(summary.compactionCount).toBe(1);
+    expect(summary.latestCompactionBeforeTokens).toBe(320_000);
+    expect(summary.latestCompactionAfterTokens).toBe(48_000);
+    expect(summary.contextUsage?.usedTokens).toBe(48_000);
+    expect(summary.contextUsage?.maxTokens).toBe(400_000);
+  });
 });
