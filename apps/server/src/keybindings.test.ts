@@ -590,4 +590,39 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.equal(persistedRaw, "{ not-json");
     }).pipe(Effect.provide(layerKeybindings())),
   );
+
+  it.effect("strips retired custom commands on startup without blocking default sync", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.makeDirectory(path.dirname(keybindingsConfigPath), { recursive: true });
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          { key: "cmd+ctrl+alt+shift+h", command: "privacy.toggle", when: "isMac" },
+          { key: "cmd+ctrl+alt+shift+i", command: "recap.toggle", when: "isMac" },
+          { key: "mod+shift+k", command: "terminal.toggle" },
+        ]),
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const state = yield* keybindings.loadConfigState;
+      assert.deepEqual(state.issues, []);
+
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.isFalse(
+        persisted.some(
+          (rule) =>
+            (rule.command as string) === "privacy.toggle" ||
+            (rule.command as string) === "recap.toggle",
+        ),
+      );
+      assert.isTrue(
+        persisted.some((rule) => rule.command === "terminal.toggle" && rule.key === "mod+shift+k"),
+      );
+      assert.isTrue(persisted.some((rule) => rule.command === "sidebar.toggle"));
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
 });

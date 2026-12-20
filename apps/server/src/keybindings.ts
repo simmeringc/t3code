@@ -326,6 +326,18 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const RETIRED_CUSTOM_KEYBINDING_COMMANDS = new Set<string>(["privacy.toggle", "recap.toggle"]);
+
+  function isRetiredCustomKeybindingEntry(entry: unknown): boolean {
+    return (
+      typeof entry === "object" &&
+      entry !== null &&
+      "command" in entry &&
+      typeof entry.command === "string" &&
+      RETIRED_CUSTOM_KEYBINDING_COMMANDS.has(entry.command)
+    );
+  }
+
   // Entries this build cannot decode, such as a typo or a command from a newer
   // build, are written back unchanged so editing another shortcut keeps them.
   const loadWritableCustomKeybindingsConfig = Effect.fn(function* (): Effect.fn.Return<
@@ -348,16 +360,18 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    return rawConfig.map((entry) => {
-      const decodedRule = decodeKeybindingRuleExit(entry);
-      if (
-        decodedRule._tag === "Success" &&
-        decodeResolvedKeybindingFromConfigExit(decodedRule.value)._tag === "Success"
-      ) {
-        return { value: entry, rule: decodedRule.value };
-      }
-      return { value: entry, rule: null };
-    });
+    return rawConfig
+      .filter((entry) => !isRetiredCustomKeybindingEntry(entry))
+      .map((entry) => {
+        const decodedRule = decodeKeybindingRuleExit(entry);
+        if (
+          decodedRule._tag === "Success" &&
+          decodeResolvedKeybindingFromConfigExit(decodedRule.value)._tag === "Success"
+        ) {
+          return { value: entry, rule: decodedRule.value };
+        }
+        return { value: entry, rule: null };
+      });
   });
 
   const loadRuntimeCustomKeybindingsConfig = Effect.fn(function* (): Effect.fn.Return<
@@ -365,11 +379,12 @@ const make = Effect.gen(function* () {
       readonly keybindings: readonly KeybindingRule[];
       readonly issues: readonly ServerConfigIssue[];
       readonly entries: ReadonlyArray<unknown>;
+      readonly hasRetiredEntries: boolean;
     },
     KeybindingsConfigError
   > {
     if (!(yield* readConfigExists)) {
-      return { keybindings: [], issues: [], entries: [] };
+      return { keybindings: [], issues: [], entries: [], hasRetiredEntries: false };
     }
 
     const rawConfig = yield* readRawConfig;
@@ -380,12 +395,19 @@ const make = Effect.gen(function* () {
         keybindings: [],
         issues: [malformedConfigIssue(detail)],
         entries: [],
+        hasRetiredEntries: false,
       };
     }
 
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
+    const entries: unknown[] = [];
+    let hasRetiredEntries = false;
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetiredCustomKeybindingEntry(entry)) {
+        hasRetiredEntries = true;
+        continue;
+      }
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -412,9 +434,10 @@ const make = Effect.gen(function* () {
         continue;
       }
       keybindings.push(decodedRule.value);
+      entries.push(entry);
     }
 
-    return { keybindings, issues, entries: decodedEntries.value };
+    return { keybindings, issues, entries, hasRetiredEntries };
   });
 
   const appliedMigrationsPath = path.join(
@@ -616,7 +639,11 @@ const make = Effect.gen(function* () {
       const replacements = matchedDefaults.filter(
         ({ add, replaceWith }) => replaceWith && (!add || defaultsToAppend.includes(add)),
       );
-      if (defaultsToAppend.length > 0 || replacements.length > 0) {
+      if (
+        defaultsToAppend.length > 0 ||
+        replacements.length > 0 ||
+        runtimeConfig.hasRetiredEntries
+      ) {
         // With no issues every entry decoded, so the written-back raw entries line up by index.
         const updatedConfig = customConfig.map(
           (entry, index) =>
