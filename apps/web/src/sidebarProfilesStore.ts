@@ -164,20 +164,24 @@ export interface ProfileBadge {
   readonly working: number;
 }
 
-const rank = { attention: 5, failed: 4, done: 3, waiting: 2, working: 1 };
-type BadgeKind = keyof typeof rank;
-const kindByLabel = new Map<string, BadgeKind>([
-  [msg("Pending Approval"), "attention"],
-  [msg("Needs you"), "attention"],
-  [msg("Awaiting Input"), "attention"],
-  [msg("Guest Request"), "attention"],
-  [msg("Failed"), "failed"],
-  [msg("Plan Ready"), "done"],
-  [msg("Completed"), "done"],
-  [msg("Waiting"), "waiting"],
-  [msg("Working"), "working"],
-  [msg("Connecting"), "working"],
+type BadgeKind = "attention" | "failed" | "done" | "waiting" | "working";
+interface BadgeEntry {
+  readonly kind: BadgeKind;
+  readonly priority: number;
+}
+const badgeEntryByLabel = new Map<string, BadgeEntry>([
+  [msg("Pending Approval"), { kind: "attention", priority: 9 }],
+  [msg("Needs you"), { kind: "attention", priority: 8 }],
+  [msg("Awaiting Input"), { kind: "attention", priority: 8 }],
+  [msg("Guest Request"), { kind: "attention", priority: 7 }],
+  [msg("Failed"), { kind: "failed", priority: 6 }],
+  [msg("Plan Ready"), { kind: "done", priority: 5 }],
+  [msg("Completed"), { kind: "done", priority: 4 }],
+  [msg("Waiting"), { kind: "waiting", priority: 3 }],
+  [msg("Working"), { kind: "working", priority: 2 }],
+  [msg("Connecting"), { kind: "working", priority: 1 }],
 ]);
+const CONNECTING_LABEL = msg("Connecting");
 
 export function resolveProfileBadges(input: {
   readonly profiles: readonly SidebarProfile[];
@@ -215,7 +219,7 @@ export function resolveProfileBadges(input: {
       pulse: boolean;
     }
   >();
-  function add(id: string | null, kind: BadgeKind, pill: ThreadStatusPill) {
+  function add(id: string | null, entry: BadgeEntry, pill: ThreadStatusPill) {
     let tally = tallies.get(id);
     if (!tally) {
       tally = {
@@ -230,9 +234,9 @@ export function resolveProfileBadges(input: {
       };
       tallies.set(id, tally);
     }
-    tally[kind]++;
-    if (rank[kind] > tally.priority) {
-      tally.priority = rank[kind];
+    tally[entry.kind]++;
+    if (entry.priority > tally.priority) {
+      tally.priority = entry.priority;
       tally.dotClass = pill.dotClass;
       tally.pulse = pill.pulse;
     }
@@ -246,12 +250,14 @@ export function resolveProfileBadges(input: {
       thread: { ...thread, lastVisitedAt: input.lastVisitedAt(thread) },
     });
     if (!pill) continue;
-    const kind = kindByLabel.get(pill.label);
-    if (!kind) continue;
-    add(null, kind, pill);
+    // Host connectionPhase "connecting" emits a non-pulsing muted pill; skip it like offline/reconnecting.
+    if (pill.label === CONNECTING_LABEL && !pill.pulse) continue;
+    const entry = badgeEntryByLabel.get(pill.label);
+    if (!entry) continue;
+    add(null, entry, pill);
     const ids = profilesByProject.get(`${thread.environmentId}:${thread.projectId}`);
     if (ids) {
-      for (const id of ids) add(id, kind, pill);
+      for (const id of ids) add(id, entry, pill);
     }
   }
   return new Map([...tallies].map(([id, { priority: _priority, ...badge }]) => [id, badge]));

@@ -278,10 +278,16 @@ describe("profile badges", () => {
     expect(badges.get(null)?.attention).toBe(1);
   });
 
-  it("skips archived, unlisted, snoozed, read and offline rows but includes a due snooze", () => {
+  it("skips archived, unlisted, snoozed, read, offline and host-connecting rows while preserving due snoozes and runtime starting", () => {
+    const hostConnecting = { ...connecting, connectionPhase: "connecting" as const };
+    const hostConnectingApproval = {
+      ...approval,
+      connectionPhase: "connecting" as const,
+    };
     const badges = resolveProfileBadges({
       ...base,
       threads: [
+        hostConnecting,
         { ...working, archivedAt: before },
         approval,
         { ...working, snoozedUntil: later },
@@ -301,5 +307,57 @@ describe("profile badges", () => {
       waiting: 0,
       working: 1,
     });
+
+    // Higher-precedence approval on a connecting host is still reported.
+    const approvalBadges = resolveProfileBadges({
+      ...base,
+      threads: [hostConnecting, hostConnectingApproval],
+    });
+    expect(approvalBadges.get(work.id)).toEqual({
+      dotClass: "bg-amber-500 dark:bg-amber-300/90",
+      pulse: false,
+      attention: 1,
+      failed: 0,
+      done: 0,
+      waiting: 0,
+      working: 0,
+    });
+  });
+
+  it("keeps dot color deterministic across thread order within attention and done tiers", () => {
+    const userInput = makeThreadFixture({ pendingSubagentRequest: "user_input" });
+    const guest = makeThreadFixture({ pendingGuestMessageCount: 1 });
+    const planReady = makeThreadFixture({
+      latestRun,
+      interactionMode: "plan",
+      hasActionableProposedPlan: true,
+    });
+
+    for (const pair of [
+      [guest, approval],
+      [approval, guest],
+      [userInput, approval],
+      [approval, userInput],
+    ] as const) {
+      expect(resolveProfileBadges({ ...base, threads: pair }).get(work.id)?.dotClass).toBe(
+        "bg-amber-500 dark:bg-amber-300/90",
+      );
+    }
+    for (const pair of [
+      [guest, userInput],
+      [userInput, guest],
+    ] as const) {
+      expect(resolveProfileBadges({ ...base, threads: pair }).get(work.id)?.dotClass).toBe(
+        "bg-indigo-500 dark:bg-indigo-300/90",
+      );
+    }
+    for (const pair of [
+      [done, planReady],
+      [planReady, done],
+    ] as const) {
+      expect(resolveProfileBadges({ ...base, threads: pair }).get(work.id)?.dotClass).toBe(
+        "bg-violet-500 dark:bg-violet-300/90",
+      );
+    }
   });
 });
