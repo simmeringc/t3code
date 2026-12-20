@@ -73,6 +73,8 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "workspace.toggleZen",
   "sidebar.toggleBoring",
   "sidebar.toggleBoringMultiline",
+  "sidebar.previousProfile",
+  "sidebar.nextProfile",
   "project.addLocal",
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",

@@ -79,7 +79,7 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+import { dispatchMenuAction, registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -352,7 +352,30 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
       wrapper.querySelector("[data-app-sidebar]") !== null
     );
   };
+  const cycleProfile =
+    (command: "sidebar.previousProfile" | "sidebar.nextProfile") => (event: KeyboardEvent) => {
+      const settings = getClientSettings();
+      if (event.isComposing || !settings.sidebarProfilesEnabled || !settings.sidebarProfiles.length)
+        return false;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) dispatchMenuAction(command);
+    };
   const disposers = [
+    registerCommands(
+      {
+        "sidebar.previousProfile": cycleProfile("sidebar.previousProfile"),
+        "sidebar.nextProfile": cycleProfile("sidebar.nextProfile"),
+      },
+      {
+        capture: true,
+        when: (event) => !isKeybindingCaptureTarget(event),
+        context: () => ({
+          ...readRoutePanelsOpen(router),
+          usagePageOpen: readUsagePageOpen(router),
+        }),
+      },
+    ),
     registerZenShellCommands(),
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),

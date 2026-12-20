@@ -78,6 +78,7 @@ import {
   FolderPlusIcon,
   FocusIcon,
   FolderTreeIcon,
+  LayersIcon,
   Rows2Icon,
   MessageSquareDashedIcon,
   LinkIcon,
@@ -131,6 +132,12 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  useActiveSidebarProfileId,
+  useSidebarProfilesEnabled,
+  useSidebarProfiles,
+} from "../sidebarProfilesStore";
+import { selectSidebarProfile } from "./sidebar/SidebarProfileBar";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -549,6 +556,9 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const multilineRows = useClientSettings((s) => s.boringSidebarMultilineRows);
+  const sidebarProfilesEnabled = useSidebarProfilesEnabled();
+  const sidebarProfiles = useSidebarProfiles();
+  const activeProfileId = useActiveSidebarProfileId();
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
@@ -2069,6 +2079,41 @@ function OpenCommandPaletteDialog(props: {
   });
 
   actionItems.push(themeEditorItem);
+
+  if (sidebarProfilesEnabled && sidebarProfiles.length > 0) {
+    for (const command of ["sidebar.previousProfile", "sidebar.nextProfile"] as const) {
+      actionItems.push({
+        kind: "action",
+        value: `action:${command}`,
+        title:
+          command === "sidebar.previousProfile"
+            ? gt`Switch to previous sidebar profile`
+            : gt`Switch to next sidebar profile`,
+        searchTerms: ["cycle", "switch profile"],
+        icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: command,
+        run: async () => {
+          dispatchMenuAction(command);
+        },
+      });
+    }
+    for (const profile of [null, ...sidebarProfiles]) {
+      const id = profile?.id ?? null;
+      if (id === activeProfileId) continue;
+      actionItems.push({
+        kind: "action",
+        value: `action:sidebar-profile:${JSON.stringify(id)}`,
+        title: profile
+          ? gt`Sidebar profile: ${{ name: profile.name }}`
+          : gt`Sidebar profile: All projects`,
+        searchTerms: ["switch profile", profile?.name ?? gt`All projects`],
+        icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          selectSidebarProfile(id);
+        },
+      });
+    }
+  }
 
   actionItems.push({
     kind: "action",

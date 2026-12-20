@@ -189,7 +189,12 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { getClientSettings, updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  getClientSettings,
+  getClientSettingsHydratedSnapshot,
+  updateClientSettings,
+  useClientSettings,
+} from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
@@ -331,6 +336,14 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { SidebarProfileBar } from "./sidebar/SidebarProfileBar";
+import {
+  useActiveSidebarProfile,
+  useSidebarProfilesEnabled,
+  getActiveSidebarProfile,
+  setActiveSidebarProfileId,
+  updateSidebarProfile,
+} from "../sidebarProfilesStore";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -1204,6 +1217,9 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
+// An empty saved profile excludes every project. An empty menu selection includes them all.
+const NO_PROJECT_KEYS: ReadonlySet<string> = new Set();
+
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const displayThreadTitle = (thread: EnvironmentThreadShell) => thread.title;
   const gt = useGT();
@@ -1390,6 +1406,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+  const sidebarProfilesEnabled = useSidebarProfilesEnabled();
+  const activeProfile = useActiveSidebarProfile();
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
@@ -1474,10 +1492,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
-  const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+  const applyProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
+  });
+  const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    applyProjectScopeKeys(keys);
+    const profile = getActiveSidebarProfile();
+    if (!profile || !getClientSettingsHydratedSnapshot()) return;
+    if (keys.length === 0) setActiveSidebarProfileId(null);
+    else updateSidebarProfile(profile.id, { projectKeys: keys });
   });
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
@@ -1537,7 +1562,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeKey: routeRevealKey,
     routeKeyInPlace,
     isSearching: !showThreadList,
-    scopedProjectKeys: chosenScopeProjectKeys,
+    scopedProjectKeys:
+      activeProfile?.projectKeys.length === 0 ? NO_PROJECT_KEYS : chosenScopeProjectKeys,
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) =>
@@ -1555,6 +1581,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       settings: projectGroupingSettings,
       excludedEnvironmentIds: next,
     });
+    const profile = getActiveSidebarProfile();
+    if (
+      profile &&
+      (keys.length !== profile.projectKeys.length ||
+        keys.some((key) => !profile.projectKeys.includes(key)))
+    ) {
+      setActiveSidebarProfileId(null);
+    }
     clearSelection();
     setSearchHighlightKey(null);
     scrollSidebarToTop(sidebarContentRef.current);
@@ -1586,6 +1620,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!revealWidensScope) return;
     clearSelection();
     setPersistedProjectScopeKeys([]);
+    setActiveSidebarProfileId(null);
   }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
@@ -1601,7 +1636,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const singleScope = scopedProjectGroups.length === 1 ? scopedProjectGroups[0] : undefined;
   const scopeName = singleScope?.displayName ?? "";
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const emptyProfileActive =
+    activeProfile !== null && activeProfile.projectKeys.length === 0 && !revealWidensScope;
+  const scopedProjectKeys = emptyProfileActive
+    ? NO_PROJECT_KEYS
+    : revealWidensScope
+      ? null
+      : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1714,13 +1755,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeRowThreadKey,
     departingThreadKey,
     folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
+      ? emptyProfileActive
+        ? []
+        : scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      (activeProfile === null && scopedProjectGroups.length > 0) ||
+      (group.pinned && !group.archived),
   });
 
   const folderRows = manualOrder && projectFolders ? indexBoringFolders(projectFolders) : null;
@@ -4638,7 +4682,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
+              {emptyProfileActive && projects.length > 0 ? (
+                <>
+                  <span>{gt`No projects in ${{ profile: activeProfile.name }} yet`}</span>
+                  <span>
+                    <T>Right-click its icon below to add some</T>
+                  </span>
+                </>
+              ) : projects.length === 0 ? (
                 <>
                   <span>
                     <T>No projects yet</T>
@@ -5217,6 +5268,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {sidebarProfilesEnabled && projectGroups.length > 0 ? (
+        <SidebarProfileBar
+          scopeGroups={scopeGroups}
+          projectGroups={projectGroups}
+          threads={threads}
+          delegatedUnderParent={delegatedUnderParent}
+          projectScopeKeys={projectScopeKeys}
+          onSetProjectScopeKeys={applyProjectScopeKeys}
+        />
+      ) : null}
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

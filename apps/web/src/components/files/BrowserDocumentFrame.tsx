@@ -71,6 +71,8 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "workspace.toggleZen",
   "sidebar.toggleBoring",
   "sidebar.toggleBoringMultiline",
+  "sidebar.previousProfile",
+  "sidebar.nextProfile",
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",
   "threadPanel.toggle",

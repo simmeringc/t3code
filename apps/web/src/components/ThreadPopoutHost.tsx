@@ -1,5 +1,6 @@
 import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
+import { getClientSettings } from "~/hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
@@ -102,8 +103,18 @@ function startPopoutWindow(view: Window): () => void {
     moveWorkspaceFocus(direction, undefined, view.document);
   };
   const revealAndDispatch =
-    (command: "workspace.toggleZen" | "sidebar.toggleBoringMultiline") =>
+    (
+      command:
+        | "workspace.toggleZen"
+        | "sidebar.toggleBoringMultiline"
+        | "sidebar.previousProfile"
+        | "sidebar.nextProfile",
+    ) =>
     (event: KeyboardEvent) => {
+      if (command === "sidebar.previousProfile" || command === "sidebar.nextProfile") {
+        const settings = getClientSettings();
+        if (!settings.sidebarProfilesEnabled || !settings.sidebarProfiles.length) return false;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat || event.isComposing) return;
@@ -120,6 +131,8 @@ function startPopoutWindow(view: Window): () => void {
         "workspace.focusNext": moveFocus(1),
         "workspace.focusPrevious": moveFocus(-1),
         "sidebar.toggleBoringMultiline": revealAndDispatch("sidebar.toggleBoringMultiline"),
+        "sidebar.previousProfile": revealAndDispatch("sidebar.previousProfile"),
+        "sidebar.nextProfile": revealAndDispatch("sidebar.nextProfile"),
         "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
         "project.addLocal": (event) => {
           const bridge = window.desktopBridge;
