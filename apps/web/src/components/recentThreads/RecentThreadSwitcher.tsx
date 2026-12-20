@@ -33,6 +33,7 @@ import {
   resolveThreadRouteRef,
 } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
+import { requestThreadProfileRestore } from "../../sidebarProfilesStore";
 import { useProjectLookups } from "../CommandPaletteLookups";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
@@ -113,6 +114,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
   const navigateTo = (key: string) => {
     const ref = parseScopedThreadKey(key);
     if (ref === null) return;
+    requestThreadProfileRestore(key);
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 

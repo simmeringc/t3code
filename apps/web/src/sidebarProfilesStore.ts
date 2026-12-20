@@ -45,7 +45,185 @@ export const useSidebarActiveProfileStore = create<SidebarActiveProfileState>((s
   },
 }));
 
+const MAX_PROFILE_HISTORY_ENTRIES = 200;
+const historyProfileByEntryKey = new Map<string, string | null>();
+const lastViewedProfileByThreadKey = new Map<string, string | null>();
+let lastArrivalThreadKey: string | null = null;
+
+export interface PendingProfileTraverse {
+  readonly entryKey: string;
+  readonly fromPathname: string | null;
+  readonly targetPathname: string | null;
+}
+
+interface SidebarProfileNavigationState {
+  readonly pendingTraverse: PendingProfileTraverse | null;
+  readonly pendingThreadRestoreKey: string | null;
+  readonly setPendingTraverse: (traverse: PendingProfileTraverse | null) => void;
+  readonly setPendingThreadRestoreKey: (threadKey: string | null) => void;
+  readonly clearPending: () => void;
+}
+
+export const useSidebarProfileNavigationStore = create<SidebarProfileNavigationState>((set) => ({
+  pendingTraverse: null,
+  pendingThreadRestoreKey: null,
+  setPendingTraverse: (traverse) =>
+    set({ pendingTraverse: traverse, pendingThreadRestoreKey: null }),
+  setPendingThreadRestoreKey: (threadKey) =>
+    set({ pendingThreadRestoreKey: threadKey, pendingTraverse: null }),
+  clearPending: () => set({ pendingTraverse: null, pendingThreadRestoreKey: null }),
+}));
+
+function setBoundedMapEntry<V>(map: Map<string, V>, key: string, value: V): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_PROFILE_HISTORY_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+function normalizePathname(pathname: string): string {
+  return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+}
+
+export function historyEntryPathname(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const rawPath = parsed.hash.startsWith("#/")
+      ? (parsed.hash.slice(1).split("?")[0] ?? "/")
+      : parsed.pathname;
+    return normalizePathname(rawPath);
+  } catch {
+    return null;
+  }
+}
+
+export function isTraverseWaitingForRoute(
+  pendingTraverse: PendingProfileTraverse | null,
+  routePathname: string | null | undefined,
+): boolean {
+  if (!pendingTraverse || !routePathname) return false;
+  return (
+    pendingTraverse.fromPathname !== null &&
+    pendingTraverse.targetPathname !== null &&
+    pendingTraverse.fromPathname !== pendingTraverse.targetPathname &&
+    normalizePathname(routePathname) === pendingTraverse.fromPathname
+  );
+}
+
+interface BrowserNavigationEntryLike {
+  readonly key?: string | null;
+  readonly url?: string | null;
+}
+
+interface BrowserNavigationLike {
+  readonly currentEntry?: BrowserNavigationEntryLike | null;
+  addEventListener: (
+    type: "currententrychange",
+    listener: (event: {
+      readonly navigationType?: string | null;
+      readonly from?: BrowserNavigationEntryLike | null;
+    }) => void,
+  ) => void;
+  removeEventListener: (
+    type: "currententrychange",
+    listener: (event: {
+      readonly navigationType?: string | null;
+      readonly from?: BrowserNavigationEntryLike | null;
+    }) => void,
+  ) => void;
+}
+
+function browserNavigation(): BrowserNavigationLike | null {
+  if (typeof window === "undefined") return null;
+  const nav = (window as unknown as { navigation?: BrowserNavigationLike }).navigation;
+  return nav && typeof nav.addEventListener === "function" ? nav : null;
+}
+
+export function currentHistoryEntryKey(): string | null {
+  const key = browserNavigation()?.currentEntry?.key;
+  return typeof key === "string" && key.length > 0 ? key : null;
+}
+
+export function subscribeHistoryTraverseProfileRestore(): () => void {
+  const nav = browserNavigation();
+  if (!nav) return () => {};
+  const onEntryChange = (event: {
+    readonly navigationType?: string | null;
+    readonly from?: BrowserNavigationEntryLike | null;
+  }) => {
+    if (event.navigationType !== "traverse") return;
+    const entryKey = currentHistoryEntryKey();
+    if (!entryKey) return;
+    useSidebarProfileNavigationStore.getState().setPendingTraverse({
+      entryKey,
+      fromPathname: historyEntryPathname(event.from?.url),
+      targetPathname: historyEntryPathname(nav.currentEntry?.url),
+    });
+  };
+  nav.addEventListener("currententrychange", onEntryChange);
+  return () => nav.removeEventListener("currententrychange", onEntryChange);
+}
+
+export function recordHistoryEntryProfile(
+  entryKey: string | null,
+  profileId: string | null,
+  options?: { readonly overwrite?: boolean },
+): void {
+  if (!entryKey) return;
+  if (!options?.overwrite && historyProfileByEntryKey.has(entryKey)) return;
+  setBoundedMapEntry(historyProfileByEntryKey, entryKey, profileId);
+}
+
+export function readHistoryEntryProfile(entryKey: string | null): string | null | undefined {
+  if (!entryKey) return undefined;
+  return historyProfileByEntryKey.get(entryKey);
+}
+
+export function recordThreadLastViewedProfile(threadKey: string, profileId: string | null): void {
+  if (!threadKey) return;
+  lastArrivalThreadKey = threadKey;
+  setBoundedMapEntry(lastViewedProfileByThreadKey, threadKey, profileId);
+}
+
+export function recordThreadArrivalProfile(
+  threadKey: string | null,
+  profileId: string | null,
+): void {
+  if (!threadKey) {
+    lastArrivalThreadKey = null;
+    return;
+  }
+  if (lastArrivalThreadKey === threadKey) return;
+  lastArrivalThreadKey = threadKey;
+  setBoundedMapEntry(lastViewedProfileByThreadKey, threadKey, profileId);
+}
+
+export function readThreadLastViewedProfile(threadKey: string): string | null | undefined {
+  return lastViewedProfileByThreadKey.get(threadKey);
+}
+
+export function requestThreadProfileRestore(threadKey: string): void {
+  if (!threadKey) return;
+  useSidebarProfileNavigationStore.getState().setPendingThreadRestoreKey(threadKey);
+}
+
+export function clearPendingProfileNavigation(): void {
+  useSidebarProfileNavigationStore.getState().clearPending();
+}
+
+export function __resetSidebarProfileNavigationForTests(): void {
+  historyProfileByEntryKey.clear();
+  lastViewedProfileByThreadKey.clear();
+  lastArrivalThreadKey = null;
+  useSidebarProfileNavigationStore.getState().clearPending();
+}
+
 export function setActiveSidebarProfileId(id: string | null): void {
+  useSidebarProfileNavigationStore.getState().clearPending();
   useSidebarActiveProfileStore.getState().setActiveProfileId(id);
 }
 
@@ -183,20 +361,23 @@ export function cycleSidebarProfile(
   return profiles[(index + direction + count) % count] ?? null;
 }
 
+type ProfileProjectGroupRef = Pick<SidebarProjectSnapshot, "projectKey" | "memberProjectRefs"> & {
+  readonly archived?: boolean;
+};
+
 export function resolveUniqueOwningProfile(input: {
   readonly profiles: readonly SidebarProfile[];
-  readonly projectGroups: readonly Pick<
-    SidebarProjectSnapshot,
-    "projectKey" | "memberProjectRefs"
-  >[];
+  readonly projectGroups: readonly ProfileProjectGroupRef[];
   readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
 }): SidebarProfile | null {
   if (!input.thread || input.profiles.length === 0) return null;
   const { environmentId, projectId } = input.thread;
-  const group = input.projectGroups.find((candidate) =>
-    candidate.memberProjectRefs.some(
-      (ref) => ref.environmentId === environmentId && ref.projectId === projectId,
-    ),
+  const group = input.projectGroups.find(
+    (candidate) =>
+      !candidate.archived &&
+      candidate.memberProjectRefs.some(
+        (ref) => ref.environmentId === environmentId && ref.projectId === projectId,
+      ),
   );
   if (!group) return null;
   let match: SidebarProfile | null = null;
@@ -206,6 +387,127 @@ export function resolveUniqueOwningProfile(input: {
     match = profile;
   }
   return match;
+}
+
+export function profileContainsThread(input: {
+  readonly profile: SidebarProfile | null;
+  readonly projectGroups: readonly ProfileProjectGroupRef[];
+  readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
+}): boolean {
+  if (input.profile === null || !input.thread) return true;
+  const { environmentId, projectId } = input.thread;
+  const group = input.projectGroups.find(
+    (candidate) =>
+      !candidate.archived &&
+      candidate.memberProjectRefs.some(
+        (ref) => ref.environmentId === environmentId && ref.projectId === projectId,
+      ),
+  );
+  return group !== undefined && input.profile.projectKeys.includes(group.projectKey);
+}
+
+export type NavigationProfileDecision =
+  | { readonly kind: "keep" }
+  | {
+      readonly kind: "switch";
+      readonly profile: SidebarProfile | null;
+      readonly source: "traverse" | "recent" | "reveal";
+    };
+
+export function resolveProfileForNavigation(input: {
+  readonly enabled: boolean;
+  readonly profiles: readonly SidebarProfile[];
+  readonly activeProfile: SidebarProfile | null;
+  readonly projectGroups: readonly ProfileProjectGroupRef[];
+  readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
+  readonly routeThreadKey: string | null;
+  readonly routePathname?: string | null;
+  readonly pendingTraverse: PendingProfileTraverse | null;
+  readonly pendingThreadRestoreKey: string | null;
+  readonly revealWidensScope: boolean;
+}): NavigationProfileDecision {
+  if (!input.enabled) return { kind: "keep" };
+  if (isTraverseWaitingForRoute(input.pendingTraverse, input.routePathname)) {
+    return { kind: "keep" };
+  }
+
+  const resolveValidProfile = (
+    profileId: string | null,
+  ):
+    | { readonly valid: true; readonly profile: SidebarProfile | null }
+    | { readonly valid: false } => {
+    if (profileId === null) return { valid: true, profile: null };
+    const profile = input.profiles.find((candidate) => candidate.id === profileId);
+    if (!profile) return { valid: false };
+    if (
+      !profileContainsThread({
+        profile,
+        projectGroups: input.projectGroups,
+        thread: input.thread,
+      })
+    ) {
+      return { valid: false };
+    }
+    return { valid: true, profile };
+  };
+
+  if (input.pendingTraverse !== null) {
+    const recorded = readHistoryEntryProfile(input.pendingTraverse.entryKey);
+    if (recorded !== undefined) {
+      const resolved = resolveValidProfile(recorded);
+      if (resolved.valid) {
+        return { kind: "switch", profile: resolved.profile, source: "traverse" };
+      }
+      return {
+        kind: "switch",
+        profile: resolveUniqueOwningProfile({
+          profiles: input.profiles,
+          projectGroups: input.projectGroups,
+          thread: input.thread,
+        }),
+        source: "traverse",
+      };
+    }
+  }
+
+  if (
+    input.pendingThreadRestoreKey !== null &&
+    input.pendingThreadRestoreKey === input.routeThreadKey
+  ) {
+    const recorded = readThreadLastViewedProfile(input.pendingThreadRestoreKey);
+    if (recorded !== undefined) {
+      const resolved = resolveValidProfile(recorded);
+      if (resolved.valid) {
+        return { kind: "switch", profile: resolved.profile, source: "recent" };
+      }
+    }
+    const unique = resolveUniqueOwningProfile({
+      profiles: input.profiles,
+      projectGroups: input.projectGroups,
+      thread: input.thread,
+    });
+    if (unique !== null) {
+      return { kind: "switch", profile: unique, source: "recent" };
+    }
+    if (input.revealWidensScope) {
+      return { kind: "switch", profile: null, source: "recent" };
+    }
+    return { kind: "keep" };
+  }
+
+  if (input.revealWidensScope) {
+    const target =
+      input.activeProfile !== null
+        ? resolveUniqueOwningProfile({
+            profiles: input.profiles,
+            projectGroups: input.projectGroups,
+            thread: input.thread,
+          })
+        : null;
+    return { kind: "switch", profile: target, source: "reveal" };
+  }
+
+  return { kind: "keep" };
 }
 
 export interface ProfileBadge {

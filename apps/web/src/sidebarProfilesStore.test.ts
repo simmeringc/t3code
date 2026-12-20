@@ -17,13 +17,19 @@ import {
 } from "./hooks/useSettings";
 import { PROJECT_ICON_COLORS } from "./projectIconColors";
 import {
+  __resetSidebarProfileNavigationForTests,
   createSidebarProfile,
   cycleSidebarProfile,
   deleteSidebarProfile,
   getActiveSidebarProfile,
+  historyEntryPathname,
   profileInitial,
+  readHistoryEntryProfile,
+  recordHistoryEntryProfile,
+  recordThreadLastViewedProfile,
   reorderSidebarProfileList,
   resolveProfileBadges,
+  resolveProfileForNavigation,
   resolveUniqueOwningProfile,
   setActiveSidebarProfileId,
   updateSidebarProfile,
@@ -70,6 +76,7 @@ describe("sidebar profiles", () => {
   afterEach(async () => {
     await persistClientSettingsPatch({}, async () => {});
     __resetClientSettingsPersistenceForTests();
+    __resetSidebarProfileNavigationForTests();
     vi.unstubAllGlobals();
     setActiveSidebarProfileId(null);
   });
@@ -215,6 +222,201 @@ describe("sidebar profiles", () => {
     expect(
       resolveUniqueOwningProfile({ profiles: [work], projectGroups, thread: undefined }),
     ).toBeNull();
+    expect(
+      resolveUniqueOwningProfile({
+        profiles: [work],
+        projectGroups: [{ ...projectGroups[0]!, archived: true }],
+        thread,
+      }),
+    ).toBeNull();
+  });
+
+  it("extracts route pathnames for both browser and Electron hash history URLs", () => {
+    expect(historyEntryPathname("http://localhost:3773/env/thread-1/")).toBe("/env/thread-1");
+    expect(
+      historyEntryPathname("file:///Applications/T3.app/index.html#/env/thread-2?tab=diff"),
+    ).toBe("/env/thread-2");
+    expect(historyEntryPathname("file:///Applications/T3.app/index.html#/")).toBe("/");
+    expect(historyEntryPathname("not-a-url")).toBeNull();
+  });
+
+  it("restores profile context across History Back/Forward and Ctrl+Tab transitions", () => {
+    const teamThread = makeThreadFixture();
+    const personalThread = {
+      ...teamThread,
+      environmentId: EnvironmentId.make("personal-env"),
+    };
+    const projectGroups = [
+      {
+        projectKey: "team",
+        archived: false,
+        memberProjectRefs: [
+          { environmentId: teamThread.environmentId, projectId: teamThread.projectId },
+        ],
+      },
+      {
+        projectKey: "personal",
+        archived: false,
+        memberProjectRefs: [
+          { environmentId: personalThread.environmentId, projectId: personalThread.projectId },
+        ],
+      },
+    ];
+    const teamKey = `${teamThread.environmentId}:${teamThread.id}`;
+    const personalKey = `${personalThread.environmentId}:${personalThread.id}`;
+
+    // Initial history entry stamp is preserved across later chip switches unless explicitly overwritten.
+    recordHistoryEntryProfile("entry-all", null);
+    recordHistoryEntryProfile("entry-all", work.id);
+    expect(readHistoryEntryProfile("entry-all")).toBeNull();
+    recordHistoryEntryProfile("entry-work", work.id);
+    recordHistoryEntryProfile("entry-deleted", "deleted-profile");
+    recordHistoryEntryProfile("entry-work", home.id, { overwrite: true });
+    expect(readHistoryEntryProfile("entry-work")).toBe(home.id);
+    recordHistoryEntryProfile("entry-work", work.id, { overwrite: true });
+
+    // Waiting for router to finish popstate after Navigation API currententrychange keeps current profile.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: home,
+        projectGroups,
+        thread: personalThread,
+        routeThreadKey: personalKey,
+        routePathname: "/personal-env/thread-1",
+        pendingTraverse: {
+          entryKey: "entry-all",
+          fromPathname: "/personal-env/thread-1",
+          targetPathname: "/env/thread-1",
+        },
+        pendingThreadRestoreKey: null,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "keep" });
+
+    // Back to an entry viewed in All projects restores All projects even when Work uniquely owns the thread.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: home,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: teamKey,
+        routePathname: "/env/thread-1",
+        pendingTraverse: {
+          entryKey: "entry-all",
+          fromPathname: "/personal-env/thread-1",
+          targetPathname: "/env/thread-1",
+        },
+        pendingThreadRestoreKey: null,
+        revealWidensScope: true,
+      }),
+    ).toEqual({ kind: "switch", profile: null, source: "traverse" });
+
+    // Forward from All projects into an entry viewed in Work restores Work.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: null,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: teamKey,
+        routePathname: "/env/thread-1",
+        pendingTraverse: {
+          entryKey: "entry-work",
+          fromPathname: "/personal-env/thread-1",
+          targetPathname: "/env/thread-1",
+        },
+        pendingThreadRestoreKey: null,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "switch", profile: work, source: "traverse" });
+
+    // Deleted profile on a history entry falls back to the thread's unique owner.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: home,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: teamKey,
+        routePathname: "/env/thread-1",
+        pendingTraverse: {
+          entryKey: "entry-deleted",
+          fromPathname: "/personal-env/thread-1",
+          targetPathname: "/env/thread-1",
+        },
+        pendingThreadRestoreKey: null,
+        revealWidensScope: true,
+      }),
+    ).toEqual({ kind: "switch", profile: work, source: "traverse" });
+
+    // Ctrl+Tab restores last-viewed profile (including All projects) once the target route arrives.
+    recordThreadLastViewedProfile(teamKey, null);
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: work,
+        projectGroups,
+        thread: personalThread,
+        routeThreadKey: personalKey,
+        pendingTraverse: null,
+        pendingThreadRestoreKey: teamKey,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "keep" });
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: work,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: teamKey,
+        pendingTraverse: null,
+        pendingThreadRestoreKey: teamKey,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "switch", profile: null, source: "recent" });
+
+    // Ctrl+Tab onto an unseen thread falls back to its unique owning profile.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: null,
+        projectGroups,
+        thread: personalThread,
+        routeThreadKey: personalKey,
+        pendingTraverse: null,
+        pendingThreadRestoreKey: personalKey,
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "switch", profile: home, source: "recent" });
+
+    // Disabled sidebar profiles never request a profile switch.
+    expect(
+      resolveProfileForNavigation({
+        enabled: false,
+        profiles: [work, home],
+        activeProfile: work,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: teamKey,
+        pendingTraverse: {
+          entryKey: "entry-all",
+          fromPathname: null,
+          targetPathname: null,
+        },
+        pendingThreadRestoreKey: teamKey,
+        revealWidensScope: true,
+      }),
+    ).toEqual({ kind: "keep" });
   });
 });
 

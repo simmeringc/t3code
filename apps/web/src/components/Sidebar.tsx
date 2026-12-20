@@ -333,12 +333,21 @@ import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import { SidebarProfileBar } from "./sidebar/SidebarProfileBar";
 import {
+  clearPendingProfileNavigation,
+  currentHistoryEntryKey,
+  getActiveSidebarProfile,
+  isTraverseWaitingForRoute,
+  profileContainsThread,
+  recordHistoryEntryProfile,
+  recordThreadArrivalProfile,
+  recordThreadLastViewedProfile,
+  resolveProfileForNavigation,
+  setActiveSidebarProfileId,
+  subscribeHistoryTraverseProfileRestore,
   useActiveSidebarProfile,
+  useSidebarProfileNavigationStore,
   useSidebarProfiles,
   useSidebarProfilesEnabled,
-  getActiveSidebarProfile,
-  resolveUniqueOwningProfile,
-  setActiveSidebarProfileId,
 } from "../sidebarProfilesStore";
 import {
   composerDraftHasUserContent,
@@ -1393,6 +1402,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     select: (matches) =>
       matches.find((match) => isSidebarUtilityPage(match.pathname))?.pathname ?? null,
   });
+  const routePathname = useMatches({
+    select: (matches) => matches.at(-1)?.pathname ?? null,
+  });
   const routeDraftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -1405,6 +1417,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sidebarProfilesEnabled = useSidebarProfilesEnabled();
   const sidebarProfiles = useSidebarProfiles();
   const activeProfile = useActiveSidebarProfile();
+  const pendingTraverse = useSidebarProfileNavigationStore((store) => store.pendingTraverse);
+  const pendingThreadRestoreKey = useSidebarProfileNavigationStore(
+    (store) => store.pendingThreadRestoreKey,
+  );
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
@@ -1569,14 +1585,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) => (key === routeRowThreadKey ? routeRowThread : undefined),
   });
+  const navigationProfileDecision = resolveProfileForNavigation({
+    enabled: sidebarProfilesEnabled,
+    profiles: sidebarProfiles,
+    activeProfile,
+    projectGroups,
+    thread: routeRowThread,
+    routeThreadKey: routeRowThreadKey,
+    routePathname,
+    pendingTraverse,
+    pendingThreadRestoreKey,
+    revealWidensScope,
+  });
+  const navigationSwitchRequested = navigationProfileDecision.kind === "switch";
   const revealCandidateProfile =
-    revealWidensScope && activeProfile !== null && sidebarProfilesEnabled
-      ? resolveUniqueOwningProfile({
-          profiles: sidebarProfiles,
-          projectGroups,
-          thread: routeRowThread,
-        })
-      : null;
+    navigationProfileDecision.kind === "switch" ? navigationProfileDecision.profile : null;
   const revealCandidateScope = revealCandidateProfile
     ? resolveSidebarProjectScope({
         groups: projectGroups,
@@ -1587,16 +1610,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
   const revealTargetProfile =
     revealCandidateProfile &&
-    routeRowThread &&
-    revealCandidateScope?.scopedProjectKeys?.has(
-      `${routeRowThread.environmentId}:${routeRowThread.projectId}`,
-    )
+    (!routeRowThread ||
+      revealCandidateScope?.scopedProjectKeys?.has(
+        `${routeRowThread.environmentId}:${routeRowThread.projectId}`,
+      ))
       ? revealCandidateProfile
       : null;
   const revealTargetScope = revealTargetProfile ? revealCandidateScope : null;
+  const scopeOverriddenByNavigation = navigationSwitchRequested || revealWidensScope;
   const projectScopeKeys = revealTargetScope
     ? revealTargetScope.projectScopeKeys
-    : revealWidensScope
+    : scopeOverriddenByNavigation
       ? []
       : chosenProjectScopeKeys;
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
@@ -1638,20 +1662,75 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : [...rawProjectScopeKeys, key],
     ),
   );
-  // The widened scope outlives the reveal, so it is written back to the persisted
-  // scope. Route changes arrive from history, links and the palette, and only this
-  // component holds the project groups that decide a widening, so no single
-  // navigation handler can make the write.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope or auto-switched profile back to persisted sidebar state
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to Chromium Navigation API traverse events for profile-aware Back/Forward
   useEffect(() => {
-    if (!revealWidensScope) return;
-    clearSelection();
-    setPersistedProjectScopeKeys(revealTargetProfile ? revealTargetProfile.projectKeys : []);
-    setActiveSidebarProfileId(revealTargetProfile ? revealTargetProfile.id : null);
-  }, [clearSelection, revealTargetProfile, revealWidensScope, setPersistedProjectScopeKeys]);
+    if (!sidebarProfilesEnabled) return;
+    return subscribeHistoryTraverseProfileRestore();
+  }, [sidebarProfilesEnabled]);
+
+  // The widened scope or history/recent profile restore outlives the render frame,
+  // so it is written back to persisted sidebar state here alongside history/thread visit memory.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes route reveal or history/recent profile restoration back to persisted sidebar state
+  useEffect(() => {
+    const waitingForTraverseRoute = isTraverseWaitingForRoute(pendingTraverse, routePathname);
+    const waitingForRecentRoute =
+      pendingThreadRestoreKey !== null && pendingThreadRestoreKey !== routeRowThreadKey;
+    if (waitingForTraverseRoute || waitingForRecentRoute) {
+      return;
+    }
+    if (navigationSwitchRequested) {
+      clearSelection();
+      setPersistedProjectScopeKeys(revealTargetProfile ? revealTargetProfile.projectKeys : []);
+      setActiveSidebarProfileId(revealTargetProfile ? revealTargetProfile.id : null);
+      const targetId = revealTargetProfile ? revealTargetProfile.id : null;
+      recordHistoryEntryProfile(currentHistoryEntryKey(), targetId, {
+        overwrite: navigationProfileDecision.source !== "traverse",
+      });
+      if (routeRowThreadKey !== null) {
+        recordThreadLastViewedProfile(routeRowThreadKey, targetId);
+      }
+      return;
+    }
+    if (revealWidensScope) {
+      clearSelection();
+      setPersistedProjectScopeKeys([]);
+      setActiveSidebarProfileId(null);
+      return;
+    }
+    if (pendingTraverse !== null || pendingThreadRestoreKey !== null) {
+      clearPendingProfileNavigation();
+    }
+    if (!sidebarProfilesEnabled) return;
+    const currentProfileId = activeProfile ? activeProfile.id : null;
+    if (
+      profileContainsThread({
+        profile: activeProfile,
+        projectGroups,
+        thread: routeRowThread,
+      })
+    ) {
+      recordHistoryEntryProfile(currentHistoryEntryKey(), currentProfileId);
+      recordThreadArrivalProfile(routeRowThreadKey, currentProfileId);
+    }
+  }, [
+    activeProfile,
+    clearSelection,
+    navigationProfileDecision,
+    navigationSwitchRequested,
+    pendingThreadRestoreKey,
+    pendingTraverse,
+    projectGroups,
+    revealTargetProfile,
+    revealWidensScope,
+    routePathname,
+    routeRowThread,
+    routeRowThreadKey,
+    setPersistedProjectScopeKeys,
+    sidebarProfilesEnabled,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles uiStateStore scope keys with the active profile for downstream listeners (badges, Cmd+N)
   useEffect(() => {
-    if (!activeProfile || revealWidensScope) return;
+    if (!activeProfile || scopeOverriddenByNavigation) return;
     if (
       persistedProjectScopeKeys.length === activeProfile.projectKeys.length &&
       persistedProjectScopeKeys.every((key, index) => key === activeProfile.projectKeys[index])
@@ -1659,7 +1738,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     setPersistedProjectScopeKeys(activeProfile.projectKeys);
-  }, [activeProfile, persistedProjectScopeKeys, revealWidensScope, setPersistedProjectScopeKeys]);
+  }, [
+    activeProfile,
+    persistedProjectScopeKeys,
+    scopeOverriddenByNavigation,
+    setPersistedProjectScopeKeys,
+  ]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
@@ -1670,22 +1754,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
-  const effectiveProfile = revealWidensScope ? revealTargetProfile : activeProfile;
+  const effectiveProfile = scopeOverriddenByNavigation ? revealTargetProfile : activeProfile;
   const scopedProjectGroups = revealTargetScope
     ? revealTargetScope.projectGroups
-    : revealWidensScope
+    : scopeOverriddenByNavigation
       ? []
       : chosenProjectGroups;
   const singleScope = scopedProjectGroups.length === 1 ? scopedProjectGroups[0] : undefined;
   const scopeName = singleScope?.displayName ?? "";
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const emptyProfileActive =
-    activeProfile !== null && activeProfile.projectKeys.length === 0 && !revealWidensScope;
+    activeProfile !== null &&
+    activeProfile.projectKeys.length === 0 &&
+    !scopeOverriddenByNavigation;
   const scopedProjectKeys = emptyProfileActive
     ? NO_PROJECT_KEYS
     : revealTargetScope
       ? revealTargetScope.scopedProjectKeys
-      : revealWidensScope
+      : scopeOverriddenByNavigation
         ? null
         : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
@@ -2066,6 +2152,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) {
       setOpenMobile(false);
+    }
+    if (sidebarProfilesEnabled) {
+      const targetKey = scopedThreadKey(threadRef);
+      const current = getActiveSidebarProfile();
+      recordThreadLastViewedProfile(targetKey, current ? current.id : null);
     }
     return router.navigate({
       to: "/$environmentId/$threadId",
