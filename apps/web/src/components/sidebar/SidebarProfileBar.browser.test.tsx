@@ -344,6 +344,46 @@ it("ignores small movement and cancels an active drag on Escape or pointercancel
   expect(fixture.onScope).not.toHaveBeenCalled();
 });
 
+it("handles gap/end drops with vertical drift, hides no-op indicators, and cancels vertical drag-away clicks", async () => {
+  const lab: SidebarProfile = {
+    id: "lab",
+    name: "Lab",
+    color: "green",
+    projectKeys: [],
+  };
+  using fixture = setup([work, home, lab]);
+  await using screen = await render(fixture.bar());
+  const workChip = screen.getByRole("button", { name: "Work" });
+  const homeChip = screen.getByRole("button", { name: "Home" });
+  const createChip = screen.getByRole("button", { name: "New profile" });
+  const list = screen.container.querySelector<HTMLElement>('[data-sidebar="content"]')!;
+
+  // Vertical drag away without crossing horizontal drag threshold cancels click cleanly.
+  await userEvent.hover(workChip);
+  await commands.pointerDown();
+  try {
+    await userEvent.hover(list, { position: { x: 40, y: 20 }, force: true });
+  } finally {
+    await commands.pointerUp();
+  }
+  expect(fixture.onScope).not.toHaveBeenCalled();
+
+  // Hovering the no-op near half of adjacent Home hides the drop bar; dragging over + with vertical drift drops at the end.
+  await userEvent.hover(workChip);
+  await commands.pointerDown();
+  try {
+    await userEvent.hover(homeChip, { position: { x: 2, y: 12 }, force: true });
+    await expect.element(workChip).toHaveAttribute("data-dragging-profile");
+    expect(screen.container.querySelector("[data-drop-edge]")).toBeNull();
+    await userEvent.hover(createChip, { position: { x: 12, y: -12 }, force: true });
+    expect(screen.container.querySelector('[data-drop-edge="after"]')).not.toBeNull();
+  } finally {
+    await commands.pointerUp();
+  }
+  expect(getClientSettings().sidebarProfiles).toEqual([home, lab, work]);
+  expect(fixture.onScope).not.toHaveBeenCalled();
+});
+
 it("groups, filters and searches projects with activity, memberships and independent settings", async () => {
   const profiles = [
     work,

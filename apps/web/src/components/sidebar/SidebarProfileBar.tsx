@@ -394,24 +394,52 @@ type ProfileDrag = {
   edge: "before" | "after";
 };
 
+const DRAG_VERTICAL_TOLERANCE = 48;
+
 function profileDropAt(event: PointerEvent<HTMLDivElement>, id: string): ProfileDrag {
-  const chip = event.currentTarget.ownerDocument
-    .elementFromPoint(event.clientX, event.clientY)
-    ?.closest<HTMLElement>("[data-profile-id]");
-  const targetId =
-    chip && event.currentTarget.contains(chip) && chip.dataset.profileId !== id
-      ? chip.dataset.profileId
-      : undefined;
-  const rect = chip?.getBoundingClientRect();
-  const edge = rect && event.clientX >= rect.left + rect.width / 2 ? "after" : "before";
+  const bar = event.currentTarget;
+  const barRect = bar.getBoundingClientRect();
+  if (
+    event.clientY < barRect.top - DRAG_VERTICAL_TOLERANCE ||
+    event.clientY > barRect.bottom + DRAG_VERTICAL_TOLERANCE
+  ) {
+    return { id, targetId: undefined, edge: "before" };
+  }
+  const chips = [...bar.querySelectorAll<HTMLElement>("[data-profile-id]")];
+  const fromIndex = chips.findIndex((chip) => chip.dataset.profileId === id);
+  if (fromIndex < 0 || chips.length < 2) {
+    return { id, targetId: undefined, edge: "before" };
+  }
+  let targetIndex = chips.length - 1;
+  let edge: "before" | "after" = "after";
+  for (let index = 0; index < chips.length; index++) {
+    const rect = chips[index]!.getBoundingClientRect();
+    if (event.clientX < rect.left + rect.width / 2) {
+      targetIndex = index;
+      edge = "before";
+      break;
+    }
+  }
+  const targetId = chips[targetIndex]?.dataset.profileId;
+  const isNoOp =
+    targetIndex === fromIndex ||
+    (targetIndex === fromIndex + 1 && edge === "before") ||
+    (targetIndex === fromIndex - 1 && edge === "after");
+  if (!targetId || isNoOp) {
+    return { id, targetId: undefined, edge };
+  }
   return { id, targetId, edge };
 }
 
 function useProfileDrag(enabled: boolean) {
   const [drag, setDrag] = useState<ProfileDrag | null>(null);
-  const press = useRef<{ id: string; pointerId: number; startX: number; active: boolean } | null>(
-    null,
-  );
+  const press = useRef<{
+    id: string;
+    chip: HTMLElement;
+    pointerId: number;
+    startX: number;
+    active: boolean;
+  } | null>(null);
   const suppressClick = useRef(false);
   const isDragging = useStableCallback(() => press.current?.active === true);
   const cancel = useStableCallback(() => {
@@ -442,7 +470,7 @@ function useProfileDrag(enabled: boolean) {
     const id = chip?.dataset.profileId;
     if (!enabled || !chip || !id) return;
     chip.setPointerCapture(event.pointerId);
-    press.current = { id, pointerId: event.pointerId, startX: event.clientX, active: false };
+    press.current = { id, chip, pointerId: event.pointerId, startX: event.clientX, active: false };
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const start = press.current;
@@ -458,10 +486,21 @@ function useProfileDrag(enabled: boolean) {
     );
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (press.current?.pointerId !== event.pointerId) return;
-    if (enabled && press.current.active) {
-      const { id, targetId, edge } = profileDropAt(event, press.current.id);
+    const current = press.current;
+    if (current?.pointerId !== event.pointerId) return;
+    if (enabled && current.active) {
+      const { id, targetId, edge } = profileDropAt(event, current.id);
       if (targetId) reorderSidebarProfiles(id, targetId, edge);
+    } else {
+      const rect = current.chip.getBoundingClientRect();
+      if (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      ) {
+        suppressClick.current = true;
+      }
     }
     cancel();
   };
@@ -710,6 +749,7 @@ function ProfileChip(props: {
       {props.edge && (
         <span
           aria-hidden
+          data-drop-edge={props.edge}
           className={cn(
             "pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary",
             props.edge === "before" ? "-left-[3px]" : "-right-[3px]",
