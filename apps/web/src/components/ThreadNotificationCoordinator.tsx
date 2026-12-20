@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -252,7 +253,7 @@ export function startThreadNotifications(
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;
-            requestThreadProfileRestore(toastKey);
+            requestThreadProfileRestore(scopedThreadKey(threadRef));
             void router.navigate({
               to: "/$environmentId/$threadId",
               params: { environmentId, threadId: thread.id },
@@ -288,7 +289,7 @@ export function startThreadNotifications(
         if (revealThreadPopout(threadRef)) return;
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        requestThreadProfileRestore(threadKey(threadRef));
+        requestThreadProfileRestore(scopedThreadKey(threadRef));
         void router.navigate({
           to: "/$environmentId/$threadId",
           params: { environmentId, threadId: thread.id },
