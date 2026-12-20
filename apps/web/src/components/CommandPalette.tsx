@@ -134,6 +134,9 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import {
+  clearPendingDraftProfileRestore,
+  requestDraftProfileRestore,
+  requestThreadProfileRestore,
   useActiveSidebarProfileId,
   useSidebarProfilesEnabled,
   useSidebarProfiles,
@@ -748,12 +751,34 @@ function OpenCommandPaletteDialog(props: {
     }
     return true;
   };
+  const runNewDraftWithProfileRestore = async <T,>(action: () => Promise<T>): Promise<T> => {
+    const fromDraftId = paletteRouteTarget?.kind === "draft" ? paletteRouteTarget.draftId : null;
+    const beforePathname = router.latestLocation.pathname;
+    requestDraftProfileRestore(fromDraftId);
+    try {
+      return await action();
+    } finally {
+      if (router.latestLocation.pathname === beforePathname) {
+        if (fromDraftId !== null) requestDraftProfileRestore(null);
+        else clearPendingDraftProfileRestore();
+      }
+    }
+  };
+  const openThreadWithProfileRestore = (threadRef: ReturnType<typeof scopeThreadRef>) => {
+    requestThreadProfileRestore(scopedThreadKey(threadRef));
+    return navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    });
+  };
   const openProjectNewThread = (projectRef: ScopedProjectRef) => {
     const group =
       addProjectDraftId === null
         ? undefined
         : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)?.group;
-    return group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef);
+    return runNewDraftWithProfileRestore(() =>
+      group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef),
+    );
   };
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
@@ -1095,14 +1120,15 @@ function OpenCommandPaletteDialog(props: {
           clientSettings.sidebarThreadSortOrder,
         );
     if (latestThread) {
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
-      });
+      await openThreadWithProfileRestore(
+        scopeThreadRef(latestThread.environmentId, latestThread.id),
+      );
       return;
     }
 
-    await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+    await runNewDraftWithProfileRestore(() =>
+      handleNewThread(scopeProjectRef(project.environmentId, project.id)),
+    );
   };
 
   // Pinning from a row keeps rows in place while the palette is open.
@@ -1147,10 +1173,12 @@ function OpenCommandPaletteDialog(props: {
                 member.id === contextualProjectRef.projectId &&
                 isPickableProjectMember(member),
             );
-          await handleNewThread(
-            contextualProjectIsEligible
-              ? contextualProjectRef
-              : scopeProjectRef(project.environmentId, project.id),
+          await runNewDraftWithProfileRestore(() =>
+            handleNewThread(
+              contextualProjectIsEligible
+                ? contextualProjectRef
+                : scopeProjectRef(project.environmentId, project.id),
+            ),
           );
         },
       });
@@ -1175,7 +1203,8 @@ function OpenCommandPaletteDialog(props: {
           title: gt`No project`,
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
+          run: () =>
+            runNewDraftWithProfileRestore(() => startScratchThread(scratchTargetEnvironmentId)),
         },
         ...projectItems.slice(noProjectIndex),
       ];
@@ -1666,7 +1695,8 @@ function OpenCommandPaletteDialog(props: {
       title: gt`New thread without a project`,
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
-      run: () => startScratchThread(scratchTargetEnvironmentId),
+      run: () =>
+        runNewDraftWithProfileRestore(() => startScratchThread(scratchTargetEnvironmentId)),
     });
   }
 
@@ -2387,10 +2417,9 @@ function OpenCommandPaletteDialog(props: {
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
                 runThread: async (thread) => {
-                  await navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-                  });
+                  await openThreadWithProfileRestore(
+                    scopeThreadRef(thread.environmentId, thread.id),
+                  );
                 },
               },
               messages,
@@ -2573,12 +2602,9 @@ function OpenCommandPaletteDialog(props: {
         clientSettings.sidebarThreadSortOrder,
       );
       if (latestThread && latestThread.settledOverride !== "settled") {
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(
-            scopeThreadRef(latestThread.environmentId, latestThread.id),
-          ),
-        });
+        await openThreadWithProfileRestore(
+          scopeThreadRef(latestThread.environmentId, latestThread.id),
+        );
       } else {
         const navigationResult = await settlePromise(() =>
           openProjectNewThread(scopeProjectRef(existing.environmentId, existing.id)),

@@ -69,23 +69,45 @@ export interface PendingProfileTraverse {
   readonly targetPathname: string | null;
 }
 
+export interface PendingDraftProfileRestore {
+  readonly fromDraftId: string | null;
+}
+
 interface SidebarProfileNavigationState {
   readonly pendingTraverse: PendingProfileTraverse | null;
   readonly pendingThreadRestoreKey: string | null;
+  readonly pendingDraftRestore: PendingDraftProfileRestore | null;
   readonly setPendingTraverse: (traverse: PendingProfileTraverse | null) => void;
   readonly setPendingThreadRestoreKey: (threadKey: string | null) => void;
+  readonly setPendingDraftRestore: (restore: PendingDraftProfileRestore | null) => void;
   readonly clearPendingTraverse: () => void;
   readonly clearPendingThreadRestore: (threadKey?: string) => void;
+  readonly clearPendingDraftRestore: () => void;
   readonly clearPending: () => void;
 }
 
 export const useSidebarProfileNavigationStore = create<SidebarProfileNavigationState>((set) => ({
   pendingTraverse: null,
   pendingThreadRestoreKey: null,
+  pendingDraftRestore: null,
   setPendingTraverse: (traverse) =>
-    set({ pendingTraverse: traverse, pendingThreadRestoreKey: null }),
+    set({
+      pendingTraverse: traverse,
+      pendingThreadRestoreKey: null,
+      pendingDraftRestore: null,
+    }),
   setPendingThreadRestoreKey: (threadKey) =>
-    set({ pendingThreadRestoreKey: threadKey, pendingTraverse: null }),
+    set({
+      pendingThreadRestoreKey: threadKey,
+      pendingTraverse: null,
+      pendingDraftRestore: null,
+    }),
+  setPendingDraftRestore: (restore) =>
+    set({
+      pendingDraftRestore: restore,
+      pendingTraverse: null,
+      pendingThreadRestoreKey: null,
+    }),
   clearPendingTraverse: () =>
     set((state) => (state.pendingTraverse === null ? state : { pendingTraverse: null })),
   clearPendingThreadRestore: (threadKey) =>
@@ -94,7 +116,14 @@ export const useSidebarProfileNavigationStore = create<SidebarProfileNavigationS
       if (threadKey !== undefined && state.pendingThreadRestoreKey !== threadKey) return state;
       return { pendingThreadRestoreKey: null };
     }),
-  clearPending: () => set({ pendingTraverse: null, pendingThreadRestoreKey: null }),
+  clearPendingDraftRestore: () =>
+    set((state) => (state.pendingDraftRestore === null ? state : { pendingDraftRestore: null })),
+  clearPending: () =>
+    set({
+      pendingTraverse: null,
+      pendingThreadRestoreKey: null,
+      pendingDraftRestore: null,
+    }),
 }));
 
 function setBoundedMapEntry<V>(map: Map<string, V>, key: string, value: V): void {
@@ -243,6 +272,14 @@ export function getPendingThreadProfileRestoreKey(): string | null {
 
 export function clearPendingThreadProfileRestore(threadKey?: string): void {
   useSidebarProfileNavigationStore.getState().clearPendingThreadRestore(threadKey);
+}
+
+export function requestDraftProfileRestore(fromDraftId: string | null = null): void {
+  useSidebarProfileNavigationStore.getState().setPendingDraftRestore({ fromDraftId });
+}
+
+export function clearPendingDraftProfileRestore(): void {
+  useSidebarProfileNavigationStore.getState().clearPendingDraftRestore();
 }
 
 export function clearPendingProfileNavigation(): void {
@@ -455,10 +492,12 @@ export function resolveProfileForNavigation(input: {
   readonly projectGroups: readonly ProfileProjectGroupRef[];
   readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
   readonly routeThreadKey: string | null;
+  readonly routeDraftId?: string | null;
   readonly routePathname?: string | null;
   readonly currentEntryKey?: string | null;
   readonly pendingTraverse: PendingProfileTraverse | null;
   readonly pendingThreadRestoreKey: string | null;
+  readonly pendingDraftRestore?: PendingDraftProfileRestore | null;
   readonly revealWidensScope: boolean;
 }): NavigationProfileDecision {
   if (!input.enabled) return { kind: "keep" };
@@ -536,6 +575,27 @@ export function resolveProfileForNavigation(input: {
       }),
       source: "recent",
     };
+  }
+
+  const pendingDraftRestore = input.pendingDraftRestore ?? null;
+  if (
+    pendingDraftRestore !== null &&
+    input.routeDraftId != null &&
+    input.routeDraftId !== pendingDraftRestore.fromDraftId &&
+    input.thread !== undefined
+  ) {
+    const unique = resolveUniqueOwningProfile({
+      profiles: input.profiles,
+      projectGroups: input.projectGroups,
+      thread: input.thread,
+    });
+    if (unique !== null) {
+      return { kind: "switch", profile: unique, source: "recent" };
+    }
+    if (input.revealWidensScope) {
+      return { kind: "switch", profile: null, source: "recent" };
+    }
+    return { kind: "keep" };
   }
 
   if (input.revealWidensScope) {

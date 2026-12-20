@@ -35,6 +35,7 @@ import {
 } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import {
+  clearPendingDraftProfileRestore,
   clearPendingThreadProfileRestore,
   getPendingThreadProfileRestoreKey,
   requestThreadProfileRestore,
@@ -215,9 +216,15 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
         if (targetKey !== getPendingThreadProfileRestoreKey()) {
           clearPendingThreadProfileRestore();
         }
+        if (!toLocation.pathname.startsWith("/draft/")) {
+          clearPendingDraftProfileRestore();
+        }
         recordVisit(targetRef);
       }),
-      onNavigationBlocked(router.history, () => clearPendingThreadProfileRestore()),
+      onNavigationBlocked(router.history, () => {
+        clearPendingThreadProfileRestore();
+        clearPendingDraftProfileRestore();
+      }),
       registerCommands(
         {
           "thread.recent.next": (event) => open(event, false),

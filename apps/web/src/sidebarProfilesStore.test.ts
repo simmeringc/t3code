@@ -522,6 +522,53 @@ describe("sidebar profiles", () => {
     clearPendingThreadProfileRestore();
     expect(getPendingThreadProfileRestoreKey()).toBeNull();
 
+    // Command K new-thread draft restores the project's unique owning profile once the new draft arrives.
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: null,
+        projectGroups,
+        thread: personalThread,
+        routeThreadKey: null,
+        routeDraftId: "draft-old",
+        pendingTraverse: null,
+        pendingThreadRestoreKey: null,
+        pendingDraftRestore: { fromDraftId: "draft-old" },
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "keep" });
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, home],
+        activeProfile: null,
+        projectGroups,
+        thread: personalThread,
+        routeThreadKey: null,
+        routeDraftId: "draft-new",
+        pendingTraverse: null,
+        pendingThreadRestoreKey: null,
+        pendingDraftRestore: { fromDraftId: "draft-old" },
+        revealWidensScope: false,
+      }),
+    ).toEqual({ kind: "switch", profile: home, source: "recent" });
+    expect(
+      resolveProfileForNavigation({
+        enabled: true,
+        profiles: [work, bothTeam],
+        activeProfile: home,
+        projectGroups,
+        thread: teamThread,
+        routeThreadKey: null,
+        routeDraftId: "draft-new",
+        pendingTraverse: null,
+        pendingThreadRestoreKey: null,
+        pendingDraftRestore: { fromDraftId: null },
+        revealWidensScope: true,
+      }),
+    ).toEqual({ kind: "switch", profile: null, source: "recent" });
+
     // Disabled sidebar profiles never request a profile switch.
     expect(
       resolveProfileForNavigation({

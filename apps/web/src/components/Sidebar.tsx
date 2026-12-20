@@ -1424,6 +1424,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const pendingThreadRestoreKey = useSidebarProfileNavigationStore(
     (store) => store.pendingThreadRestoreKey,
   );
+  const pendingDraftRestore = useSidebarProfileNavigationStore(
+    (store) => store.pendingDraftRestore,
+  );
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
@@ -1603,22 +1606,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeRowThreadKey === null
       ? undefined
       : threads.find((candidate) => threadShellKey(candidate) === routeRowThreadKey);
+  const routeDraftId = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
+  const routeDraftProject =
+    routeDraftId !== null && routeDraftThread ? routeDraftThread : undefined;
+  const routeSubjectThread = routeRowThread ?? routeDraftProject;
 
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
   // thread once. Render decides the widening, so the first frame of the new route
   // already lists the row; the active row's ref callback scrolls to it.
-  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
-    reveal: routeReveal,
-    routeKey: routeRevealKey,
-    routeKeyInPlace,
-    isSearching: !showThreadList,
-    scopedProjectKeys:
-      activeProfile?.projectKeys.length === 0 ? NO_PROJECT_KEYS : chosenScopeProjectKeys,
-    delegatedUnderParent,
-    // An unsent draft's key names no thread, so it never scans the list.
-    findThread: (key) => (key === routeRowThreadKey ? routeRowThread : undefined),
-  });
+  const effectiveChosenScopeProjectKeys =
+    activeProfile?.projectKeys.length === 0 ? NO_PROJECT_KEYS : chosenScopeProjectKeys;
+  const { pendingKey: revealPendingKey, widensScope: threadRevealWidensScope } =
+    resolveSidebarRouteReveal({
+      reveal: routeReveal,
+      routeKey: routeRevealKey,
+      routeKeyInPlace,
+      isSearching: !showThreadList,
+      scopedProjectKeys: effectiveChosenScopeProjectKeys,
+      delegatedUnderParent,
+      // An unsent draft's key names no thread, so it never scans the list.
+      findThread: (key) => (key === routeRowThreadKey ? routeRowThread : undefined),
+    });
+  const draftRevealWidensScope =
+    revealPendingKey !== null &&
+    routeDraftProject !== undefined &&
+    showThreadList &&
+    effectiveChosenScopeProjectKeys !== null &&
+    !effectiveChosenScopeProjectKeys.has(
+      `${routeDraftProject.environmentId}:${routeDraftProject.projectId}`,
+    );
+  const revealWidensScope = threadRevealWidensScope || draftRevealWidensScope;
   const revealWidensSubFilterOnly =
     revealWidensScope &&
     activeProfile !== null &&
@@ -1626,19 +1644,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     profileContainsThread({
       profile: activeProfile,
       projectGroups,
-      thread: routeRowThread,
+      thread: routeSubjectThread,
     });
   const navigationProfileDecision = resolveProfileForNavigation({
     enabled: sidebarProfilesEnabled,
     profiles: sidebarProfiles,
     activeProfile,
     projectGroups,
-    thread: routeRowThread,
+    thread: routeSubjectThread,
     routeThreadKey,
+    routeDraftId,
     routePathname,
     currentEntryKey: currentHistoryEntryKey(),
     pendingTraverse,
     pendingThreadRestoreKey,
+    pendingDraftRestore,
     revealWidensScope: revealWidensScope && !revealWidensSubFilterOnly,
   });
   const navigationSwitchRequested = navigationProfileDecision.kind === "switch";
@@ -1654,9 +1674,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
   const revealTargetProfile =
     revealCandidateProfile &&
-    (!routeRowThread ||
+    (!routeSubjectThread ||
       revealCandidateScope?.scopedProjectKeys?.has(
-        `${routeRowThread.environmentId}:${routeRowThread.projectId}`,
+        `${routeSubjectThread.environmentId}:${routeSubjectThread.projectId}`,
       ))
       ? revealCandidateProfile
       : null;
@@ -1727,7 +1747,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const waitingForTraverseRoute = isTraverseWaitingForRoute(pendingTraverse, routePathname);
     const waitingForRecentRoute =
       pendingThreadRestoreKey !== null && pendingThreadRestoreKey !== routeThreadKey;
-    if (waitingForTraverseRoute || waitingForRecentRoute) {
+    const waitingForDraftRoute =
+      pendingDraftRestore !== null &&
+      (routeDraftId === null || routeDraftId === pendingDraftRestore.fromDraftId);
+    if (waitingForTraverseRoute || waitingForRecentRoute || waitingForDraftRoute) {
       return;
     }
     if (navigationSwitchRequested) {
@@ -1756,7 +1779,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       setActiveSidebarProfileId(null);
       return;
     }
-    if (pendingTraverse !== null || pendingThreadRestoreKey !== null) {
+    if (
+      pendingTraverse !== null ||
+      pendingThreadRestoreKey !== null ||
+      pendingDraftRestore !== null
+    ) {
       clearPendingProfileNavigation();
     }
     if (!sidebarProfilesEnabled) return;
@@ -1765,7 +1792,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       profileContainsThread({
         profile: activeProfile,
         projectGroups,
-        thread: routeRowThread,
+        thread: routeSubjectThread,
       })
     ) {
       recordHistoryEntryProfile(currentHistoryEntryKey(), currentProfileId);
@@ -1776,14 +1803,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     clearSelection,
     navigationProfileDecision,
     navigationSwitchRequested,
+    pendingDraftRestore,
     pendingThreadRestoreKey,
     pendingTraverse,
     projectGroups,
     revealTargetProfile,
     revealWidensScope,
     revealWidensSubFilterOnly,
+    routeDraftId,
     routePathname,
-    routeRowThread,
+    routeSubjectThread,
     routeThreadKey,
     setPersistedProjectScopeKeys,
     sidebarProfilesEnabled,
