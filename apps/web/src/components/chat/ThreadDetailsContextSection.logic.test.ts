@@ -272,6 +272,8 @@ describe("ThreadDetailsContextSection.logic", () => {
   });
 
   it("maps server subthread compaction fields into a ThreadCompactionSummary", () => {
+    expect(compactionSummaryFromContextSummary(undefined)).toBeNull();
+
     expect(
       compactionSummaryFromContextSummary({
         threadId: ThreadId.make("child-1"),
@@ -284,7 +286,13 @@ describe("ThreadDetailsContextSection.logic", () => {
         compactionCount: 0,
         updatedAt: "2026-12-17T10:00:00.000Z",
       }),
-    ).toBeNull();
+    ).toEqual({
+      count: 0,
+      totalCount: 0,
+      latestBeforeTokens: null,
+      latestAfterTokens: null,
+      latestAt: null,
+    });
 
     expect(
       compactionSummaryFromContextSummary({

@@ -158,6 +158,9 @@ function PoolReading({
   const rowClassName = isPrimaryRow
     ? "col-span-5 grid h-6 w-full cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 text-start text-xs font-medium text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] pointer-coarse:h-8 dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
     : "col-span-5 grid h-[22px] w-full cursor-pointer grid-cols-subgrid items-center rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]";
+  const m = useMessages();
+  const collapsedChildren =
+    isPrimaryRow && !expanded && pool.expandedWindows.length > 0 ? pool.expandedWindows : [];
   return (
     <Tooltip>
       <TooltipTrigger
@@ -215,11 +218,13 @@ function PoolReading({
       </TooltipTrigger>
       <TooltipPopup side="left" sideOffset={16}>
         <div className="flex flex-col gap-0.5 tabular-nums">
-          <span>{description}</span>
+          <span className="font-medium text-foreground">{description}</span>
           {window.resetsAt && (
-            <span>{gt`Resets ${{ time: formatFullTimestamp(window.resetsAt, timestampFormat) }}`}</span>
+            <span className="text-muted-foreground">
+              {gt`Resets ${{ time: formatFullTimestamp(window.resetsAt, timestampFormat) }}`}
+            </span>
           )}
-          <span>
+          <span className="text-muted-foreground">
             {forecast.status === "exhausted"
               ? gt`Limit reached`
               : projectedRunOutAtMs !== null
@@ -233,9 +238,42 @@ function PoolReading({
                     : gt`Will last at the active-hours pace`}
           </span>
           {burst.active && burst.runsOutAtMs !== null && (
-            <span>{gt`90m burst · runs out ${{ time: formatTime(burst.runsOutAtMs) }} at this rate`}</span>
+            <span className="text-warning-foreground">
+              {gt`90m burst · runs out ${{ time: formatTime(burst.runsOutAtMs) }} at this rate`}
+            </span>
           )}
-          {!onToggle && <span className="text-muted-foreground">{gt`Open usage`}</span>}
+          {collapsedChildren.length > 0 && (
+            <div className="mt-1 flex flex-col gap-0.5 border-t border-border/60 pt-1">
+              {collapsedChildren.map((child) => {
+                const childLabel = expandedWindowLabel(pool, child.window, gt);
+                const childPercent = Math.round(
+                  showUsed ? child.forecast.usedPercent : child.forecast.remainingPercent,
+                );
+                const childReset = child.window.resetsAt ? Date.parse(child.window.resetsAt) : 0;
+                const childDuration =
+                  childReset > now ? ` · ${formatDuration(childReset - now, m)}` : "";
+                return (
+                  <span
+                    key={child.window.windowKey}
+                    className={cn(
+                      child.forecast.tone === "red"
+                        ? "font-medium text-error-foreground"
+                        : child.forecast.tone === "amber"
+                          ? "text-warning-foreground"
+                          : "text-muted-foreground",
+                    )}
+                  >
+                    {showUsed
+                      ? gt`${{ label: childLabel }}: ${{ percent: childPercent }}% used${{ reset: childDuration }}`
+                      : gt`${{ label: childLabel }}: ${{ percent: childPercent }}% left${{ reset: childDuration }}`}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          <span className="text-muted-foreground">
+            {onToggle ? (expanded ? gt`Click to collapse` : gt`Click to expand`) : gt`Open usage`}
+          </span>
         </div>
       </TooltipPopup>
     </Tooltip>

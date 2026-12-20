@@ -167,13 +167,12 @@ function ContextTooltipBreakdown({
   const threshold = usage?.autoCompactThreshold ?? null;
   const tokensUntilCompact =
     usage && threshold !== null && threshold > 0 ? threshold - usage.usedTokens : null;
-  const modelMeta = [
-    modelDisplay.fullLabel,
-    modelDisplay.effortLabel,
-    modelDisplay.providerLabel ? `(${modelDisplay.providerLabel})` : null,
-  ]
+  const modelTitle = [modelDisplay.fullLabel, modelDisplay.effortLabel]
     .filter((part): part is string => part !== null && part.length > 0)
     .join(" · ");
+  const modelMeta = modelDisplay.providerLabel
+    ? `${modelTitle} (${modelDisplay.providerLabel})`
+    : modelTitle;
 
   return (
     <div className="flex flex-col gap-0.5 tabular-nums">
@@ -240,15 +239,22 @@ function ContextTooltipBreakdown({
           <span className="text-muted-foreground">{gt`Waiting for context usage…`}</span>
         )}
       </div>
-      {compactions && compactions.count > 0 ? (
-        <span className="mt-0.5 border-t border-border/60 pt-1 font-medium text-error-foreground">
-          {compactions.latestBeforeTokens !== null && compactions.latestAfterTokens !== null
-            ? compactions.count === 1
-              ? gt`Compacted once (${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
-              : gt`Compacted ${{ count: compactions.count }} times (last: ${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
-            : compactions.count === 1
-              ? gt`Compacted once`
-              : gt`Compacted ${{ count: compactions.count }} times`}
+      {compactions ? (
+        <span
+          className={cn(
+            "mt-0.5 border-t border-border/60 pt-1",
+            compactions.count > 0 ? "font-medium text-error-foreground" : "text-muted-foreground",
+          )}
+        >
+          {compactions.count === 0
+            ? gt`Compactions: 0`
+            : compactions.latestBeforeTokens !== null && compactions.latestAfterTokens !== null
+              ? compactions.count === 1
+                ? gt`Compacted once (${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
+                : gt`Compacted ${{ count: compactions.count }} times (last: ${{ before: formatContextWindowTokens(compactions.latestBeforeTokens, locale) }} -> ${{ after: formatContextWindowTokens(compactions.latestAfterTokens, locale) }})`
+              : compactions.count === 1
+                ? gt`Compacted once`
+                : gt`Compacted ${{ count: compactions.count }} times`}
         </span>
       ) : null}
       {handoffPreview ? (

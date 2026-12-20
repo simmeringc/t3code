@@ -424,12 +424,13 @@ export function summarizeThreadCompactions(
 export function compactionSummaryFromContextSummary(
   entry: ThreadContextSummaryEntry | undefined,
 ): ThreadCompactionSummary | null {
-  if (!entry || !entry.compactionCount || entry.compactionCount <= 0) return null;
+  if (!entry) return null;
+  const count = entry.compactionCount ?? 0;
   return {
-    count: entry.compactionCount,
-    totalCount: entry.compactionCount,
+    count,
+    totalCount: count,
     latestBeforeTokens: entry.latestCompactionBeforeTokens ?? null,
     latestAfterTokens: entry.latestCompactionAfterTokens ?? null,
-    latestAt: entry.updatedAt,
+    latestAt: count > 0 ? entry.updatedAt : null,
   };
 }
