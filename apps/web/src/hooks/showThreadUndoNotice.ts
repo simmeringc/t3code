@@ -13,11 +13,14 @@ import {
 import { getMessages, mSource, msg, plural, part, type Msg } from "gt-react";
 import { create } from "zustand";
 
+import { selectSidebarProfile } from "../components/sidebar/SidebarProfileBar";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { getClientSettings } from "./useSettings";
 import type { MessageResolver } from "../i18n/messages";
 import { shortcutLabelForCommand } from "../keybindings";
 import { announce, cancelAnnouncement } from "../lib/announce";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { getActiveSidebarProfile, resolveProfileIdForUndo } from "../sidebarProfilesStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 
@@ -210,7 +213,11 @@ function setNotice(notice: UndoNotice | null) {
   });
 }
 
-let liveUndos: (UndoOptions & { sequence: number; expiry: ReturnType<typeof setTimeout> })[] = [];
+let liveUndos: (UndoOptions & {
+  sequence: number;
+  profileId: string | null;
+  expiry: ReturnType<typeof setTimeout>;
+})[] = [];
 let movementExpiry: ReturnType<typeof setTimeout> | undefined;
 
 // A new notice owns mod+z even inside a text field, until the user presses
@@ -246,7 +253,7 @@ function refreshNotice() {
       liveUndos = liveUndos.filter((entry) => !group.includes(entry));
       refreshNotice();
       let undone = 0;
-      const refused: UndoOptions[] = [];
+      const refused: (UndoOptions & { profileId: string | null })[] = [];
       await Promise.all(
         current.map(async (entry) => {
           const { undo, failureTitle, claim } = entry;
@@ -283,7 +290,7 @@ function refreshNotice() {
         }),
       );
       if (refused.length > 0) {
-        const stillCurrent: UndoOptions[] = [];
+        const stillCurrent: (UndoOptions & { profileId: string | null })[] = [];
         for (const entry of refused) {
           if (entry.claim.isCurrent()) {
             stillCurrent.push(entry);
@@ -308,6 +315,18 @@ function refreshNotice() {
       }
       // Failures already raise a toast, so only what was actually restored is spoken.
       if (undone > 0) {
+        const activeProfileId = getActiveSidebarProfile()?.id ?? null;
+        if (latest.profileId !== activeProfileId) {
+          const settings = getClientSettings();
+          const decision = resolveProfileIdForUndo({
+            enabled: settings.sidebarProfilesEnabled,
+            profiles: settings.sidebarProfiles,
+            activeProfileId,
+            recordedProfileId: latest.profileId,
+            projectGroups: [],
+          });
+          if (decision) selectSidebarProfile(decision.switchTo);
+        }
         announce((await getMessages())(UNDONE[latest.action]({ count: undone })));
       }
     },
@@ -395,6 +414,7 @@ export function showThreadUndoNotice(options: UndoOptions) {
     return;
   }
   const sequence = ThreadUndo.nextSequence();
+  const profileId = getActiveSidebarProfile()?.id ?? null;
 
   clearMovementNotice();
   const expiry = setTimeout(() => {
@@ -403,7 +423,7 @@ export function showThreadUndoNotice(options: UndoOptions) {
     options.commit?.();
     refreshNotice();
   }, 5000);
-  liveUndos.push({ ...options, sequence, expiry });
+  liveUndos.push({ ...options, sequence, profileId, expiry });
   shortcutClaimed = true;
   refreshNotice();
 }

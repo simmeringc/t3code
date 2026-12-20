@@ -29,7 +29,8 @@ import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { type M, getMessages, useMessages, msg } from "gt-react";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { type M, getMessages, mSource, useMessages, msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
@@ -42,6 +43,17 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
+import { getClientSettings } from "./useSettings";
+import {
+  filterThreadsForActiveProfileScope,
+  getActiveSidebarProfile,
+  useSidebarActiveProfileStore,
+} from "../sidebarProfilesStore";
+import {
+  buildSidebarProjectSnapshots,
+  resolveSidebarProjectScope,
+} from "../sidebarProjectGrouping";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import {
   readArchivedProject,
@@ -771,8 +783,41 @@ export function useThreadActions() {
     const shouldNavigateToFallback =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
+    const activeProfile = getActiveSidebarProfile();
+    const fallbackThreads = (() => {
+      if (!activeProfile) return threads;
+      if (activeProfile.projectKeys.length === 0) return [];
+      const settings = selectProjectGroupingSettings(getClientSettings());
+      const groups = buildSidebarProjectSnapshots(
+        {
+          projects: readProjects(),
+          settings,
+          groupScratchProjects: true,
+          primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
+          resolveEnvironmentLabel: () => null,
+        },
+        mSource,
+      );
+      const subFilter = useSidebarActiveProfileStore.getState().profileSubFilter;
+      const scopeKeys =
+        subFilter !== null &&
+        subFilter.profileId === activeProfile.id &&
+        subFilter.projectKeys.length > 0
+          ? subFilter.projectKeys
+          : activeProfile.projectKeys;
+      const scope = resolveSidebarProjectScope({
+        groups,
+        keys: scopeKeys,
+        settings,
+      });
+      return filterThreadsForActiveProfileScope({
+        threads,
+        activeProfile,
+        scopedProjectKeys: scope.scopedProjectKeys,
+      });
+    })();
     const fallbackThreadId = getFallbackThreadIdAfterDelete({
-      threads,
+      threads: fallbackThreads,
       deletedThreadId: threadRef.threadId,
       deletedThreadIds,
       sortOrder: sidebarThreadSortOrder,

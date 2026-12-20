@@ -1903,14 +1903,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }),
         )
       : undefined;
-  const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
-    ...(scopedProjectGroups.length === 0
-      ? {}
-      : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
-    ...(searchEnvironmentLabels === undefined
-      ? {}
-      : { environmentLabels: searchEnvironmentLabels }),
-  });
+  const threadSearch = useThreadSearch(
+    connectedEnvironmentIds,
+    emptyProfileActive ? "" : threadSearchQuery,
+    {
+      ...(scopedProjectGroups.length === 0
+        ? {}
+        : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
+      ...(searchEnvironmentLabels === undefined
+        ? {}
+        : { environmentLabels: searchEnvironmentLabels }),
+    },
+  );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
 

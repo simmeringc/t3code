@@ -25,16 +25,26 @@ import {
   type ScopedThreadRef,
   type ThreadGroup,
 } from "@t3tools/contracts";
-import { getMessages, msg } from "gt-react";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { getMessages, mSource, msg } from "gt-react";
 import { getClientSettings, subscribeClientSettings } from "../../hooks/useSettings";
 import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
+  getActiveSidebarProfile,
+  resolveProfileIdForUndo,
+  setSidebarProfileSubFilter,
+  useSidebarActiveProfileStore,
+} from "../../sidebarProfilesStore";
+import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import {
   readEnvironmentThreadGroupsEnabled,
+  readProjects,
   readThreadShell,
   readThreadShells,
   waitForThreadShell,
 } from "../../state/entities";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { environmentSummaries } from "../../state/presentation";
 import { readEnvironmentScope } from "../../state/session";
@@ -46,6 +56,7 @@ import {
   type ManualProjectOrderSnapshot,
 } from "./boringProjectOrder";
 import { reservedBoringOrderKeys } from "./boringSidebarDrag";
+import { selectSidebarProfile } from "./SidebarProfileBar";
 
 type Placement = {
   group: ThreadGroup | null;
@@ -75,7 +86,7 @@ type Shelf =
   | "Archived"
   | "Unarchived";
 type Action = Shelf | "Moved" | "Grouped" | "Ungrouped" | "Edited";
-type Frame = { sequence: number } & (
+type Frame = { sequence: number; profileId: string | null } & (
   | { action: Action; members: Member[] }
   | { action: "Project"; snapshot: ManualProjectOrderSnapshot }
 );
@@ -165,12 +176,18 @@ export function recordProjectMovement(
   snapshot: ManualProjectOrderSnapshot,
   sequence = nextSequence(),
 ) {
-  push({ action: "Project", sequence, snapshot });
+  push({
+    action: "Project",
+    sequence,
+    profileId: getActiveSidebarProfile()?.id ?? null,
+    snapshot,
+  });
 }
 
 // Only successful writes enter a frame. Never retain render closures, shells or draft data.
 export function createSidebarMovement(action: Action) {
   const sequence = nextSequence();
+  const profileId = getActiveSidebarProfile()?.id ?? null;
   const members = new Map<string, Member>();
   return {
     add(thread: Thread, change: Partial<Placement>, effectiveKey?: string) {
@@ -196,7 +213,7 @@ export function createSidebarMovement(action: Action) {
         (member) => !matches(member.before, member.after),
       );
       members.clear();
-      if (changed.length) push({ action, sequence, members: changed });
+      if (changed.length) push({ action, sequence, profileId, members: changed });
     },
   };
 }
@@ -542,6 +559,39 @@ export function latestMovementSequence() {
   return history.at(-1)?.sequence ?? 0;
 }
 
+function restoreProfileForUndoFrame(frame: Frame) {
+  const settings = getClientSettings();
+  if (!settings.sidebarProfilesEnabled) return;
+  const projectGroups = buildSidebarProjectSnapshots(
+    {
+      projects: readProjects(),
+      settings: selectProjectGroupingSettings(settings),
+      groupScratchProjects: true,
+      primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
+      resolveEnvironmentLabel: () => null,
+    },
+    mSource,
+  );
+  const firstMember = frame.action === "Project" ? undefined : frame.members[0];
+  const decision = resolveProfileIdForUndo({
+    enabled: settings.sidebarProfilesEnabled,
+    profiles: settings.sidebarProfiles,
+    activeProfileId: getActiveSidebarProfile()?.id ?? null,
+    recordedProfileId: frame.profileId,
+    projectGroups,
+    thread: firstMember
+      ? { environmentId: firstMember.ref.environmentId, projectId: firstMember.projectId }
+      : undefined,
+  });
+  if (decision) {
+    selectSidebarProfile(decision.switchTo);
+    return;
+  }
+  if (useSidebarActiveProfileStore.getState().profileSubFilter !== null) {
+    setSidebarProfileSubFilter(null);
+  }
+}
+
 export function undoSidebarMovement(): Promise<void> | undefined {
   const frame = history.pop();
   if (!frame) return;
@@ -552,6 +602,7 @@ export function undoSidebarMovement(): Promise<void> | undefined {
   queue = queue.then(async () => {
     pending.shift();
     if (await restore(frame).catch(() => false)) {
+      restoreProfileForUndoFrame(frame);
       listener?.(summary(frame, true));
     } else {
       const m = await getMessages();

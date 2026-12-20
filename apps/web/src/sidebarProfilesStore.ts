@@ -304,10 +304,9 @@ function activeProfile(settings: ClientSettings, id: string | null): SidebarProf
 }
 
 export function getActiveSidebarProfile(): SidebarProfile | null {
-  return activeProfile(
-    getClientSettings(),
-    useSidebarActiveProfileStore.getState().activeProfileId,
-  );
+  const id = useSidebarActiveProfileStore.getState().activeProfileId;
+  if (id === null) return null;
+  return activeProfile(getClientSettings(), id);
 }
 
 export function useSidebarProfilesEnabled() {
@@ -611,6 +610,55 @@ export function resolveProfileForNavigation(input: {
   }
 
   return { kind: "keep" };
+}
+
+export function resolveProfileIdForUndo(input: {
+  readonly enabled: boolean;
+  readonly profiles: readonly SidebarProfile[];
+  readonly activeProfileId: string | null;
+  readonly recordedProfileId: string | null;
+  readonly projectGroups: readonly ProfileProjectGroupRef[];
+  readonly thread?: Pick<EnvironmentThreadShell, "environmentId" | "projectId"> | undefined;
+}): { readonly switchTo: string | null } | null {
+  if (!input.enabled) return null;
+  let targetId: string | null = null;
+  if (input.recordedProfileId !== null) {
+    const saved = input.profiles.find((profile) => profile.id === input.recordedProfileId) ?? null;
+    if (
+      saved !== null &&
+      (!input.thread ||
+        profileContainsThread({
+          profile: saved,
+          projectGroups: input.projectGroups,
+          thread: input.thread,
+        }))
+    ) {
+      targetId = saved.id;
+    } else if (input.thread) {
+      targetId =
+        resolveUniqueOwningProfile({
+          profiles: input.profiles,
+          projectGroups: input.projectGroups,
+          thread: input.thread,
+        })?.id ?? null;
+    }
+  }
+  return targetId === input.activeProfileId ? null : { switchTo: targetId };
+}
+
+export function filterThreadsForActiveProfileScope<
+  T extends Pick<EnvironmentThreadShell, "environmentId" | "projectId">,
+>(input: {
+  readonly threads: readonly T[];
+  readonly activeProfile: SidebarProfile | null;
+  readonly scopedProjectKeys: ReadonlySet<string> | null;
+}): readonly T[] {
+  if (input.activeProfile === null) return input.threads;
+  if (input.activeProfile.projectKeys.length === 0) return [];
+  if (input.scopedProjectKeys === null) return input.threads;
+  return input.threads.filter((thread) =>
+    input.scopedProjectKeys!.has(`${thread.environmentId}:${thread.projectId}`),
+  );
 }
 
 export interface ProfileBadge {

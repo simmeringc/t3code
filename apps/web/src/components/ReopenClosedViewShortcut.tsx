@@ -27,6 +27,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
+import { requestDraftProfileRestore, requestThreadProfileRestore } from "../sidebarProfilesStore";
 import {
   planNextReopen,
   issuesSearchForRestore,
@@ -330,8 +331,20 @@ export function ReopenClosedViewShortcut() {
         useClosedViewStore.getState().remove(restore.id);
       }
     };
+    const restoreProfileForDestination = (fromDraftId: string | null) => {
+      if (workflowRun || globalPullRequests || globalIssues) return;
+      if (destination.to === "/$environmentId/$threadId") {
+        requestThreadProfileRestore(scopedThreadKey(ref));
+      } else if (destination.to === "/draft/$draftId") {
+        requestDraftProfileRestore(fromDraftId);
+      }
+    };
+    const currentDraftMatch = /^\/draft\/([^/?#]+)/.exec(router.latestLocation.pathname);
+    const currentDraftId = currentDraftMatch?.[1] ?? null;
+
     if (router.buildLocation(destination).publicHref === history.location.href) {
       const { reopenedViewId } = history.location.state;
+      restoreProfileForDestination(null);
       await navigate({ ...destination, state: reopenedViewId ? { reopenedViewId } : {} });
       consumeWorkflowRun();
       return;
@@ -357,6 +370,7 @@ export function ReopenClosedViewShortcut() {
       unsubscribe();
     };
     try {
+      restoreProfileForDestination(currentDraftId);
       await Promise.race([
         navigate({ ...destination, state: { reopenedViewId: restore.id } }),
         canceled.promise,

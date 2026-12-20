@@ -22,6 +22,7 @@ import {
   createSidebarProfile,
   cycleSidebarProfile,
   deleteSidebarProfile,
+  filterThreadsForActiveProfileScope,
   getActiveSidebarProfile,
   getPendingThreadProfileRestoreKey,
   historyEntryPathname,
@@ -33,6 +34,7 @@ import {
   requestThreadProfileRestore,
   resolveProfileBadges,
   resolveProfileForNavigation,
+  resolveProfileIdForUndo,
   resolveUniqueOwningProfile,
   setActiveSidebarProfileId,
   subscribeHistoryTraverseProfileRestore,
@@ -587,6 +589,77 @@ describe("sidebar profiles", () => {
         revealWidensScope: true,
       }),
     ).toEqual({ kind: "keep" });
+
+    // Cmd+Z undo switches back to the frame's profile (or All projects / unique owner when deleted).
+    expect(
+      resolveProfileIdForUndo({
+        enabled: true,
+        profiles: [work, home],
+        activeProfileId: home.id,
+        recordedProfileId: work.id,
+        projectGroups,
+        thread: teamThread,
+      }),
+    ).toEqual({ switchTo: work.id });
+    expect(
+      resolveProfileIdForUndo({
+        enabled: true,
+        profiles: [work, home],
+        activeProfileId: work.id,
+        recordedProfileId: work.id,
+        projectGroups,
+        thread: teamThread,
+      }),
+    ).toBeNull();
+    expect(
+      resolveProfileIdForUndo({
+        enabled: true,
+        profiles: [work, home],
+        activeProfileId: work.id,
+        recordedProfileId: null,
+        projectGroups,
+        thread: teamThread,
+      }),
+    ).toEqual({ switchTo: null });
+    expect(
+      resolveProfileIdForUndo({
+        enabled: true,
+        profiles: [work, home],
+        activeProfileId: home.id,
+        recordedProfileId: "deleted-profile",
+        projectGroups,
+        thread: teamThread,
+      }),
+    ).toEqual({ switchTo: work.id });
+
+    // Delete fallback stays scoped to the active profile (and returns [] for an empty profile).
+    const emptyProfile: SidebarProfile = {
+      id: "empty",
+      name: "Empty",
+      color: "green",
+      projectKeys: [],
+    };
+    expect(
+      filterThreadsForActiveProfileScope({
+        threads: [teamThread, personalThread],
+        activeProfile: work,
+        scopedProjectKeys: new Set([`${teamThread.environmentId}:${teamThread.projectId}`]),
+      }),
+    ).toEqual([teamThread]);
+    expect(
+      filterThreadsForActiveProfileScope({
+        threads: [teamThread, personalThread],
+        activeProfile: emptyProfile,
+        scopedProjectKeys: null,
+      }),
+    ).toEqual([]);
+    expect(
+      filterThreadsForActiveProfileScope({
+        threads: [teamThread, personalThread],
+        activeProfile: null,
+        scopedProjectKeys: new Set([`${teamThread.environmentId}:${teamThread.projectId}`]),
+      }),
+    ).toEqual([teamThread, personalThread]);
   });
 });
 
