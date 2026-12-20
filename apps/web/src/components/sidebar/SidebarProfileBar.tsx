@@ -148,6 +148,7 @@ export interface SidebarProfileBarProps {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly projectScopeKeys: readonly string[];
+  readonly hasTemporaryFilter?: boolean;
   readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
 }
 
@@ -163,6 +164,7 @@ export function SidebarProfileBar({
   threads,
   delegatedUnderParent,
   projectScopeKeys,
+  hasTemporaryFilter,
   onSetProjectScopeKeys,
 }: SidebarProfileBarProps) {
   const gt = useGT();
@@ -197,7 +199,8 @@ export function SidebarProfileBar({
   const switchTo = useStableCallback((profile: SidebarProfile | null, direction?: 1 | -1) => {
     const id = profile?.id ?? null;
     const previous = getActiveSidebarProfile()?.id ?? null;
-    if (id === previous && (id !== null || projectScopeKeys.length === 0)) return;
+    const clearableFilter = hasTemporaryFilter ?? (id === null && projectScopeKeys.length > 0);
+    if (id === previous && !clearableFilter) return;
     setActiveSidebarProfileId(id);
     onSetProjectScopeKeys(profile?.projectKeys ?? []);
     showHud(profile);

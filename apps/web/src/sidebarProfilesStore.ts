@@ -26,13 +26,21 @@ function readActiveProfileId(): string | null {
   }
 }
 
+export interface SidebarProfileSubFilter {
+  readonly profileId: string;
+  readonly projectKeys: readonly string[];
+}
+
 interface SidebarActiveProfileState {
   readonly activeProfileId: string | null;
+  readonly profileSubFilter: SidebarProfileSubFilter | null;
   readonly setActiveProfileId: (id: string | null) => void;
+  readonly setProfileSubFilter: (subFilter: SidebarProfileSubFilter | null) => void;
 }
 
 export const useSidebarActiveProfileStore = create<SidebarActiveProfileState>((set) => ({
   activeProfileId: readActiveProfileId(),
+  profileSubFilter: null,
   setActiveProfileId: (id) => {
     if (typeof window !== "undefined") {
       try {
@@ -41,9 +49,14 @@ export const useSidebarActiveProfileStore = create<SidebarActiveProfileState>((s
         // Selection remains usable in memory when storage is unavailable.
       }
     }
-    set({ activeProfileId: id });
+    set({ activeProfileId: id, profileSubFilter: null });
   },
+  setProfileSubFilter: (profileSubFilter) => set({ profileSubFilter }),
 }));
+
+export function setSidebarProfileSubFilter(subFilter: SidebarProfileSubFilter | null): void {
+  useSidebarActiveProfileStore.getState().setProfileSubFilter(subFilter);
+}
 
 const MAX_PROFILE_HISTORY_ENTRIES = 200;
 const historyProfileByEntryKey = new Map<string, string | null>();
