@@ -687,9 +687,9 @@ function BadgeSummary({ badge }: { readonly badge: ProfileBadge | undefined }) {
   const parts = [
     badge.attention > 0 ? gt`${{ count: badge.attention }} need you` : null,
     badge.failed > 0 ? gt`${{ count: badge.failed }} failed` : null,
-    badge.done > 0 ? gt`${{ count: badge.done }} done` : null,
-    badge.waiting > 0 ? gt`${{ count: badge.waiting }} waiting` : null,
     badge.working > 0 ? gt`${{ count: badge.working }} working` : null,
+    badge.waiting > 0 ? gt`${{ count: badge.waiting }} waiting` : null,
+    badge.done > 0 ? gt`${{ count: badge.done }} done` : null,
   ].filter((part) => part !== null);
   return <span className="text-muted-foreground">{parts.join(" · ")}</span>;
 }

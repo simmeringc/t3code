@@ -634,11 +634,11 @@ const badgeEntryByLabel = new Map<string, BadgeEntry>([
   [msg("Awaiting Input"), { kind: "attention", priority: 8 }],
   [msg("Guest Request"), { kind: "attention", priority: 7 }],
   [msg("Failed"), { kind: "failed", priority: 6 }],
-  [msg("Plan Ready"), { kind: "done", priority: 5 }],
-  [msg("Completed"), { kind: "done", priority: 4 }],
+  [msg("Working"), { kind: "working", priority: 5 }],
+  [msg("Connecting"), { kind: "working", priority: 4 }],
   [msg("Waiting"), { kind: "waiting", priority: 3 }],
-  [msg("Working"), { kind: "working", priority: 2 }],
-  [msg("Connecting"), { kind: "working", priority: 1 }],
+  [msg("Plan Ready"), { kind: "done", priority: 2 }],
+  [msg("Completed"), { kind: "done", priority: 1 }],
 ]);
 const CONNECTING_LABEL = msg("Connecting");
 
@@ -703,8 +703,14 @@ export function resolveProfileBadges(input: {
 
   const now = input.now ?? new Date().toISOString();
   for (const thread of input.threads) {
-    if (thread.archivedAt !== null || !input.isListed(thread) || effectiveSnoozed(thread, { now }))
+    if (
+      thread.archivedAt !== null ||
+      thread.settledOverride === "settled" ||
+      !input.isListed(thread) ||
+      effectiveSnoozed(thread, { now })
+    ) {
       continue;
+    }
     const pill = resolveThreadStatusPill({
       thread: { ...thread, lastVisitedAt: input.lastVisitedAt(thread) },
     });

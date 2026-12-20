@@ -633,11 +633,11 @@ describe("profile badges", () => {
   };
 
   it("counts each status and keeps the highest-ranked pill's exact dot and pulse", () => {
-    const threads = [working, waiting, done, failed, approval];
+    const threads = [done, waiting, working, failed, approval];
     for (const [count, dotClass, pulse] of [
-      [1, "bg-working", true],
+      [1, "bg-emerald-500 dark:bg-emerald-300/90", false],
       [2, "bg-orange-500 dark:bg-orange-400", false],
-      [3, "bg-emerald-500 dark:bg-emerald-300/90", false],
+      [3, "bg-working", true],
       [4, "bg-red-500 dark:bg-red-300/90", false],
       [5, "bg-amber-500 dark:bg-amber-300/90", false],
     ] as const) {
@@ -696,7 +696,7 @@ describe("profile badges", () => {
     expect(badges.get(null)?.attention).toBe(1);
   });
 
-  it("skips archived, unlisted, snoozed, read, offline and host-connecting rows while preserving due snoozes and runtime starting", () => {
+  it("skips archived, settled, unlisted, snoozed, read, offline and host-connecting rows while preserving due snoozes and runtime starting", () => {
     const hostConnecting = { ...connecting, connectionPhase: "connecting" as const };
     const hostConnectingApproval = {
       ...approval,
@@ -707,6 +707,7 @@ describe("profile badges", () => {
       threads: [
         hostConnecting,
         { ...working, archivedAt: before },
+        { ...done, settledOverride: "settled" },
         approval,
         { ...working, snoozedUntil: later },
         done,
@@ -725,6 +726,14 @@ describe("profile badges", () => {
       waiting: 0,
       working: 1,
     });
+
+    // Settled completed threads never produce a green dot even when unvisited.
+    expect(
+      resolveProfileBadges({
+        ...base,
+        threads: [{ ...done, settledOverride: "settled" }],
+      }).size,
+    ).toBe(0);
 
     // Higher-precedence approval on a connecting host is still reported.
     const approvalBadges = resolveProfileBadges({
