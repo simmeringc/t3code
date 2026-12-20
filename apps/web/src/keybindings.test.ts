@@ -49,10 +49,11 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
 it("resolves macOS profile jumps in the shell and terminal, including index zero", () => {
   for (let index = 0; index <= 9; index++) {
     const command = `sidebar.profile.${index}`;
+    const fnKey = `F${index === 0 ? 10 : index}`;
     assert.equal(sidebarProfileJumpIndexFromCommand(command), index);
     const press = event({
-      key: String(index),
-      code: `Digit${index}`,
+      key: fnKey,
+      code: fnKey,
       metaKey: true,
       ctrlKey: true,
       altKey: true,

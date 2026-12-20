@@ -69,7 +69,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "cmd+ctrl+alt+shift+,", command: "sidebar.previousProfile", when: "isMac" },
   { key: "cmd+ctrl+alt+shift+.", command: "sidebar.nextProfile", when: "isMac" },
   ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
-    key: `cmd+ctrl+alt+shift+${index}`,
+    key: `cmd+ctrl+alt+shift+f${index === 0 ? 10 : index}`,
     command,
     when: "isMac",
   })),

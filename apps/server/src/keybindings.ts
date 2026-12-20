@@ -6,6 +6,7 @@ import {
   MAX_KEYBINDINGS_COUNT,
   ResolvedKeybindingRule,
   ResolvedKeybindingsConfig,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
   ServerConfigIssue,
@@ -144,6 +145,11 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     add: defaultKeybinding("usage.period.quarter", "mod+alt+4"),
     replaceWith: defaultKeybinding("usage.period.quarter", "mod+shift+4"),
   },
+  ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+    id: `${command}:hyper-f-key`,
+    match: { key: `cmd+ctrl+alt+shift+${index}`, command, when: "isMac" },
+    replaceWith: defaultKeybinding(command, `cmd+ctrl+alt+shift+f${index === 0 ? 10 : index}`),
+  })),
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

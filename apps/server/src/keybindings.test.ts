@@ -296,6 +296,29 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("moves saved Hyper+0..9 profile jump defaults to Hyper+F1..F10 only once", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "cmd+ctrl+alt+shift+0", command: "sidebar.profile.0", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+1", command: "sidebar.profile.1", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+9", command: "sidebar.profile.9", when: "isMac" },
+      ]);
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      const migrated = persisted.filter((rule) =>
+        ["sidebar.profile.0", "sidebar.profile.1", "sidebar.profile.9"].includes(rule.command),
+      );
+      assert.deepEqual(migrated, [
+        { key: "cmd+ctrl+alt+shift+f10", command: "sidebar.profile.0", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+f1", command: "sidebar.profile.1", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+f9", command: "sidebar.profile.9", when: "isMac" },
+      ]);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("moves configs saved with Cmd+Shift+3/4 usage shortcuts to the macOS ones", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

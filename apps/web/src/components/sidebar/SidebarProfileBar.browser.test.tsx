@@ -261,13 +261,13 @@ it("jumps by position through all nine profiles and All projects with resolved M
   await act(() => dispatchMenuAction("sidebar.profile.0"));
   expect(getActiveSidebarProfile()).toBeNull();
   expect(fixture.onScope).toHaveBeenLastCalledWith([]);
-  for (const [name, digit] of [
-    ["All projects", 0],
-    ["Team 1", 1],
-    ["Team 9", 9],
+  for (const [name, fnKey] of [
+    ["All projects", "F10"],
+    ["Team 1", "F1"],
+    ["Team 9", "F9"],
   ] as const) {
     await userEvent.hover(screen.getByRole("button", { name }));
-    await expect.element(page.getByText(`${name} (⌃⌥⇧⌘${digit})`)).toBeVisible();
+    await expect.element(page.getByText(`${name} (⌃⌥⇧⌘${fnKey})`)).toBeVisible();
   }
 });
 
