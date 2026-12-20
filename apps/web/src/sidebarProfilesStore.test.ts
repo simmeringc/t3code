@@ -1,0 +1,305 @@
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
+  RunId,
+  type SidebarProfile,
+} from "@t3tools/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { readBrowserClientSettings } from "./clientPersistenceStorage";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsPatch,
+} from "./hooks/useSettings";
+import { PROJECT_ICON_COLORS } from "./projectIconColors";
+import {
+  createSidebarProfile,
+  cycleSidebarProfile,
+  deleteSidebarProfile,
+  getActiveSidebarProfile,
+  profileInitial,
+  resolveProfileBadges,
+  setActiveSidebarProfileId,
+  updateSidebarProfile,
+  useActiveSidebarProfile,
+  useActiveSidebarProfileId,
+  useSidebarActiveProfileStore,
+  useSidebarProfiles,
+  useSidebarProfilesEnabled,
+} from "./sidebarProfilesStore";
+import { makeThreadFixture } from "./test-fixtures";
+
+const work: SidebarProfile = { id: "work", name: "Work", color: "blue", projectKeys: ["team"] };
+const home: SidebarProfile = { id: "home", name: "Home", color: "red", projectKeys: ["personal"] };
+
+describe("sidebar profiles", () => {
+  const storage = new Map<string, string>();
+  beforeEach(() => {
+    storage.clear();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (name: string) => storage.get(name) ?? null,
+        setItem: (name: string, value: string) => storage.set(name, value),
+      },
+    });
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  });
+
+  afterEach(async () => {
+    await persistClientSettingsPatch({}, async () => {});
+    __resetClientSettingsPersistenceForTests();
+    vi.unstubAllGlobals();
+    setActiveSidebarProfileId(null);
+  });
+
+  it("renders the unfiltered defaults before browser settings hydrate", () => {
+    vi.unstubAllGlobals();
+    function ProfileSnapshot() {
+      const enabled = useSidebarProfilesEnabled();
+      const profiles = useSidebarProfiles();
+      const active = useActiveSidebarProfile();
+      const id = useActiveSidebarProfileId();
+      return [enabled, profiles.length, active, id].join("/");
+    }
+    expect(renderToStaticMarkup(createElement(ProfileSnapshot))).toBe("true/0//");
+  });
+
+  it("creates unique names and IDs, rotates non-gray colors and selects the new profile", () => {
+    const colors = PROJECT_ICON_COLORS.map(({ value }) => value).filter(
+      (color) => color !== "gray",
+    );
+    const profiles = [...colors, colors[0]].map((color, index) => {
+      const profile = createSidebarProfile([" team ", "personal", "team", " "]);
+      expect(profile).toMatchObject({
+        name: `Profile ${index + 1}`,
+        color,
+        projectKeys: ["team", "personal"],
+      });
+      expect(getActiveSidebarProfile()).toEqual(profile);
+      return profile;
+    });
+    expect(getClientSettings().sidebarProfiles).toEqual(profiles);
+    expect(new Set(profiles.map(({ id }) => id)).size).toBe(profiles.length);
+    deleteSidebarProfile(profiles[0]!.id);
+    expect(getActiveSidebarProfile()).toEqual(profiles.at(-1));
+    expect(createSidebarProfile([]).name).toBe("Profile 1");
+  });
+
+  it("normalizes edits, ignores blank names and avoids redundant settings writes", () => {
+    __setClientSettingsForTests({ ...getClientSettings(), sidebarProfiles: [work, home] });
+    setActiveSidebarProfileId(work.id);
+    const before = getClientSettings();
+    updateSidebarProfile("missing", { name: "Missing" });
+    deleteSidebarProfile("missing");
+    updateSidebarProfile(work.id, { name: " ", color: "blue", projectKeys: ["team", " team "] });
+    expect(getClientSettings()).toBe(before);
+    updateSidebarProfile(work.id, {
+      name: " New ",
+      color: "gray",
+      projectKeys: ["a", " a ", " b ", ""],
+    });
+    const edited = { id: work.id, name: "New", color: "gray", projectKeys: ["a", "b"] };
+    expect(getClientSettings().sidebarProfiles).toEqual([edited, home]);
+    expect(getActiveSidebarProfile()).toEqual(edited);
+    updateSidebarProfile(work.id, { projectKeys: [] });
+    expect(getActiveSidebarProfile()?.projectKeys).toEqual([]);
+  });
+
+  it("treats missing and disabled selections as All projects and clears a deleted selection", () => {
+    setActiveSidebarProfileId(work.id);
+    expect(getActiveSidebarProfile()).toBeNull();
+    __setClientSettingsForTests({
+      ...getClientSettings(),
+      sidebarProfiles: [work],
+      sidebarProfilesEnabled: false,
+    });
+    expect(getActiveSidebarProfile()).toBeNull();
+    __setClientSettingsForTests({ ...getClientSettings(), sidebarProfilesEnabled: true });
+    expect(getActiveSidebarProfile()).toEqual(work);
+    __setClientSettingsForTests({ ...getClientSettings(), sidebarProfilesEnabled: false });
+    deleteSidebarProfile(work.id);
+    expect(useSidebarActiveProfileStore.getState().activeProfileId).toBeNull();
+    expect(getClientSettings().sidebarProfiles).toEqual([]);
+  });
+
+  it("stores only the active ID, restores it and tolerates corrupt or unavailable storage", async () => {
+    const key = "t3code:sidebar-active-profile:v1";
+    const profile = createSidebarProfile(["team"]);
+    await persistClientSettingsPatch({}, async () => {});
+    expect(readBrowserClientSettings()?.sidebarProfiles).toEqual([profile]);
+    expect(storage.get(key)).toBe(JSON.stringify(profile.id));
+    async function reload() {
+      vi.resetModules();
+      return (await import("./sidebarProfilesStore")).useSidebarActiveProfileStore.getState();
+    }
+    expect((await reload()).activeProfileId).toBe(profile.id);
+    setActiveSidebarProfileId(null);
+    expect((await reload()).activeProfileId).toBeNull();
+    storage.set(key, "{");
+    expect((await reload()).activeProfileId).toBeNull();
+    storage.set(key, "42");
+    expect((await reload()).activeProfileId).toBeNull();
+    vi.stubGlobal("window", {
+      get localStorage() {
+        throw new Error("Storage blocked");
+      },
+    });
+    expect((await reload()).activeProfileId).toBeNull();
+    setActiveSidebarProfileId(home.id);
+    expect(useSidebarActiveProfileStore.getState().activeProfileId).toBe(home.id);
+  });
+
+  it("uses the first full grapheme and handles blank names", () => {
+    expect(profileInitial("  work")).toBe("W");
+    expect(profileInitial("👩🏽‍💻 Tools")).toBe("👩🏽‍💻");
+    expect(profileInitial("  ")).toBe("?");
+  });
+
+  it("cycles both ways through All projects, treating a stale ID as All projects", () => {
+    const profiles = [work, home];
+    expect(cycleSidebarProfile([], null, 1)).toBeNull();
+    expect(cycleSidebarProfile(profiles, null, 1)).toBe(work);
+    expect(cycleSidebarProfile(profiles, work.id, 1)).toBe(home);
+    expect(cycleSidebarProfile(profiles, home.id, 1)).toBeNull();
+    expect(cycleSidebarProfile(profiles, null, -1)).toBe(home);
+    expect(cycleSidebarProfile(profiles, home.id, -1)).toBe(work);
+    expect(cycleSidebarProfile(profiles, work.id, -1)).toBeNull();
+    expect(cycleSidebarProfile(profiles, "missing", -1)).toBe(home);
+  });
+});
+
+describe("profile badges", () => {
+  const now = "2026-03-09T10:05:00.000Z";
+  const before = "2026-03-09T10:00:00.000Z";
+  const later = "2026-03-09T10:10:00.000Z";
+  const latestRun = {
+    runId: RunId.make("run"),
+    status: "completed",
+    requestedAt: before,
+    startedAt: before,
+    completedAt: now,
+    assistantMessageId: null,
+  } as const;
+  const working = makeThreadFixture({ remoteWorking: true });
+  const connecting = makeThreadFixture({
+    runtime: {
+      status: "starting",
+      providerInstanceId: working.providerInstanceId,
+      providerName: null,
+      activeRunId: null,
+      lastError: null,
+      updatedAt: now,
+    },
+  });
+  const waiting = makeThreadFixture({
+    pendingBackgroundTasks: [{ taskId: "job", kind: "command", awaited: true }],
+  });
+  const done = makeThreadFixture({ latestRun });
+  const failed = makeThreadFixture({ latestRun: { ...latestRun, status: "failed" } });
+  const approval = makeThreadFixture({ hasPendingApprovals: true });
+  const base = {
+    profiles: [work, home],
+    projectGroups: [
+      {
+        projectKey: "team",
+        memberProjectRefs: [{ environmentId: working.environmentId, projectId: working.projectId }],
+      },
+    ],
+    isListed: () => true,
+    lastVisitedAt: () => before,
+    now,
+  };
+
+  it("counts each status and keeps the highest-ranked pill's exact dot and pulse", () => {
+    const threads = [working, waiting, done, failed, approval];
+    for (const [count, dotClass, pulse] of [
+      [1, "bg-working", true],
+      [2, "bg-orange-500 dark:bg-orange-400", false],
+      [3, "bg-emerald-500 dark:bg-emerald-300/90", false],
+      [4, "bg-red-500 dark:bg-red-300/90", false],
+      [5, "bg-amber-500 dark:bg-amber-300/90", false],
+    ] as const) {
+      const subset = threads.slice(0, count);
+      for (const ordered of [subset, subset.toReversed()]) {
+        const badges = resolveProfileBadges({ ...base, threads: ordered });
+        expect(badges.get(work.id)).toMatchObject({ dotClass, pulse });
+        expect(badges.get(null)).toEqual(badges.get(work.id));
+        expect(badges.has(home.id)).toBe(false);
+      }
+    }
+    const badges = resolveProfileBadges({
+      ...base,
+      threads: [
+        ...threads,
+        makeThreadFixture({ pendingSubagentRequest: "user_input" }),
+        makeThreadFixture({
+          hasPendingUserInput: true,
+          pendingBackgroundTasks: [{ taskId: "job", kind: "command", needsUserAction: true }],
+        }),
+        makeThreadFixture({ pendingGuestMessageCount: 1 }),
+        makeThreadFixture({ latestRun, interactionMode: "plan", hasActionableProposedPlan: true }),
+        connecting,
+      ],
+    });
+    expect(badges.get(null)).toMatchObject({
+      attention: 4,
+      failed: 1,
+      done: 2,
+      waiting: 1,
+      working: 2,
+    });
+  });
+
+  it("matches all group members across environments and counts overlapping profiles only once per thread", () => {
+    const remote = { ...waiting, environmentId: EnvironmentId.make("remote") };
+    const other = { ...approval, environmentId: EnvironmentId.make("other") };
+    const badges = resolveProfileBadges({
+      ...base,
+      profiles: [work, { ...home, projectKeys: ["team", "team"] }],
+      projectGroups: [{ projectKey: "team", memberProjectRefs: [working, remote] }],
+      threads: [working, remote, other],
+    });
+    expect(badges.get(work.id)).toMatchObject({ working: 1, waiting: 1, attention: 0 });
+    expect(badges.get(home.id)).toEqual(badges.get(work.id));
+    expect(badges.get(null)).toMatchObject({ working: 1, waiting: 1, attention: 1 });
+  });
+
+  it("keeps an approval that wakes a snoozed thread visible even without a saved profile", () => {
+    const badges = resolveProfileBadges({
+      ...base,
+      profiles: [],
+      threads: [{ ...approval, snoozedAt: before, snoozedUntil: later }],
+    });
+    expect(badges.size).toBe(1);
+    expect(badges.get(null)?.attention).toBe(1);
+  });
+
+  it("skips archived, unlisted, snoozed, read and offline rows but includes a due snooze", () => {
+    const badges = resolveProfileBadges({
+      ...base,
+      threads: [
+        { ...working, archivedAt: before },
+        approval,
+        { ...working, snoozedUntil: later },
+        done,
+        { ...connecting, connectionPhase: "offline" },
+        { ...working, snoozedUntil: now },
+      ],
+      isListed: (thread) => thread !== approval,
+      lastVisitedAt: () => now,
+    });
+    expect(badges.get(null)).toEqual({
+      dotClass: "bg-working",
+      pulse: true,
+      attention: 0,
+      failed: 0,
+      done: 0,
+      waiting: 0,
+      working: 1,
+    });
+  });
+});

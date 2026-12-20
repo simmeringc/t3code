@@ -486,6 +486,21 @@ describe("usage and live ports client settings", () => {
   });
 });
 
+it("preserves saved sidebar profiles while disabled and defaults older clients to All projects", () => {
+  const defaults = { sidebarProfilesEnabled: true, sidebarProfiles: [] };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  const profile = { id: "p1", name: "Work", color: "blue", projectKeys: ["local:a", "remote:b"] };
+  const saved = { sidebarProfilesEnabled: false, sidebarProfiles: [profile] };
+  expect(decodeClientSettings(encodeClientSettings(decodeClientSettings(saved)))).toMatchObject(
+    saved,
+  );
+  for (const invalid of [{ id: "" }, { name: " " }, { color: "unknown" }, { projectKeys: [" "] }]) {
+    expect(() => decodeClientSettings({ sidebarProfiles: [{ ...profile, ...invalid }] })).toThrow();
+  }
+});
+
 it("distinguishes unmigrated and cleared sidebar orders across client versions", () => {
   const defaults = {
     boringSidebarThreadGroups: true,

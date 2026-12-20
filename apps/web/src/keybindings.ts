@@ -464,6 +464,12 @@ export function doneThreadDirectionFromCommand(command: string | null): "previou
   return null;
 }
 
+export function profileCycleDirectionFromCommand(command: KeybindingCommand | null): -1 | 1 | null {
+  if (command === "sidebar.previousProfile") return -1;
+  if (command === "sidebar.nextProfile") return 1;
+  return null;
+}
+
 export function isThreadNavigationShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
@@ -472,6 +478,7 @@ export function isThreadNavigationShortcut(
   const command = resolveShortcutCommand(event, keybindings, options);
   return (
     threadTraversalDirectionFromCommand(command) !== null ||
+    profileCycleDirectionFromCommand(command) !== null ||
     doneThreadDirectionFromCommand(command) !== null ||
     threadJumpIndexFromCommand(command ?? "") !== null
   );
@@ -605,6 +612,22 @@ export function isBoringSidebarMultilineToggleShortcut(
   options?: ShortcutResolveOptions,
 ): boolean {
   return matchesCommandShortcut(event, keybindings, "sidebar.toggleBoringMultiline", options);
+}
+
+export function isSidebarPreviousProfileShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.previousProfile", options);
+}
+
+export function isSidebarNextProfileShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.nextProfile", options);
 }
 
 export function isOpenFavoriteEditorShortcut(

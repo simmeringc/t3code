@@ -73,6 +73,9 @@ describe("searchSettings", () => {
     expect(searchSettings("sidebar undo")).toContainEqual(
       expect.objectContaining({ id: "sidebar-persistent-movement-undo", to: "/settings/general" }),
     );
+    expect(searchSettings("workspace switcher")).toContainEqual(
+      expect.objectContaining({ id: "sidebar-profiles", to: "/settings/general" }),
+    );
     expect(searchSettings("drag projects")).toContainEqual(
       expect.objectContaining({ id: "project-order", to: "/settings/general" }),
     );

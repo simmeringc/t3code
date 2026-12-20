@@ -17,6 +17,10 @@ import {
   isZenModeToggleShortcut,
   isRichTextBoldShortcut,
   isRichTextFormattingShortcut,
+  isSidebarNextProfileShortcut,
+  isSidebarPreviousProfileShortcut,
+  isThreadNavigationShortcut,
+  profileCycleDirectionFromCommand,
   isSidebarToggleShortcut,
   isTerminalFindShortcut,
   isTerminalNewShortcut,
@@ -40,6 +44,30 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
     ...overrides,
   };
 }
+
+it("routes only explicitly bound profile shortcuts through thread navigation", () => {
+  const bindings = compileResolvedKeybindingsConfig([
+    { command: "sidebar.previousProfile", key: "mod+shift+p" },
+    { command: "sidebar.nextProfile", key: "mod+shift+n" },
+  ]);
+  for (const [key, command, direction] of [
+    ["p", "sidebar.previousProfile", -1],
+    ["n", "sidebar.nextProfile", 1],
+  ] as const) {
+    assert.isNull(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, "MacIntel"));
+    const press = event({ key, metaKey: true, shiftKey: true });
+    for (const terminalFocus of [false, true]) {
+      const options = { platform: "MacIntel", context: { terminalFocus } };
+      assert.equal(resolveShortcutCommand(press, bindings, options), command);
+      assert.equal(profileCycleDirectionFromCommand(command), direction);
+      assert.equal(isSidebarPreviousProfileShortcut(press, bindings, options), direction === -1);
+      assert.equal(isSidebarNextProfileShortcut(press, bindings, options), direction === 1);
+      assert.isTrue(isThreadNavigationShortcut(press, bindings, options));
+    }
+  }
+  assert.isNull(profileCycleDirectionFromCommand(null));
+  assert.isNull(profileCycleDirectionFromCommand("thread.next"));
+});
 
 describe("terminal word navigation", () => {
   it.each(["Win32"])("leaves Ctrl+Arrow to the terminal encoder on %s", (platform) => {

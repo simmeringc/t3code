@@ -572,6 +572,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "sidebar.toggle": msg("Sidebar: Toggle"),
   "workspace.toggleZen": msg("Toggle Zen mode"),
   "sidebar.toggleBoringMultiline": msg("Sidebar: Toggle Two-Line Folder Rows"),
+  "sidebar.previousProfile": msg("Sidebar: Previous Profile"),
+  "sidebar.nextProfile": msg("Sidebar: Next Profile"),
   "sidebar.toggleBoring": msg("Sidebar: Toggle Boring Sidebar"),
   "navigation.back": msg("Navigation: Back"),
   "navigation.forward": msg("Navigation: Forward"),

@@ -620,6 +620,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("undo movement reorder groups projects threads session history cmd z")],
   },
   {
+    id: "sidebar-profiles",
+    title: msg("Sidebar profiles"),
+    to: "/settings/general",
+    searchTerms: [msg("profiles spaces workspaces switcher chips swipe project filter sidebar")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

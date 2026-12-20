@@ -603,6 +603,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo
       ? [gt`Persistent sidebar undo (Cmd+Z)`]
       : []),
+    ...(settings.sidebarProfilesEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled
+      ? [gt`Sidebar profiles`]
+      : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
@@ -836,6 +839,7 @@ export function useSettingsRestore(onRestored?: () => void) {
         DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatGroupedOnStateChange,
       boringSidebarFloatOnStateChange: DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatOnStateChange,
       sidebarPersistentMovementUndo: DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo,
+      sidebarProfilesEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -1096,6 +1100,30 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarPersistentMovementUndo: checked })
               }
               aria-label={gt`Persistent sidebar undo (Cmd+Z)`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-profiles")}
+          devicePreference
+          description={gt`Show profile chips above the sidebar footer to switch between saved sets of projects.`}
+          resetAction={
+            settings.sidebarProfilesEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset sidebar profiles to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProfilesEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarProfilesEnabled}
+              onCheckedChange={(checked) => updateSettings({ sidebarProfilesEnabled: checked })}
+              aria-label={gt`Sidebar profiles`}
             />
           }
         />
