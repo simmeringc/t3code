@@ -335,6 +335,7 @@ import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import { SidebarProfileBar } from "./sidebar/SidebarProfileBar";
 import {
   clearPendingProfileNavigation,
+  clearPendingSidebarRouteReveal,
   currentHistoryEntryKey,
   getActiveSidebarProfile,
   isTraverseWaitingForRoute,
@@ -1514,12 +1515,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
   const applyProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    clearPendingSidebarRouteReveal(routeReveal);
     setSidebarProfileSubFilter(null);
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
   });
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    clearPendingSidebarRouteReveal(routeReveal);
     // Inside a profile, top-right filter picks act as a temporary sub-filter within that profile.
     const currentProfile = getActiveSidebarProfile();
     if (currentProfile !== null) {
@@ -1694,6 +1697,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : chosenProjectScopeKeys;
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
+    clearPendingSidebarRouteReveal(routeReveal);
     const keys = filterSidebarProjectScopeKeysByEnvironment({
       groups: projectGroups,
       environmentIds: environments.map((environment) => environment.environmentId),
@@ -1753,7 +1757,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (waitingForTraverseRoute || waitingForRecentRoute || waitingForDraftRoute) {
       return;
     }
+    // Unsent drafts have no SidebarThreadRow ref to settle routeReveal, so clear it once
+    // the draft route has been evaluated against loaded project groups.
+    const shouldSettleDraftReveal =
+      routeDraftProject !== undefined &&
+      showThreadList &&
+      (projectGroups.length > 0 || allProjectSnapshotsReady) &&
+      revealPendingKey === routeRevealKey;
     if (navigationSwitchRequested) {
+      if (shouldSettleDraftReveal) {
+        clearPendingSidebarRouteReveal(routeReveal);
+      }
       setSidebarProfileSubFilter(null);
       clearSelection();
       setPersistedProjectScopeKeys(revealTargetProfile ? revealTargetProfile.projectKeys : []);
@@ -1768,11 +1782,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     if (revealWidensSubFilterOnly) {
+      if (shouldSettleDraftReveal) {
+        clearPendingSidebarRouteReveal(routeReveal);
+      }
       setSidebarProfileSubFilter(null);
       clearSelection();
       return;
     }
     if (revealWidensScope) {
+      if (shouldSettleDraftReveal) {
+        clearPendingSidebarRouteReveal(routeReveal);
+      }
       setSidebarProfileSubFilter(null);
       clearSelection();
       setPersistedProjectScopeKeys([]);
@@ -1785,6 +1805,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       pendingDraftRestore !== null
     ) {
       clearPendingProfileNavigation();
+    }
+    if (shouldSettleDraftReveal) {
+      clearPendingSidebarRouteReveal(routeReveal);
     }
     if (!sidebarProfilesEnabled) return;
     const currentProfileId = activeProfile ? activeProfile.id : null;
@@ -1800,6 +1823,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   }, [
     activeProfile,
+    allProjectSnapshotsReady,
     clearSelection,
     navigationProfileDecision,
     navigationSwitchRequested,
@@ -1807,14 +1831,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pendingThreadRestoreKey,
     pendingTraverse,
     projectGroups,
+    revealPendingKey,
     revealTargetProfile,
     revealWidensScope,
     revealWidensSubFilterOnly,
     routeDraftId,
+    routeDraftProject,
     routePathname,
+    routeReveal,
+    routeRevealKey,
     routeSubjectThread,
     routeThreadKey,
     setPersistedProjectScopeKeys,
+    showThreadList,
     sidebarProfilesEnabled,
   ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles uiStateStore scope keys with the active profile for downstream listeners (badges, Cmd+N)

@@ -646,6 +646,10 @@ export function resolveProfileIdForUndo(input: {
   return targetId === input.activeProfileId ? null : { switchTo: targetId };
 }
 
+export function clearPendingSidebarRouteReveal(reveal: { pendingKey: string | null }): void {
+  reveal.pendingKey = null;
+}
+
 export function filterThreadsForActiveProfileScope<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "projectId">,
 >(input: {

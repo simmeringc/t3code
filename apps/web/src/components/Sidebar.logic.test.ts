@@ -53,6 +53,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
+import { clearPendingSidebarRouteReveal } from "../sidebarProfilesStore";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
 
@@ -1018,6 +1019,48 @@ describe("resolveSidebarRouteReveal", () => {
         reveal: { observedKey: "environment-test:other", pendingKey: null },
         routeKey: hiddenKey,
         routeKeyInPlace: false,
+        isSearching: false,
+        scopedProjectKeys,
+        delegatedUnderParent: new Set(),
+        findThread,
+      }),
+    ).toEqual({ pendingKey: hiddenKey, widensScope: true });
+  });
+
+  it("stops widening after a draft or manual profile switch settles pendingKey while keeping observedKey", () => {
+    const reveal = { observedKey: "environment-test:other", pendingKey: null };
+    const draftKey = "draft:draft-1";
+    expect(
+      resolveSidebarRouteReveal({
+        reveal,
+        routeKey: draftKey,
+        routeKeyInPlace: false,
+        isSearching: false,
+        scopedProjectKeys,
+        delegatedUnderParent: new Set(),
+        findThread: () => undefined,
+      }),
+    ).toEqual({ pendingKey: draftKey, widensScope: false });
+
+    clearPendingSidebarRouteReveal(reveal);
+    expect(
+      resolveSidebarRouteReveal({
+        reveal,
+        routeKey: draftKey,
+        routeKeyInPlace: false,
+        isSearching: false,
+        scopedProjectKeys: new Set(["environment-test:other-profile-project"]),
+        delegatedUnderParent: new Set(),
+        findThread: () => undefined,
+      }),
+    ).toEqual({ pendingKey: null, widensScope: false });
+
+    // Promoting the draft to a real thread changes routeKey and widens when outside the active profile.
+    expect(
+      resolveSidebarRouteReveal({
+        reveal,
+        routeKey: hiddenKey,
+        routeKeyInPlace: true,
         isSearching: false,
         scopedProjectKeys,
         delegatedUnderParent: new Set(),
