@@ -4,6 +4,7 @@ import {
   ServerSettingsError,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -66,6 +67,8 @@ function keepKnownLatestVersion(previous: ServerProvider, probed: ServerProvider
 }
 
 const FAILED_CHECK_RECHECK_DELAY = "30 seconds";
+// Keeps automatic `⌘U` refreshes from re-running CLI/API probes faster than the 2m active poll.
+const DEFAULT_AUTO_REFRESH_USAGE_COOLDOWN: Duration.Input = "110 seconds";
 // Bounds `provider.refresh` so a stalled or long-lived enrichment cannot wedge callers indefinitely.
 const ENRICHMENT_REFRESH_TIMEOUT = Duration.seconds(25);
 
@@ -113,6 +116,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly recoverUsageOnInterval?: boolean;
   /** Rereads shown usage windows on the interval; an undefined result keeps the current reading. */
   readonly refreshUsageOnInterval?: Effect.Effect<UsageLimitsProbeResult>;
+  /** Minimum spacing between automatic (`fresh: false`) usage refreshes; `fresh: true` bypasses it. */
+  readonly autoRefreshUsageCooldown?: Duration.Input;
   readonly invalidateUsageCache?: Effect.Effect<void>;
   readonly enrichSnapshot?: (input: {
     readonly settings: Settings;
@@ -144,6 +149,29 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
+  const lastUsageProbeAtMsRef = yield* Ref.make<number | null>(null);
+  const autoRefreshUsageCooldownMs = Duration.toMillis(
+    Duration.fromInputUnsafe(input.autoRefreshUsageCooldown ?? DEFAULT_AUTO_REFRESH_USAGE_COOLDOWN),
+  );
+  const recordUsageProbeSuccess = (limits: ServerProvider["usageLimits"]) =>
+    limits !== undefined &&
+    limits.unavailable?.reason !== "probeFailed" &&
+    limits.needsUsageAccess !== true
+      ? Clock.currentTimeMillis.pipe(Effect.flatMap((now) => Ref.set(lastUsageProbeAtMsRef, now)))
+      : Effect.void;
+  const isWithinAutoUsageCooldown = Effect.fnUntraced(function* (snapshot: ServerProvider) {
+    if (
+      autoRefreshUsageCooldownMs <= 0 ||
+      snapshot.usageLimits?.unavailable !== undefined ||
+      snapshot.usageLimits?.needsUsageAccess === true
+    ) {
+      return false;
+    }
+    const lastAt = yield* Ref.get(lastUsageProbeAtMsRef);
+    if (lastAt === null) return false;
+    const now = yield* Clock.currentTimeMillis;
+    return now >= lastAt && now - lastAt < autoRefreshUsageCooldownMs;
+  });
   const changesPubSub = yield* Effect.acquireRelease(
     PubSub.unbounded<ServerProvider>(),
     PubSub.shutdown,
@@ -408,6 +436,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
           ] as const;
         });
         yield* Ref.set(settingsRef, nextSettings);
+        yield* recordUsageProbeSuccess(probedSnapshot.usageLimits);
         if (input.retryCheckSoon !== undefined) {
           const retry = input.retryCheckSoon(snapshot);
           // Wake the interval loop so its next sleep matches this check, wherever the check ran.
@@ -523,6 +552,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       yield* checkUsageLimits,
     );
     if (probed === undefined) return;
+    yield* recordUsageProbeSuccess(probed);
     const next = yield* Ref.modify(snapshotStateRef, (state) => {
       if (!state.snapshot.enabled || state.snapshot.auth.status === "unauthenticated") {
         return [null, state] as const;
@@ -607,10 +637,24 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   ) {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(snapshot)) return;
+    if (options?.fresh === false && (yield* isWithinAutoUsageCooldown(snapshot))) return;
     // An in-flight refresh may have read cached usage, so one refresh waits behind it.
     const claim = Symbol();
     const release = Ref.update(usageRefreshQueued, (queued) => (queued === claim ? null : queued));
     const checkUsageLimits = usageProbe(options);
+    const runProbe = Effect.gen(function* () {
+      if (options?.fresh === false) {
+        const current = (yield* Ref.get(snapshotStateRef)).snapshot;
+        if (yield* isWithinAutoUsageCooldown(current)) return;
+      }
+      if (checkUsageLimits) {
+        yield* applyUsageLimitsProbe(checkUsageLimits);
+      } else {
+        yield* input.invalidateUsageCache ?? Effect.void;
+        const settings = yield* input.getSettings;
+        yield* applySnapshotBase(settings, { forceRefresh: true });
+      }
+    });
     yield* Effect.uninterruptibleMask((restore) =>
       Ref.modify(usageRefreshQueued, (queued) => [queued !== null, queued ?? claim]).pipe(
         Effect.flatMap((held) =>
@@ -618,18 +662,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             ? Effect.void
             : restore(
                 checkUsageLimits
-                  ? usageRefreshSemaphore.withPermits(1)(
-                      release.pipe(Effect.andThen(applyUsageLimitsProbe(checkUsageLimits))),
-                    )
-                  : refreshSemaphore.withPermits(1)(
-                      release.pipe(
-                        Effect.andThen(input.invalidateUsageCache ?? Effect.void),
-                        Effect.andThen(input.getSettings),
-                        Effect.flatMap((settings) =>
-                          applySnapshotBase(settings, { forceRefresh: true }),
-                        ),
-                      ),
-                    ),
+                  ? usageRefreshSemaphore.withPermits(1)(release.pipe(Effect.andThen(runProbe)))
+                  : refreshSemaphore.withPermits(1)(release.pipe(Effect.andThen(runProbe))),
               ).pipe(Effect.onInterrupt(() => release)),
         ),
       ),

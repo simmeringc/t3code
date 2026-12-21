@@ -774,6 +774,93 @@ describe("makeManagedServerProvider", () => {
   );
 
   it.effect(
+    "throttles automatic refreshUsage({ fresh: false }) per provider while allowing fresh: true and failure recovery",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const usageChecks = yield* Ref.make(0);
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.die("usage refresh must not resolve maintenance"),
+            getSettings: Effect.succeed({ enabled: true }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: () => false,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Effect.succeed({
+              ...refreshedSnapshot,
+              usageLimits: {
+                checkedAt: "2026-04-10T00:00:00.000Z",
+                windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 10 }],
+              },
+            }),
+            checkUsageLimits: () =>
+              Ref.updateAndGet(usageChecks, (count) => count + 1).pipe(
+                Effect.map((count) => ({
+                  checkedAt: `2026-04-10T00:0${count}:00.000Z`,
+                  windows: [
+                    {
+                      id: "five_hour",
+                      kind: "session" as const,
+                      label: "Session",
+                      usedPercent: 10 + count,
+                    },
+                  ],
+                })),
+              ),
+            autoRefreshUsageCooldown: "110 seconds",
+            refreshOnInterval: false,
+          });
+          yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+          // Automatic refresh immediately after initial checkProvider is throttled.
+          yield* provider.refreshUsage!({ fresh: false });
+          assert.strictEqual(yield* Ref.get(usageChecks), 0);
+          // Manual refresh always bypasses the cooldown.
+          yield* provider.refreshUsage!({ fresh: true });
+          assert.strictEqual(yield* Ref.get(usageChecks), 1);
+          // Another automatic refresh within 110s is skipped.
+          yield* TestClock.adjust("109 seconds");
+          yield* provider.refreshUsage!({ fresh: false });
+          assert.strictEqual(yield* Ref.get(usageChecks), 1);
+          // Once cooldown elapses, automatic refresh runs again.
+          yield* TestClock.adjust("1 second");
+          yield* provider.refreshUsage!({ fresh: false });
+          assert.strictEqual(yield* Ref.get(usageChecks), 2);
+
+          // A probeFailed provider is never throttled from immediate recovery.
+          const recoveryChecks = yield* Ref.make(0);
+          const failedProvider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.die("usage refresh must not resolve maintenance"),
+            getSettings: Effect.succeed({ enabled: true }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: () => false,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Effect.succeed({
+              ...refreshedSnapshot,
+              usageLimits: {
+                checkedAt: "2026-04-10T00:00:00.000Z",
+                windows: [],
+                unavailable: { reason: "probeFailed" },
+              },
+            }),
+            checkUsageLimits: () =>
+              Ref.updateAndGet(recoveryChecks, (count) => count + 1).pipe(
+                Effect.as({
+                  checkedAt: "2026-04-10T00:00:01.000Z",
+                  windows: [
+                    { id: "five_hour", kind: "session" as const, label: "Session", usedPercent: 5 },
+                  ],
+                }),
+              ),
+            autoRefreshUsageCooldown: "110 seconds",
+            refreshOnInterval: false,
+          });
+          yield* Stream.take(failedProvider.streamChanges, 1).pipe(Stream.runDrain);
+          yield* failedProvider.refreshUsage!({ fresh: false });
+          assert.strictEqual(yield* Ref.get(recoveryChecks), 1);
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect(
     "awaits one-shot enrichment on explicit refresh without publishing an un-enriched snapshot",
     () =>
       Effect.scoped(
