@@ -741,6 +741,20 @@ export function planCreateSidebarProfile(input: {
       ...current,
       { ...input.profile, projectKeys: primaryKeys },
     ]);
+  } else if (primary === null && envPatches.size === 0) {
+    // Hosted clients have no primary; seed a new empty draft onto the first writable remote so its editor opens.
+    const fallbackWritable = input.environments.find((env) => env.writable) ?? null;
+    if (fallbackWritable) {
+      const current = effectiveEnvironmentProfiles(
+        fallbackWritable,
+        input.clientProfiles,
+        input.optimisticByEnv,
+      );
+      envPatches.set(fallbackWritable.environmentId, [
+        ...current,
+        { ...input.profile, projectKeys: normalizeProjectKeys(unmappedKeys) },
+      ]);
+    }
   }
 
   const nextPrimary = primary ? envPatches.get(primary.environmentId) : undefined;
@@ -995,6 +1009,13 @@ export function planReorderSidebarProfiles(input: {
   };
 }
 
+export function confirmPersistedSidebarProfiles(
+  returnedProfiles: readonly SidebarProfile[] | null | undefined,
+  expectedProfiles: readonly SidebarProfile[],
+): boolean {
+  return returnedProfiles != null && sameSidebarProfileList(returnedProfiles, expectedProfiles);
+}
+
 function enqueueEnvironmentSidebarProfilesWrite(
   environmentId: EnvironmentId,
   nextProfiles: readonly SidebarProfile[],
@@ -1002,7 +1023,7 @@ function enqueueEnvironmentSidebarProfilesWrite(
   const token = ++nextOptimisticWriteToken;
   useSidebarProfileSyncStore.getState().enqueueOptimistic(environmentId, token, nextProfiles);
   const previous = envWriteQueues.get(environmentId) ?? Promise.resolve();
-  let succeeded = false;
+  let confirmed = false;
   const current = previous
     .catch(() => undefined)
     .then(async () => {
@@ -1012,7 +1033,9 @@ function enqueueEnvironmentSidebarProfilesWrite(
         { environmentId, input: { patch: { sidebarProfiles: [...nextProfiles] } } },
         { reportFailure: false },
       );
-      succeeded = result._tag === "Success";
+      confirmed =
+        result._tag === "Success" &&
+        confirmPersistedSidebarProfiles(result.value.sidebarProfiles, nextProfiles);
     })
     .finally(() => {
       const serverProfilesAtSettle =
@@ -1020,13 +1043,13 @@ function enqueueEnvironmentSidebarProfilesWrite(
         null;
       useSidebarProfileSyncStore
         .getState()
-        .settleOptimistic(environmentId, token, succeeded, serverProfilesAtSettle);
+        .settleOptimistic(environmentId, token, confirmed, serverProfilesAtSettle);
       if (envWriteQueues.get(environmentId) === current) {
         envWriteQueues.delete(environmentId);
       }
     });
   envWriteQueues.set(environmentId, current);
-  return current.then(() => succeeded);
+  return current.then(() => confirmed);
 }
 
 function commitSidebarProfileMutationPlan(plan: SidebarProfileMutationPlan): void {

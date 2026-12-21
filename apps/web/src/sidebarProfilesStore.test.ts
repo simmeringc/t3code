@@ -19,6 +19,7 @@ import { PROJECT_ICON_COLORS } from "./projectIconColors";
 import {
   __resetSidebarProfileNavigationForTests,
   clearPendingThreadProfileRestore,
+  confirmPersistedSidebarProfiles,
   createSidebarProfile,
   cycleSidebarProfile,
   deleteSidebarProfile,
@@ -1127,6 +1128,21 @@ describe("profile badges", () => {
       ]),
     });
     expect(hostedNoPrimary).toBeNull();
+
+    // Mixed-version confirmation rejects an older server that silently drops sidebarProfiles (returning null).
+    expect(confirmPersistedSidebarProfiles(null, [gameDevWin])).toBe(false);
+    expect(confirmPersistedSidebarProfiles([], [gameDevWin])).toBe(false);
+    expect(confirmPersistedSidebarProfiles([gameDevWin], [gameDevWin])).toBe(true);
+
+    // Hosted clients (writable remote, no primary) seed empty drafts onto the writable remote so the editor opens.
+    const hostedCreate = planCreateSidebarProfile({
+      profile: draft,
+      environments: [
+        { environmentId: winEnv, isPrimary: false, writable: true, serverProfiles: [gameDevWin] },
+      ],
+      clientProfiles: [],
+    });
+    expect(hostedCreate.envPatches.get(winEnv)).toEqual([gameDevWin, draft]);
 
     // Deleting a shared profile removes it from both writable environments.
     const deleted = planDeleteSidebarProfile({
