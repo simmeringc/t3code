@@ -64,9 +64,16 @@ it("resolves macOS profile jumps in the shell and terminal, including index zero
       assert.equal(resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, options), command);
       assert.isTrue(isThreadNavigationShortcut(press, DEFAULT_RESOLVED_KEYBINDINGS, options));
     }
-    assert.isNull(
-      resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux" }),
-    );
+    if (index === 0) {
+      assert.isNull(
+        resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Win32" }),
+      );
+    } else {
+      assert.equal(
+        resolveShortcutCommand(press, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Win32" }),
+        command,
+      );
+    }
   }
   for (const invalid of [
     "sidebar.profile.10",
@@ -836,6 +843,13 @@ describe("composer and pull request shortcuts", () => {
       }),
       "project.addLocal",
     );
+    assert.strictEqual(
+      resolveShortcutCommand(hyperO, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Win32",
+        context: { isDesktop: true, terminalFocus: true },
+      }),
+      "project.addLocal",
+    );
     assert.isNull(
       resolveShortcutCommand(hyperO, DEFAULT_RESOLVED_KEYBINDINGS, {
         platform: "MacIntel",
@@ -933,7 +947,7 @@ describe("composer and pull request shortcuts", () => {
     );
   });
 
-  it("matches Hyper+Z by glyph or physical key only on macOS", () => {
+  it("matches Hyper+Z by glyph or physical key across platforms", () => {
     for (const [key, code] of [
       ["Ω", "KeyZ"],
       ["Dead", "KeyZ"],
@@ -953,8 +967,11 @@ describe("composer and pull request shortcuts", () => {
           context: { terminalFocus: true },
         }),
       );
-      assert.isFalse(
-        isZenModeToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux x86_64" }),
+      assert.isTrue(
+        isZenModeToggleShortcut(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "Win32",
+          context: { terminalFocus: true },
+        }),
       );
     }
   });
@@ -991,8 +1008,11 @@ describe("composer and pull request shortcuts", () => {
         }),
         "sidebar.toggleBoringMultiline",
       );
-      assert.notEqual(
-        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "Linux" }),
+      assert.strictEqual(
+        resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "Win32",
+          context: { isDesktop: true, terminalFocus: true },
+        }),
         "sidebar.toggleBoringMultiline",
       );
     }

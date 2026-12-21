@@ -150,6 +150,28 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     match: { key: `cmd+ctrl+alt+shift+${index}`, command, when: "isMac" },
     replaceWith: defaultKeybinding(command, `cmd+ctrl+alt+shift+f${index === 0 ? 10 : index}`),
   })),
+  ...(
+    [
+      ["workspace.toggleZen", "cmd+ctrl+alt+shift+z", "isMac"],
+      ["sidebar.toggleBoring", "cmd+ctrl+alt+shift+b", "isMac"],
+      ["sidebar.toggleBoringMultiline", "cmd+ctrl+alt+shift+m", "isMac"],
+      ["sidebar.previousProfile", "cmd+ctrl+alt+shift+,", "isMac"],
+      ["sidebar.nextProfile", "cmd+ctrl+alt+shift+.", "isMac"],
+      ["project.addLocal", "cmd+ctrl+alt+shift+o", "isDesktop && isMac"],
+      ["thread.previousDone", "cmd+ctrl+alt+shift+[", "isMac"],
+      ["thread.nextDone", "cmd+ctrl+alt+shift+]", "isMac"],
+      ["thread.rename", "cmd+ctrl+alt+shift+r", "isMac"],
+      ["thread.toggleRead", "cmd+ctrl+alt+shift+x", "isMac"],
+      ["thread.archive", "cmd+ctrl+alt+shift+v", "isMac"],
+      ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.slice(1).map(
+        (command, idx) => [command, `cmd+ctrl+alt+shift+f${idx + 1}`, "isMac"] as const,
+      ),
+    ] as const
+  ).map(([command, key, oldWhen]) => ({
+    id: `${command}:cross-platform-hyper`,
+    match: { key, command, when: oldWhen },
+    replaceWith: defaultKeybinding(command, key),
+  })),
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

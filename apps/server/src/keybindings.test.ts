@@ -313,8 +313,8 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       );
       assert.deepEqual(migrated, [
         { key: "cmd+ctrl+alt+shift+f10", command: "sidebar.profile.0", when: "isMac" },
-        { key: "cmd+ctrl+alt+shift+f1", command: "sidebar.profile.1", when: "isMac" },
-        { key: "cmd+ctrl+alt+shift+f9", command: "sidebar.profile.9", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+f1", command: "sidebar.profile.1" },
+        { key: "cmd+ctrl+alt+shift+f9", command: "sidebar.profile.9" },
       ]);
     }).pipe(Effect.provide(layerKeybindings())),
   );

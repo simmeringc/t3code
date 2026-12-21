@@ -23,6 +23,7 @@ import {
   cycleSidebarProfile,
   deleteSidebarProfile,
   filterThreadsForActiveProfileScope,
+  filterVisibleSidebarProfiles,
   getActiveSidebarProfile,
   getPendingThreadProfileRestoreKey,
   historyEntryPathname,
@@ -859,5 +860,43 @@ describe("profile badges", () => {
         "bg-violet-500 dark:bg-violet-300/90",
       );
     }
+  });
+
+  it("hides profiles whose projects do not exist on the current machine unless active or empty", () => {
+    const remoteOnly = {
+      id: "remote-only",
+      name: "Quant",
+      color: "fuchsia" as const,
+      projectKeys: ["github.com/simmeringc/quant-platform"],
+    };
+    const localMatch = {
+      id: "local-match",
+      name: "System",
+      color: "amber" as const,
+      projectKeys: ["github.com/pingdotgg/t3code"],
+    };
+    const brandNew = {
+      id: "brand-new",
+      name: "Profile 1",
+      color: "cyan" as const,
+      projectKeys: [],
+    };
+    const scopeGroups = [{ projectKey: "github.com/pingdotgg/t3code" }];
+
+    expect(
+      filterVisibleSidebarProfiles({
+        profiles: [remoteOnly, localMatch, brandNew],
+        scopeGroups,
+        activeProfileId: null,
+      }).map((p) => p.id),
+    ).toEqual(["local-match", "brand-new"]);
+
+    expect(
+      filterVisibleSidebarProfiles({
+        profiles: [remoteOnly, localMatch],
+        scopeGroups,
+        activeProfileId: "remote-only",
+      }).map((p) => p.id),
+    ).toEqual(["remote-only", "local-match"]);
   });
 });

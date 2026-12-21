@@ -35,6 +35,7 @@ import {
   updateSidebarProfile,
   deleteSidebarProfile,
   cycleSidebarProfile,
+  filterVisibleSidebarProfiles,
   profileInitial,
   reorderSidebarProfiles,
   resolveProfileBadges,
@@ -171,9 +172,15 @@ export function SidebarProfileBar({
   const profiles = useSidebarProfiles();
   const activeProfileId = useActiveSidebarProfileId();
   const hydrated = useClientSettingsHydrated();
-  const hasProfiles = profiles.length > 0;
-  const { drag, isDragging, handlers } = useProfileDrag(hydrated && profiles.length > 1);
   const [editing, setEditing] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const visibleProfiles = filterVisibleSidebarProfiles({
+    profiles,
+    scopeGroups,
+    activeProfileId,
+    editingProfileId: editing?.id ?? null,
+  });
+  const hasProfiles = visibleProfiles.length > 0;
+  const { drag, isDragging, handlers } = useProfileDrag(hydrated && visibleProfiles.length > 1);
   const editingProfile =
     hydrated && editing ? profiles.find((profile) => profile.id === editing.id) : null;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -193,7 +200,7 @@ export function SidebarProfileBar({
   };
 
   const profileIndex = (id: string | null) =>
-    id === null ? 0 : profiles.findIndex((profile) => profile.id === id) + 1;
+    id === null ? 0 : visibleProfiles.findIndex((profile) => profile.id === id) + 1;
 
   // Clicks deal from the side of the chip picked; swipes pass the swipe's direction.
   const switchTo = useStableCallback((profile: SidebarProfile | null, direction?: 1 | -1) => {
@@ -211,7 +218,7 @@ export function SidebarProfileBar({
   const step = useStableCallback((direction: 1 | -1) => {
     if (!hasProfiles) return;
     switchTo(
-      cycleSidebarProfile(profiles, getActiveSidebarProfile()?.id ?? null, direction),
+      cycleSidebarProfile(visibleProfiles, getActiveSidebarProfile()?.id ?? null, direction),
       direction,
     );
   });
@@ -224,10 +231,10 @@ export function SidebarProfileBar({
     const jumps = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) =>
       registerMenuAction(command, () => {
         if (index === 0) {
-          if (profiles.length) switchTo(null);
+          if (visibleProfiles.length) switchTo(null);
           return;
         }
-        const target = profiles[index - 1];
+        const target = visibleProfiles[index - 1];
         if (target) switchTo(target);
       }),
     );
@@ -237,7 +244,7 @@ export function SidebarProfileBar({
       next();
       if (mountedSwitcher === switchTo) mountedSwitcher = undefined;
     };
-  }, [profiles, step, switchTo]);
+  }, [visibleProfiles, step, switchTo]);
 
   // Two-finger horizontal swipes over the sidebar cycle through profiles, one per gesture.
   // History swipe navigation skips the sidebar while this bar is mounted.
@@ -336,7 +343,7 @@ export function SidebarProfileBar({
       {hasProfiles ? (
         <SidebarProfileChipsWithBadges
           drag={drag}
-          profiles={profiles}
+          profiles={visibleProfiles}
           projectGroups={projectGroups}
           threads={threads}
           delegatedUnderParent={delegatedUnderParent}

@@ -650,6 +650,23 @@ export function clearPendingSidebarRouteReveal(reveal: { pendingKey: string | nu
   reveal.pendingKey = null;
 }
 
+export function filterVisibleSidebarProfiles(input: {
+  readonly profiles: readonly SidebarProfile[];
+  readonly scopeGroups: readonly Pick<SidebarProjectSnapshot, "projectKey">[];
+  readonly activeProfileId: string | null;
+  readonly editingProfileId?: string | null;
+}): readonly SidebarProfile[] {
+  if (input.profiles.length === 0) return input.profiles;
+  const availableKeys = new Set(input.scopeGroups.map((group) => group.projectKey));
+  return input.profiles.filter((profile) => {
+    if (profile.id === input.activeProfileId || profile.id === input.editingProfileId) {
+      return true;
+    }
+    if (profile.projectKeys.length === 0) return true;
+    return profile.projectKeys.some((key) => availableKeys.has(key));
+  });
+}
+
 export function filterThreadsForActiveProfileScope<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "projectId">,
 >(input: {
