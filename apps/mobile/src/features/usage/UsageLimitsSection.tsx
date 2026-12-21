@@ -20,7 +20,12 @@ import {
   usageLimitDisplayPercent,
   resetCountdown,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatCreditBalanceSummary,
+  formatDuration,
+  limitsNotice,
+  resetCreditChoices,
+} from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, use, useContext, useRef, useState } from "react";
 import { Atom } from "effect/reactivity";
@@ -146,6 +151,11 @@ function WindowRow(props: {
           />
         ) : null}
       </View>
+      {window.creditBalance ? (
+        <Text className="text-sm tabular-nums text-foreground-muted">
+          {formatCreditBalanceSummary(window.creditBalance, showUsed, m)}
+        </Text>
+      ) : null}
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
           <Text className="text-xs text-foreground-tertiary">

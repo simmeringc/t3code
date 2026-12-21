@@ -1,6 +1,7 @@
 import type {
   ProviderConsumeResetCreditInput,
   ServerProviderResetCredits,
+  ServerProviderUsageCreditBalance,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@t3tools/contracts";
@@ -17,6 +18,32 @@ import {
   resetCountdown,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+
+export function formatCreditUsd(amount: number, locale?: string) {
+  const small = amount > 0 && amount < 0.01;
+  const format = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: small ? 4 : 2,
+  });
+  return small && amount < 0.0001 ? `<${format.format(0.0001)}` : format.format(amount);
+}
+
+export function formatCreditBalanceSummary(
+  balance: ServerProviderUsageCreditBalance,
+  showUsed: boolean,
+  resolve: M = mSource,
+  locale?: string,
+) {
+  const used = formatCreditUsd(balance.usedUsd, locale);
+  const remaining = formatCreditUsd(balance.remainingUsd, locale);
+  const total = formatCreditUsd(balance.limitUsd, locale);
+  return showUsed
+    ? resolve(msg`${{ used }} used · ${{ remaining }} / ${{ total }}`)
+    : resolve(msg`${{ remaining }} left · ${{ used }} / ${{ total }}`);
+}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

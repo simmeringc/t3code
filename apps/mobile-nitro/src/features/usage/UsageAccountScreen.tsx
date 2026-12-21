@@ -17,7 +17,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { formatCreditBalanceSummary, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
@@ -236,6 +236,11 @@ export function UsageAccountScreen() {
                   )
                 : m(msg`${{ remaining: remainingPercent(window) }}% left`)}
             </Text>
+            {window.creditBalance ? (
+              <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+                {formatCreditBalanceSummary(window.creditBalance, showUsed, m)}
+              </Text>
+            ) : null}
             {window.resetsAt ? (
               <Text fontSize={14} color={theme.secondary}>
                 {m(

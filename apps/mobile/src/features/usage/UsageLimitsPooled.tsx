@@ -8,6 +8,7 @@ import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  sortLimitPoolsAlphabetically,
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
@@ -16,6 +17,7 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
+  formatCreditBalanceSummary,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -265,6 +267,11 @@ function PoolWindowRow({
           </PaceGap>
         </View>
       ) : null}
+      {pool.creditBalance ? (
+        <Text className="text-sm tabular-nums text-foreground-muted">
+          {formatCreditBalanceSummary(pool.creditBalance, showUsed, m)}
+        </Text>
+      ) : null}
       {reset || pool.pace ? (
         <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
           {reset ? (
@@ -286,6 +293,7 @@ function PoolWindowRow({
           label === null ? null : (label ?? pool.label),
           description,
           quotaLabel,
+          pool.creditBalance ? formatCreditBalanceSummary(pool.creditBalance, showUsed, m) : null,
           timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
           reset,
           pool.pace && m(PACE_LABEL[pool.pace]),
@@ -556,7 +564,10 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const pools = sortLimitPoolsAlphabetically(
+    collectLimitPools(collectLimitAccounts(selected), now),
+    (driver) => providerClients.get(driver)?.label ?? driver,
+  );
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
@@ -726,6 +737,7 @@ type AccountScreenProps = StaticScreenProps<{
 }>;
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -800,6 +812,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   </T>
                 )}
               </Text>
+              {window.creditBalance ? (
+                <Text className="text-sm tabular-nums text-foreground-muted">
+                  {formatCreditBalanceSummary(window.creditBalance, showUsed, m)}
+                </Text>
+              ) : null}
               {window.resetsAt ? (
                 <Text selectable className="text-sm text-foreground-muted">
                   <T>

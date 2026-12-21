@@ -80,7 +80,7 @@ export function usageAccessReadsLabel(driver: string, resolve: M = mSource): str
     case "antigravity":
       return resolve(msg("Session history and sign-in"));
     case "opencode":
-      return resolve(msg("Usage database and Go key"));
+      return resolve(msg("Usage database, Go key, and OpenRouter key"));
     case "cursor":
       return resolve(msg("Account usage from Cursor"));
     default:

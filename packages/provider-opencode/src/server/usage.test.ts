@@ -26,6 +26,21 @@ import {
   readOpenCodeUsage,
 } from "./usage.ts";
 
+const frozenStats = vi.hoisted(() => new Map<string, import("node:fs").BigIntStats>());
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    stat: async (target: string, options?: import("node:fs").StatOptions) => {
+      if (!options?.bigint || !target.includes("opencode-headers-"))
+        return actual.stat(target, options);
+      const stat = frozenStats.get(target) ?? (await actual.stat(target, { bigint: true }));
+      frozenStats.set(target, stat);
+      return stat;
+    },
+  };
+});
+
 const readerWorkers = vi.hoisted(() => ({ started: 0, enabled: false, mainReadOnlyOpens: 0 }));
 
 vi.mock("node:sqlite", async (importOriginal) => {
@@ -357,6 +372,74 @@ describe("readOpenCodeUsage", () => {
 import * as NodeSqlite from "node:sqlite";
 
 describe("openCodeUsageReader", () => {
+  it.effect(
+    "detects reused WAL frames and new commits with frozen file stats inside maxStaleMs",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "opencode-headers-" });
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new NodeSqlite.DatabaseSync(path.join(dir, "opencode.db"))),
+          (db) => Effect.sync(() => db.close()),
+        );
+        db.exec(
+          "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE message (id TEXT,session_id TEXT,time_created INTEGER,time_updated INTEGER,data TEXT)",
+        );
+        const insert = db.prepare("INSERT INTO message VALUES (?, 'session', ?, ?, ?)");
+        const write = (modelID: string, seq: number) =>
+          insert.run(
+            String(seq),
+            seq,
+            seq,
+            JSON.stringify({
+              role: "assistant",
+              providerID: "openrouter",
+              modelID,
+              tokens: { input: 10 },
+              cost: 0,
+            }),
+          );
+        if (openCodeUsageReader.kind !== "scan") throw new Error("Expected scan reader");
+        const reader = openCodeUsageReader;
+        const scan = () =>
+          reader
+            .scan({
+              instances: [
+                {
+                  instanceId: ProviderInstanceId.make("opencode"),
+                  config: undefined,
+                  environment: { OPENCODE_DATA_DIR: dir },
+                  configured: true,
+                },
+              ],
+              settings: DEFAULT_SERVER_SETTINGS,
+              windowStartMs: 0,
+              retentionCutoffMs: 0,
+              awaitRefresh: true,
+              maxStaleMs: 60_000,
+            })
+            .pipe(
+              Effect.provideService(HostProcess.HomeDirectory, dir),
+              Effect.map((result) => result[0]?.files?.[0]?.records ?? []),
+            );
+        write("org/model:free", 1);
+        assert.strictEqual((yield* scan())[0]?.reportedCostUsd, 0);
+        db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+        write("org/model:nitro", 2);
+        const second = yield* scan();
+        assert.strictEqual(second[1]?.rateModel, "openrouter/org/model");
+        assert.strictEqual(second[1]?.reportedCostUsd, null);
+        write("openrouter/org/model:floor", 3);
+        write("org/model-free", 4);
+        const latest = yield* scan();
+        assert.strictEqual(latest[2]?.rateModel, "openrouter/org/model");
+        assert.strictEqual(latest[3]?.reportedCostUsd, 0);
+        const opens = readerWorkers.mainReadOnlyOpens;
+        assert.strictEqual((yield* scan()).length, 4);
+        assert.strictEqual(readerWorkers.mainReadOnlyOpens, opens);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
   it.effect("scans canonical instance roots once, including XDG and home defaults", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

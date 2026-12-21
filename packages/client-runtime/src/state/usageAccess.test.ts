@@ -6,7 +6,15 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveUsageAccess, unansweredUsageAccessRequests } from "./usageAccess.ts";
+import {
+  usageAccessReadsLabel,
+  resolveUsageAccess,
+  unansweredUsageAccessRequests,
+} from "./usageAccess.ts";
+
+it("discloses both keys used to check OpenCode limits", () => {
+  expect(usageAccessReadsLabel("opencode")).toBe("Usage database, Go key, and OpenRouter key");
+});
 
 describe("resolveUsageAccess", () => {
   it.each(["offline"] as const)(

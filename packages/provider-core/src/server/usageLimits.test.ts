@@ -21,6 +21,23 @@ const weekly = {
 const published = { checkedAt, windows: [session, weekly] };
 
 describe("applyUsageLimitsUpdate", () => {
+  it("publishes sub-cent credit changes even if the percentage stays the same", () => {
+    const window = {
+      id: "openrouter_credits",
+      kind: "other",
+      label: "OpenRouter credits",
+      usedPercent: 0,
+      creditBalance: { limitUsd: 10, usedUsd: 0, remainingUsd: 10 },
+    } as const;
+    const previous = { checkedAt, windows: [window] };
+    const creditBalance = { limitUsd: 10, usedUsd: 0.0034, remainingUsd: 9.9966 };
+    const next = applyUsageLimitsUpdate({
+      previous,
+      checkedAt,
+      update: { windows: [{ ...window, creditBalance }] },
+    });
+    expect(next?.windows[0]?.creditBalance).toEqual(creditBalance);
+  });
   it("returns the published object itself when no window moved", () => {
     const next = applyUsageLimitsUpdate({
       previous: published,

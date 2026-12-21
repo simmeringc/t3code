@@ -21,6 +21,8 @@ import {
 } from "@t3tools/provider-core/server/usageLimits";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { mergeOpenCodeUsageLimits, readOpenRouterUsageLimits } from "./openRouterUsageLimits.ts";
+
 const AuthFile = Schema.Struct({ "opencode-go": Schema.optionalKey(Schema.Unknown) });
 const ApiAuth = Schema.Struct({ type: Schema.Literal("api"), key: Schema.String });
 const decodeAuthFile = Schema.decodeEffect(Schema.fromJsonString(AuthFile));
@@ -213,4 +215,14 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
       ),
     ),
   );
+});
+
+export const readOpenCodeLocalUsageLimits = Effect.fn("readOpenCodeLocalUsageLimits")(function* (
+  input: Parameters<typeof readOpenRouterUsageLimits>[0],
+) {
+  const [go, openRouter] = yield* Effect.all(
+    [readOpenCodeGoUsageLimits(input), readOpenRouterUsageLimits(input)],
+    { concurrency: "unbounded" },
+  );
+  return mergeOpenCodeUsageLimits(go, openRouter);
 });

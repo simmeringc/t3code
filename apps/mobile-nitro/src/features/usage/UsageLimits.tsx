@@ -7,6 +7,7 @@ import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  sortLimitPoolsAlphabetically,
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
@@ -16,6 +17,7 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
+  formatCreditBalanceSummary,
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
@@ -305,6 +307,11 @@ function PoolWindowRow(props: {
           );
         })}
       </View>
+      {pool.creditBalance ? (
+        <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+          {formatCreditBalanceSummary(pool.creditBalance, showUsed, m)}
+        </Text>
+      ) : null}
       {resetDetail || pool.pace ? (
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {refill === null ? null : (
@@ -611,7 +618,10 @@ export function useUsageLimitBlocks(props: {
   return useMemo(() => {
     if (!enabled) return [];
     const selected = selectPresentations(presentations, selectedEnvironmentIds);
-    const pools = collectLimitPools(collectLimitAccounts(selected), now);
+    const pools = sortLimitPoolsAlphabetically(
+      collectLimitPools(collectLimitAccounts(selected), now),
+      (driver) => providerClients.get(driver)?.label ?? driver,
+    );
     const quotaSources = collectHttpQuotaSources(selected);
     const notices = collectLimitNotices(selected, m);
     const externalLinks = collectExternalUsageLinks(selected, m);

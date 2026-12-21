@@ -3,6 +3,7 @@ import {
   ProviderDriverKind,
   settingsSecretLiteral,
   type ServerProviderModel,
+  type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
@@ -43,7 +44,8 @@ import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textG
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
 import { withUsageAccess, workspaceUsage } from "@t3tools/provider-core/server/usageLimits";
-import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
+import { mergeOpenCodeUsageLimits, readOpenRouterUsageLimits } from "./openRouterUsageLimits.ts";
+import { readOpenCodeLocalUsageLimits } from "./usageLimits.ts";
 import { loadOpenCode2Catalog, loadOpenCode2DirectoryCatalog } from "./openCode2Catalog.ts";
 import {
   checkOpenCodeProviderStatus,
@@ -601,39 +603,60 @@ export const OpenCodeDriver: ProviderDriver<
       }),
     );
 
-    // Reads OpenCode's auth.json and credential table for the Go key.
-    const legacyUsageLimits = withUsageAccess(
-      usageAccess,
-      readOpenCodeGoUsageLimits({
-        enabled: effectiveConfig.enabled,
-        serverUrl: effectiveConfig.serverUrl,
-        environment: processEnv,
-      }),
-    ).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, pathService),
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-      Effect.provideService(Digest.Digest, digest),
-    );
-    let unsupportedUsageVersion: string | undefined;
-    const checkUsageLimits = Effect.gen(function* () {
-      if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
-      const runtime = yield* runtimeProbe.get;
-      if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion)
-        return yield* legacyUsageLimits;
-      const limits = yield* openCode2Server.withConnection((connection) =>
-        connection.usageLimits(machineDirectory(connection)),
+    type RefreshOptions = { readonly fresh?: boolean };
+    const localLimits = (read: typeof readOpenRouterUsageLimits, options?: RefreshOptions) =>
+      withUsageAccess(
+        usageAccess,
+        read({
+          enabled: effectiveConfig.enabled,
+          serverUrl: effectiveConfig.serverUrl,
+          environment: processEnv,
+          ...options,
+        }),
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, pathService),
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+        Effect.provideService(Digest.Digest, digest),
       );
-      if (limits === undefined) unsupportedUsageVersion = runtime.version;
-      if (limits !== undefined && limits.unavailable?.reason !== "unsupported") return limits;
-      // Without a Console workspace the server reports nothing, but a local Go key still has usage.
-      const legacy = yield* legacyUsageLimits;
-      if (limits?.credentialFingerprint && legacy.windows.length)
-        workspaceUsage.set(legacy, limits);
-      if (limits?.credentialFingerprint && legacy.needsUsageAccess)
-        return { ...legacy, credentialFingerprint: limits.credentialFingerprint };
-      return limits !== undefined && legacy.unavailable?.reason === "unsupported" ? limits : legacy;
-    }).pipe(
+    const legacyUsageLimits = (options?: RefreshOptions) =>
+      localLimits(readOpenCodeLocalUsageLimits, options);
+    let unsupportedUsageVersion: string | undefined;
+    let hasConsoleWorkspace: boolean | undefined;
+    let lastConsoleLimits: ServerProviderUsageLimits | undefined;
+    const checkUsageLimits = Effect.fn("OpenCode.checkUsageLimits")(
+      function* (options: RefreshOptions | undefined) {
+        if (!effectiveConfig.enabled) return yield* legacyUsageLimits(options);
+        const runtime = yield* runtimeProbe.get;
+        if (
+          runtime.generation === "v1" ||
+          runtime.version === unsupportedUsageVersion ||
+          (hasConsoleWorkspace === false && !(yield* openCode2Server.isRunning))
+        )
+          return yield* legacyUsageLimits(options);
+        const limits = yield* openCode2Server.withConnection((connection) =>
+          connection.usageLimits(machineDirectory(connection)),
+        );
+        if (limits === undefined) unsupportedUsageVersion = runtime.version;
+        if (limits && limits.unavailable?.reason !== "probeFailed") {
+          hasConsoleWorkspace = limits.credentialFingerprint?.startsWith("workspace:") ?? false;
+          lastConsoleLimits = hasConsoleWorkspace && limits.windows.length ? limits : undefined;
+        }
+        if (limits !== undefined && limits.unavailable?.reason !== "unsupported")
+          return mergeOpenCodeUsageLimits(
+            limits,
+            yield* localLimits(readOpenRouterUsageLimits, options),
+          );
+        // Without a Console workspace the server reports nothing, but a local Go key still has usage.
+        const legacy = yield* legacyUsageLimits(options);
+        if (limits?.credentialFingerprint && legacy.windows.length)
+          workspaceUsage.set(legacy, limits);
+        if (limits?.credentialFingerprint && legacy.needsUsageAccess)
+          return { ...legacy, credentialFingerprint: limits.credentialFingerprint };
+        return limits !== undefined && legacy.unavailable?.reason === "unsupported"
+          ? limits
+          : legacy;
+      },
       // Each inner stage (version probe, server startup/verify, usage HTTP reads) bounds itself,
       // so cold starts and T3CODE_OPENCODE_PROBE_TIMEOUT_MS overrides are not cut off at 10s.
       Effect.catch(() =>
@@ -673,7 +696,7 @@ export const OpenCodeDriver: ProviderDriver<
           Effect.annotateLogs({ providerInstanceId: instanceId }),
           Effect.annotateSpans({ providerInstanceId: instanceId }),
         ),
-        usageLimits: checkUsageLimits,
+        usageLimits: checkUsageLimits(undefined),
       },
       { concurrency: "unbounded" },
     ).pipe(
@@ -807,7 +830,7 @@ export const OpenCodeDriver: ProviderDriver<
       initialSnapshot: (settings) =>
         makePendingOpenCodeProvider(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
-      checkUsageLimits,
+      checkUsageLimits: (options) => checkUsageLimits(options),
       recoverUsageOnInterval: true,
       // Starts no OpenCode 2 server only to reread limits: they refresh while a session keeps
       // one up, and whenever the Usage page asks.
@@ -817,8 +840,16 @@ export const OpenCodeDriver: ProviderDriver<
           Option.isSome(runtime) &&
           runtime.value.generation === "v2" &&
           runtime.value.version !== unsupportedUsageVersion;
-        if (server && !(yield* openCode2Server.isRunning)) return undefined;
-        return yield* checkUsageLimits;
+        if (server && !(yield* openCode2Server.isRunning)) {
+          const local = yield* legacyUsageLimits({ fresh: false });
+          if (!lastConsoleLimits) return local;
+          // A sleeping Console cannot refresh its budgets. Keep its sample time and avoid duplicate Go bars.
+          return mergeOpenCodeUsageLimits(lastConsoleLimits, {
+            ...local,
+            windows: local.windows.filter((window) => window.id.startsWith("openrouter_")),
+          });
+        }
+        return yield* checkUsageLimits({ fresh: false });
       }),
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: Effect.fn("enrichSnapshot")(function ({

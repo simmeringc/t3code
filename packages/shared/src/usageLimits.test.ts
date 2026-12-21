@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  sortLimitPoolsAlphabetically,
   type LimitAccount,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
@@ -24,6 +25,8 @@ import {
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+
+import { formatCreditBalanceSummary, formatCreditUsd } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -999,6 +1002,68 @@ describe("pooled account columns", () => {
     sourceLabel: "Hub",
     redeem: null,
     limits: { checkedAt: "2026-09-03T11:00:00.000Z", windows },
+  });
+
+  it("totals only fully known credit balances and scopes exhaustion to OpenRouter", () => {
+    const driver = ProviderDriverKind.make("opencode");
+    const creditBalance = { usedUsd: 0.75, remainingUsd: 9.25, limitUsd: 10 };
+    const credits = {
+      id: "openrouter_credits",
+      kind: "other",
+      label: "OpenRouter credits",
+      providerIds: ["openrouter"],
+      usedPercent: 7.5,
+    } as const;
+    const first = { ...account("one", [{ ...credits, creditBalance }]), driver };
+    const [single] = collectLimitPools([first], now);
+    expect(single?.windows[0]?.creditBalance).toBe(creditBalance);
+    expect(single?.windows[0]).toMatchObject({ pace: null, paceRemainingPercent: null });
+    const [both] = collectLimitPools([first, { ...first, key: "two" }], now);
+    expect(both?.windows[0]?.creditBalance).toEqual({
+      usedUsd: 1.5,
+      remainingUsd: 18.5,
+      limitUsd: 20,
+    });
+    expect(
+      collectLimitPools([first, { ...account("unknown", [credits]), driver }], now)[0]?.windows[0]
+        ?.creditBalance,
+    ).toBeNull();
+    const large = {
+      ...account("large", [
+        {
+          ...credits,
+          usedPercent: 100,
+          creditBalance: { usedUsd: 90, remainingUsd: 0, limitUsd: 90 },
+        },
+      ]),
+      driver,
+    };
+    expect(collectLimitPools([first, large], now)[0]?.windows[0]?.remainingPercent).toBe(9);
+    const empty = provider({
+      driver,
+      usageLimits: {
+        checkedAt: first.limits.checkedAt,
+        windows: [{ ...credits, usedPercent: 100 }],
+      },
+    });
+    expect(exhaustedUsageWindow(empty, now, "openrouter/org/model")?.id).toBe(credits.id);
+    expect(exhaustedUsageWindow(empty, now, "opencode-go/model")).toBeUndefined();
+    expect(formatCreditUsd(0, "en-US")).toBe("$0.00");
+    expect(formatCreditUsd(0.0034, "en-US")).toBe("$0.0034");
+    expect(formatCreditBalanceSummary(creditBalance, false, undefined, "en-US")).toBe(
+      "$9.25 left · $0.75 / $10.00",
+    );
+    expect(formatCreditBalanceSummary(creditBalance, true, undefined, "en-US")).toBe(
+      "$0.75 used · $9.25 / $10.00",
+    );
+  });
+  it("sorts by display name without mutating pools", () => {
+    const pools = ["opencode", "codex", "antigravity"].map((driver) => ({
+      driver: ProviderDriverKind.make(driver),
+    }));
+    expect(
+      sortLimitPoolsAlphabetically(pools, (driver) => (driver === "codex" ? "Codex" : driver)),
+    ).toEqual([...pools].reverse());
   });
 
   // regression: #20349 sessions stay visible while the weekly quota is exhausted

@@ -9,6 +9,13 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 
+export const ServerProviderUsageCreditBalance = Schema.Struct({
+  usedUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+  remainingUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+  limitUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type ServerProviderUsageCreditBalance = typeof ServerProviderUsageCreditBalance.Type;
+
 /** Stable per-provider ids let sparse updates merge with full probes. */
 export const ServerProviderUsageWindow = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -18,6 +25,7 @@ export const ServerProviderUsageWindow = Schema.Struct({
   modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   providerIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  creditBalance: Schema.optional(ServerProviderUsageCreditBalance),
   resetsAt: Schema.optional(IsoDateTime),
   windowDurationMins: Schema.optional(NonNegativeInt),
 });

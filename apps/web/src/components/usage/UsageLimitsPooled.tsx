@@ -3,6 +3,7 @@ import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
+  sortLimitPoolsAlphabetically,
   displayLimitWindows,
   type LimitAccount,
   type LimitPace,
@@ -51,6 +52,8 @@ import {
   collectLimitNotices,
   cursorUsageWindowDetails,
   formatDuration,
+  formatCreditUsd,
+  formatCreditBalanceSummary,
   formatResetsIn,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
@@ -166,7 +169,7 @@ function forecastPace(
   forecast: UsageForecast | null,
   fallback: LimitPace | null,
 ): LimitPace | null {
-  if (!forecast || forecast.status === "insufficient") return fallback;
+  if (!forecast || forecast.elapsedPercent === null) return fallback;
   if (forecast.status === "exhausted" || forecast.status === "ahead" || forecast.burst.active) {
     return "ahead";
   }
@@ -292,6 +295,17 @@ function SegmentPopover({
         >
           {displayed}%
         </Row>
+        {window.creditBalance ? (
+          <>
+            <Row label={gt`Remaining`}>
+              {formatCreditUsd(window.creditBalance.remainingUsd, locale)}
+            </Row>
+            <Row label={gt`Spent`}>{formatCreditUsd(window.creditBalance.usedUsd, locale)}</Row>
+            <Row label={window.id === "openrouter_key_limit" ? gt`Cap` : gt`Total`}>
+              {formatCreditUsd(window.creditBalance.limitUsd, locale)}
+            </Row>
+          </>
+        ) : null}
         {window.resetsAt ? (
           <Row label={gt({ context: "when the usage window resets" })`Resets`}>
             {formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)}
@@ -305,7 +319,7 @@ function SegmentPopover({
               : gt`${{ timeLeft: activeTarget }}% left by now`}
           </Row>
         ) : null}
-        {forecast.status !== "insufficient" ? (
+        {forecast.elapsedPercent !== null ? (
           <Row label={gt`Active pace`}>
             <span
               className={cn(
@@ -521,6 +535,7 @@ function SegmentTriggers({
     showUsed
       ? gt`${{ name }}: ${{ used: displayed }}% used`
       : gt`${{ name }}: ${{ remaining }}% left`,
+    window.creditBalance ? formatCreditBalanceSummary(window.creditBalance, showUsed, m) : null,
     resetsIn,
     paceTarget === null
       ? null
@@ -795,6 +810,11 @@ function PoolWindowCard({
             {pace ? <PaceIcon pace={pace} /> : null}
           </span>
         </span>
+        {pool.creditBalance ? (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {formatCreditBalanceSummary(pool.creditBalance, showUsed, m, locale)}
+          </span>
+        ) : null}
         {forecast && forecast.status !== "insufficient" ? (
           <span
             className={cn(
@@ -991,15 +1011,9 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now).toSorted(
-    (left, right) =>
-      providerDisplayLabel(left.driver).localeCompare(
-        providerDisplayLabel(right.driver),
-        undefined,
-        {
-          sensitivity: "base",
-        },
-      ),
+  const pools = sortLimitPoolsAlphabetically(
+    collectLimitPools(collectLimitAccounts(presentations), now),
+    providerDisplayLabel,
   );
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);

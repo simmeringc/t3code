@@ -146,6 +146,9 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
     a.kind === b.kind &&
     a.label === b.label &&
     a.usedPercent === b.usedPercent &&
+    a.creditBalance?.usedUsd === b.creditBalance?.usedUsd &&
+    a.creditBalance?.remainingUsd === b.creditBalance?.remainingUsd &&
+    a.creditBalance?.limitUsd === b.creditBalance?.limitUsd &&
     (a.modelIds === b.modelIds ||
       (a.modelIds !== undefined &&
         b.modelIds !== undefined &&

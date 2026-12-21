@@ -77,6 +77,8 @@ export const DeferringFailedCheck = Context.Reference<boolean>("t3/provider/Defe
   defaultValue: () => false,
 });
 
+type UsageRefreshOptions = { readonly fresh?: boolean };
+
 type UsageLimitsProbeResult =
   | ServerProvider["usageLimits"]
   | {
@@ -104,7 +106,9 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly haveSettingsChanged: (previous: Settings, next: Settings) => boolean;
   readonly initialSnapshot: (settings: Settings) => Effect.Effect<ServerProvider>;
   readonly checkProvider: Effect.Effect<ServerProvider, ServerSettingsError>;
-  readonly checkUsageLimits?: Effect.Effect<UsageLimitsProbeResult>;
+  readonly checkUsageLimits?:
+    | Effect.Effect<UsageLimitsProbeResult>
+    | ((options?: UsageRefreshOptions) => Effect.Effect<UsageLimitsProbeResult>);
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
   /** Rereads shown usage windows on the interval; an undefined result keeps the current reading. */
@@ -594,13 +598,19 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     }
   });
 
-  const refreshUsage = Effect.fn("ManagedServerProvider.refreshUsage")(function* () {
+  const usageProbe = (options?: UsageRefreshOptions) =>
+    typeof input.checkUsageLimits === "function"
+      ? input.checkUsageLimits(options)
+      : input.checkUsageLimits;
+  const refreshUsage = Effect.fn("ManagedServerProvider.refreshUsage")(function* (
+    options?: UsageRefreshOptions,
+  ) {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(snapshot)) return;
     // An in-flight refresh may have read cached usage, so one refresh waits behind it.
     const claim = Symbol();
     const release = Ref.update(usageRefreshQueued, (queued) => (queued === claim ? null : queued));
-    const checkUsageLimits = input.checkUsageLimits;
+    const checkUsageLimits = usageProbe(options);
     yield* Effect.uninterruptibleMask((restore) =>
       Ref.modify(usageRefreshQueued, (queued) => [queued !== null, queued ?? claim]).pipe(
         Effect.flatMap((held) =>
@@ -630,7 +640,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     if (!snapshot.installed || snapshot.status !== "ready") return undefined;
     if (snapshot.auth.status !== "authenticated") return undefined;
     if (input.recoverUsageOnInterval && snapshot.usageLimits?.unavailable?.reason === "probeFailed")
-      return input.checkUsageLimits;
+      return usageProbe();
     return snapshot.usageLimits?.windows.length ? input.refreshUsageOnInterval : undefined;
   };
 
@@ -765,7 +775,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       .resolveMaintenance({ fresh: true })
       .pipe(Effect.andThen(refreshSnapshot), Effect.tapError(Effect.logError), Effect.orDie),
     applyUsageLimits,
-    refreshUsage: () => refreshUsage(),
+    refreshUsage: (options) => refreshUsage(options),
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

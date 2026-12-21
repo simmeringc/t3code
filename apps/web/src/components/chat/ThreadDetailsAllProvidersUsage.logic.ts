@@ -223,6 +223,7 @@ export function collectAllProviderLimitPools(
               kind: window.kind,
               label: window.label,
               usedPercent: window.usedPercent,
+              creditBalance: window.creditBalance ?? undefined,
               resetsAt: next?.member.window.resetsAt,
               windowDurationMins: next?.member.window.windowDurationMins,
             },

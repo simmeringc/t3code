@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
-import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatCreditBalanceSummary,
+  formatCreditUsd,
+  formatDuration,
+} from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -69,6 +73,7 @@ function WindowGauge({
   const { window, forecast } = reading;
   const { tone, remainingPercent, elapsedPercent } = forecast;
   const m = useMessages();
+  const locale = useFormattingLocale();
   const fill = usageLimitDisplayPercent(remainingPercent, showUsed);
   const tick = elapsedPercent === null ? null : showUsed ? elapsedPercent : 100 - elapsedPercent;
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : 0;
@@ -99,7 +104,14 @@ function WindowGauge({
         {Math.round(fill)}%
       </span>
       <span className="text-end text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
-        {reset > now ? formatDuration(reset - now, m) : ""}
+        {reset > now
+          ? formatDuration(reset - now, m)
+          : !window.resetsAt && window.creditBalance
+            ? formatCreditUsd(
+                showUsed ? window.creditBalance.usedUsd : window.creditBalance.remainingUsd,
+                locale,
+              )
+            : ""}
       </span>
     </>
   );
@@ -159,6 +171,7 @@ function PoolReading({
     ? "col-span-5 grid h-6 w-full cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 text-start text-xs font-medium text-foreground/80 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] pointer-coarse:h-8 dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
     : "col-span-5 grid h-[22px] w-full cursor-pointer grid-cols-subgrid items-center rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]";
   const m = useMessages();
+  const locale = useFormattingLocale();
   const collapsedChildren =
     isPrimaryRow && !expanded && pool.expandedWindows.length > 0 ? pool.expandedWindows : [];
   return (
@@ -219,6 +232,9 @@ function PoolReading({
       <TooltipPopup side="left" sideOffset={16}>
         <div className="flex flex-col gap-0.5 tabular-nums">
           <span className="font-medium text-foreground">{description}</span>
+          {window.creditBalance && (
+            <span>{formatCreditBalanceSummary(window.creditBalance, showUsed, m, locale)}</span>
+          )}
           {window.resetsAt && (
             <span className="text-muted-foreground">
               {gt`Resets ${{ time: formatFullTimestamp(window.resetsAt, timestampFormat) }}`}
@@ -232,7 +248,9 @@ function PoolReading({
                   ? gt`Runs out ${{ time: formatTime(projectedRunOutAtMs) }} at 24h pace`
                   : gt`Runs out ${{ time: formatTime(projectedRunOutAtMs) }} at the active-hours pace`
                 : forecast.status === "insufficient"
-                  ? gt`Waiting for a timed window`
+                  ? window.creditBalance
+                    ? null
+                    : gt`Waiting for a timed window`
                   : is24HourPace
                     ? gt`Will last at 24h pace`
                     : gt`Will last at the active-hours pace`}

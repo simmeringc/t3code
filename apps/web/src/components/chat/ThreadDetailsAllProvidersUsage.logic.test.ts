@@ -58,6 +58,36 @@ const input = {
 };
 
 describe("all-provider pools", () => {
+  it("retains prepaid balances without inventing an active hours target", () => {
+    const creditBalance = { usedUsd: 0.75, remainingUsd: 9.25, limitUsd: 10 };
+    const pools = collectAllProviderLimitPools(
+      {
+        ...input,
+        providers: [
+          {
+            ...provider,
+            driver: ProviderDriverKind.make("opencode"),
+            usageLimits: {
+              checkedAt,
+              windows: [
+                {
+                  id: "openrouter_credits",
+                  label: "OpenRouter credits",
+                  kind: "other",
+                  usedPercent: 7.5,
+                  creditBalance,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      now,
+    );
+    const [row] = forecastLimitPools(pools, now, new Map(), "UTC");
+    expect(row?.primary.window.creditBalance).toEqual(creditBalance);
+    expect(row?.primary.forecast).toMatchObject({ status: "insufficient", elapsedPercent: null });
+  });
   it("keeps one row per provider by default with Weekly primary and 5h plus submodels expandable on click", () => {
     const codex: ServerProvider = {
       ...provider,

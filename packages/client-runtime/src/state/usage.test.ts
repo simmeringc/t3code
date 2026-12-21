@@ -139,6 +139,22 @@ describe("manual usage refresh", () => {
 });
 
 describe("limits refresh cooldown", () => {
+  it("allows another automatic read after 30 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const id = EnvironmentId.make("reopened");
+      const read = vi.fn(async () => true);
+      await refreshUsageLimits(id, read, true);
+      vi.advanceTimersByTime(29_999);
+      await refreshUsageLimits(id, read, true);
+      expect(read).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      await refreshUsageLimits(id, read, true);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("runs a manual refresh after an automatic one and shares it with later refreshes", async () => {
     const id = EnvironmentId.make("limits-in-flight");
     const oldCheck = Promise.withResolvers<string>();

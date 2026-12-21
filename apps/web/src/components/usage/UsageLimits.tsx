@@ -43,7 +43,13 @@ import {
 import { Button } from "../ui/button";
 import { UsageForecastFill } from "./UsageForecastFill";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
+import {
+  formatCreditBalanceSummary,
+  formatCreditUsd,
+  formatResetsIn,
+  resetCreditChoices,
+} from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -161,6 +167,10 @@ function WindowBar({
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
   const label = window.label;
+  const locale = useFormattingLocale();
+  const credits = window.creditBalance
+    ? formatCreditBalanceSummary(window.creditBalance, showUsed, m, locale)
+    : null;
   const summary = showUsed
     ? timeLeft === null
       ? resetsIn
@@ -183,7 +193,7 @@ function WindowBar({
         <div
           ref={barRef}
           role="img"
-          aria-label={summary}
+          aria-label={credits ? `${summary} · ${credits}` : summary}
           tabIndex={0}
           className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
@@ -200,6 +210,7 @@ function WindowBar({
                   ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
                   : gt`${{ remaining }}% left`}
             </span>
+            {credits ? <span className="tabular-nums">{credits}</span> : null}
             {timeLeft !== null ? (
               <span className="text-muted-foreground">
                 <T>The line is where even spending would be.</T>
@@ -255,12 +266,13 @@ export function LimitWindows({
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
   return (
     <div
       className={
         compact
           ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
-          : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
+          : "grid grid-cols-[11rem_minmax(0,1fr)_minmax(7rem,auto)] gap-x-4 gap-y-1"
       }
     >
       {windows.map((window) => {
@@ -279,7 +291,12 @@ export function LimitWindows({
             <WindowBar color={color} window={window} now={now} />
             <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {pace ? <PaceIcon pace={pace} /> : null}
-              <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
+              <span className="ms-auto shrink-0">
+                {resetsIn ??
+                  (window.creditBalance
+                    ? `${formatCreditUsd(showUsed ? window.creditBalance.usedUsd : window.creditBalance.remainingUsd, locale)} / ${formatCreditUsd(window.creditBalance.limitUsd, locale)}`
+                    : "")}
+              </span>
             </span>
           </Fragment>
         );

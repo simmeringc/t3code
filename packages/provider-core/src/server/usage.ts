@@ -89,6 +89,8 @@ export interface ProviderUsageInstance<Config> {
 }
 
 export interface ProviderUsageScan {
+  /** Optional cheap validation before reusing a summary containing this scan. */
+  readonly isCurrent?: Effect.Effect<boolean>;
   readonly dir: string;
   readonly volumeId?: string;
   readonly hostId?: string;

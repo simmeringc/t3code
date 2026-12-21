@@ -1588,6 +1588,48 @@ describe("UsageService", () => {
       }),
   );
 
+  it.effect("invalidates a recent summary when an OpenCode turn commits", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
+      const { settings, home } = yield* setup;
+      const root = NodePath.join(home, "opencode");
+      yield* Effect.promise(() => NodeFSP.mkdir(root, { recursive: true }));
+      const db = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeSqlite.DatabaseSync(NodePath.join(root, "opencode.db"))),
+        (db) => Effect.sync(() => db.close()),
+      );
+      db.exec(
+        "PRAGMA journal_mode=WAL; CREATE TABLE message (id TEXT,session_id TEXT,time_created INTEGER,time_updated INTEGER,data TEXT)",
+      );
+      const add = db.prepare("INSERT INTO message VALUES (?, 'session', ?, ?, ?)");
+      const created = Date.parse("2026-08-01T10:00:00Z");
+      const body = yield* encodeUnknownJson({
+        role: "assistant",
+        providerID: "openrouter",
+        modelID: "org/example:free",
+        cost: 0,
+        tokens: { input: 10, output: 5 },
+      });
+      add.run("one", created, created, body);
+      const service = yield* UsageService.make.pipe(
+        Effect.provide(
+          layerService({
+            prefix: "usage-opencode-summary",
+            home,
+            settings: withDefaultInstances(settings, "opencode"),
+          }),
+        ),
+      );
+      const initial = yield* service.readSummary(WINDOW);
+      assert.strictEqual(totalOutputTokens(initial), 5);
+      yield* TestClock.adjust("1 second");
+      const read = service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
+      assert.strictEqual((yield* read).readAt, initial.readAt);
+      add.run("two", created + 1, created + 1, body);
+      assert.strictEqual(totalOutputTokens(yield* read), 10);
+    }),
+  );
+
   it.effect("reads Antigravity history from the default instance's T3-managed profile", () =>
     Effect.gen(function* () {
       const { settings, home } = yield* setup;

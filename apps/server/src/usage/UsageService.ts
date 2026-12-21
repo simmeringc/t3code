@@ -1631,6 +1631,7 @@ export const make = Effect.gen(function* () {
   }
 
   interface ScannedDir {
+    readonly isCurrent?: Effect.Effect<boolean>;
     readonly provider: UsageProviderKind;
     readonly dir: string;
     readonly volumeId: string;
@@ -1899,7 +1900,11 @@ export const make = Effect.gen(function* () {
 
   const summaryCache = new Map<
     string,
-    { readonly summary: UsageSummary; readonly scannedAtMs: number }
+    {
+      readonly summary: UsageSummary;
+      readonly scannedAtMs: number;
+      readonly checks: readonly Effect.Effect<boolean>[];
+    }
   >();
 
   const summaryCacheKey = (
@@ -1921,9 +1926,14 @@ export const make = Effect.gen(function* () {
       cacheVer,
     ]);
 
-  const rememberSummary = (key: string, summary: UsageSummary, scannedAtMs: number) => {
+  const rememberSummary = (
+    key: string,
+    summary: UsageSummary,
+    scannedAtMs: number,
+    checks: readonly Effect.Effect<boolean>[],
+  ) => {
     if (summaryCache.has(key)) summaryCache.delete(key);
-    summaryCache.set(key, { summary, scannedAtMs });
+    summaryCache.set(key, { summary, scannedAtMs, checks });
     if (summaryCache.size > SUMMARY_CACHE_CAPACITY) {
       const oldest = summaryCache.keys().next().value;
       if (oldest !== undefined) summaryCache.delete(oldest);
@@ -2028,7 +2038,11 @@ export const make = Effect.gen(function* () {
       const cachedSummary = summaryCache.get(
         summaryCacheKey(input, settings, ratesVersion, fileCacheVersion),
       );
-      if (cachedSummary !== undefined && startedAtMs - cachedSummary.scannedAtMs <= maxStaleMs) {
+      if (
+        cachedSummary !== undefined &&
+        startedAtMs - cachedSummary.scannedAtMs <= maxStaleMs &&
+        (yield* Effect.all(cachedSummary.checks)).every(Boolean)
+      ) {
         return {
           summary: { ...cachedSummary.summary, scanDurationMs: 0 },
           fromMemory: false,
@@ -2683,6 +2697,7 @@ export const make = Effect.gen(function* () {
         summaryCacheKey(input, settings, scanRatesVersion, scanFileCacheVersion),
         summary,
         effectiveScannedAtMs,
+        scannedDirs.flatMap((dir) => (dir.isCurrent ? [dir.isCurrent] : [])),
       );
       if (isDaily) {
         rememberPersistedSummary(
