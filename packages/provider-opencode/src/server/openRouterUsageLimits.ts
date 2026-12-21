@@ -186,7 +186,7 @@ const probe = Effect.fn("OpenRouter.probe")(function* (keys: readonly string[], 
     }
     if (credits.status === 403 && cap.body && !limit)
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
-    if (credits.status === 401 || cap.status === 401) break;
+    if (credits.status === 401 || cap.status === 401) continue;
     return failed(
       credits.timeout || cap.timeout
         ? "OpenRouter credits request timed out after 5 seconds."
@@ -223,22 +223,31 @@ export const readOpenRouterUsageLimits = Effect.fn("readOpenRouterUsageLimits")(
   const cached = cache.get(id);
   if (!input.fresh && cached && at >= cached.at && at - cached.at < 15_000) return cached.limits;
   const flight = `${id}:${input.fresh === true}`;
-  const existing = pending.get(flight);
-  if (existing) return yield* Deferred.await(existing);
-  const result = Deferred.makeUnsafe<ServerProviderUsageLimits>();
-  pending.set(flight, result);
-  return yield* probe(keys, now).pipe(
-    Effect.tap((limits) =>
-      Effect.sync(() => {
-        if (!limits.windows.length || (cache.get(id)?.at ?? -Infinity) > at) return;
-        cache.delete(id);
-        cache.set(id, { at, limits });
-        if (cache.size > 16) cache.delete(cache.keys().next().value!);
-      }),
-    ),
-    Effect.onExit((exit) => {
-      pending.delete(flight);
-      return Deferred.done(result, exit);
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.suspend(() => {
+      const existing = pending.get(flight);
+      if (existing) return restore(Deferred.await(existing));
+      const result = Deferred.makeUnsafe<ServerProviderUsageLimits>();
+      pending.set(flight, result);
+      return Effect.interruptible(
+        probe(keys, now).pipe(
+          Effect.tap((limits) =>
+            Effect.sync(() => {
+              if (!limits.windows.length || (cache.get(id)?.at ?? -Infinity) > at) return;
+              cache.delete(id);
+              cache.set(id, { at, limits });
+              if (cache.size > 16) cache.delete(cache.keys().next().value!);
+            }),
+          ),
+        ),
+      ).pipe(
+        Effect.onExit((exit) => {
+          if (pending.get(flight) === result) pending.delete(flight);
+          return Deferred.done(result, exit);
+        }),
+        Effect.forkDetach,
+        Effect.andThen(restore(Deferred.await(result))),
+      );
     }),
   );
 });

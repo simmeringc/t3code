@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
@@ -228,5 +229,67 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("OpenRouter credi
       assert.strictEqual(mergeOpenCodeUsageLimits(failed, router), router);
       assert.strictEqual(mergeOpenCodeUsageLimits(unsupported, failed), failed);
     }),
+  );
+  it.effect(
+    "isolates caller interruption on shared in-flight probes and falls back past partial 401s",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let calls = 0;
+        const client = HttpClient.make((request) =>
+          Effect.gen(function* () {
+            calls += 1;
+            const auth = request.headers.authorization;
+            if (auth === "Bearer sk-stale") {
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(null, { status: request.url.endsWith("/credits") ? 401 : 500 }),
+              );
+            }
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(
+                JSON.stringify(
+                  request.url.endsWith("/credits")
+                    ? { data: { total_credits: 10, total_usage: 2 } }
+                    : { data: { limit: null, limit_remaining: null, limit_reset: null, usage: 2 } },
+                ),
+                { status: 200, headers: { "content-type": "application/json" } },
+              ),
+            );
+          }),
+        );
+        const run = (environment: NodeJS.ProcessEnv, fresh = false) =>
+          readOpenRouterUsageLimits({
+            enabled: true,
+            serverUrl: "",
+            environment,
+            fresh,
+          }).pipe(
+            Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+            Effect.provideService(HttpClient.HttpClient, client),
+            Effect.provideService(HostProcess.HomeDirectory, "/tmp"),
+          );
+        const first = yield* run(env, true).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        const second = yield* run(env, true).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(first);
+        yield* Deferred.succeed(release, undefined);
+        const joined = yield* Fiber.join(second);
+        assert.strictEqual(joined.windows[0]?.creditBalance?.remainingUsd, 8);
+        assert.strictEqual(calls, 2);
+
+        const fallback = yield* run({
+          OPENCODE_AUTH_CONTENT: JSON.stringify({
+            openrouter: { type: "api", key: "sk-stale" },
+          }),
+          OPENROUTER_API_KEY: "sk-good",
+        });
+        assert.strictEqual(fallback.windows[0]?.creditBalance?.remainingUsd, 8);
+      }),
   );
 });

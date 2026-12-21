@@ -631,7 +631,9 @@ export const OpenCodeDriver: ProviderDriver<
         if (
           runtime.generation === "v1" ||
           runtime.version === unsupportedUsageVersion ||
-          (hasConsoleWorkspace === false && !(yield* openCode2Server.isRunning))
+          (options !== undefined &&
+            hasConsoleWorkspace === false &&
+            !(yield* openCode2Server.isRunning))
         )
           return yield* legacyUsageLimits(options);
         const limits = yield* openCode2Server.withConnection((connection) =>
@@ -841,13 +843,12 @@ export const OpenCodeDriver: ProviderDriver<
           runtime.value.generation === "v2" &&
           runtime.value.version !== unsupportedUsageVersion;
         if (server && !(yield* openCode2Server.isRunning)) {
-          const local = yield* legacyUsageLimits({ fresh: false });
-          if (!lastConsoleLimits) return local;
-          // A sleeping Console cannot refresh its budgets. Keep its sample time and avoid duplicate Go bars.
-          return mergeOpenCodeUsageLimits(lastConsoleLimits, {
-            ...local,
-            windows: local.windows.filter((window) => window.id.startsWith("openrouter_")),
-          });
+          if (!lastConsoleLimits) return yield* legacyUsageLimits({ fresh: false });
+          // A sleeping Console cannot refresh its budgets. Keep its sample time and refresh only OpenRouter.
+          return mergeOpenCodeUsageLimits(
+            lastConsoleLimits,
+            yield* localLimits(readOpenRouterUsageLimits, { fresh: false }),
+          );
         }
         return yield* checkUsageLimits({ fresh: false });
       }),

@@ -524,6 +524,7 @@ function SegmentTriggers({
         ? null
         : usageLimitDisplayPercent(timeLeft, showUsed);
   const [segmentRef, paceMark] = usePaceMark(paceTarget);
+  const locale = useFormattingLocale();
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
@@ -535,7 +536,9 @@ function SegmentTriggers({
     showUsed
       ? gt`${{ name }}: ${{ used: displayed }}% used`
       : gt`${{ name }}: ${{ remaining }}% left`,
-    window.creditBalance ? formatCreditBalanceSummary(window.creditBalance, showUsed, m) : null,
+    window.creditBalance
+      ? formatCreditBalanceSummary(window.creditBalance, showUsed, m, locale)
+      : null,
     resetsIn,
     paceTarget === null
       ? null
