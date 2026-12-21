@@ -975,7 +975,7 @@ describe("profile badges", () => {
       { ...gameDevWin, name: "Unreal & Games", color: "teal" },
     ]);
 
-    // Adding a Windows project to a fresh empty Mac draft promotes ownership cleanly onto Windows.
+    // Adding a Windows project to a fresh empty Mac draft writes the remote first and defers primary cleanup until confirmation.
     const draft: SidebarProfile = {
       id: "new-id",
       name: "Profile 1",
@@ -1001,15 +1001,132 @@ describe("profile badges", () => {
       id: "new-id",
       patch: { projectKeys: ["local:win-shader"] },
       environments: envsWithDraft,
-      clientProfiles: [],
+      clientProfiles: [sharedMac, draft],
       projectKeyEnvironments: new Map([["local:win-shader", new Set([winEnv])]]),
     })!;
-    expect(assignRemoteProject.envPatches.get(macEnv)).toEqual([sharedMac]);
+    expect(assignRemoteProject.envPatches.has(macEnv)).toBe(false);
+    expect(assignRemoteProject.clientProfiles).toBeUndefined();
     expect(assignRemoteProject.envPatches.get(winEnv)).toEqual([
       sharedWin,
       gameDevWin,
       { ...draft, projectKeys: ["local:win-shader"] },
     ]);
+    expect(assignRemoteProject.cleanupEmptyDraftAfterSuccess).toEqual({
+      environmentId: macEnv,
+      profileId: "new-id",
+      mirrorToClientSettings: true,
+    });
+
+    // Rapid edits with an interleaved earlier server echo never discard newer optimistic selections.
+    const step1 = { ...sharedMac, projectKeys: [...sharedMac.projectKeys, "local:mac-a"] };
+    const step2 = { ...step1, projectKeys: [...step1.projectKeys, "local:mac-b"] };
+    const optimisticAfterStep2 = new Map([
+      [
+        macEnv,
+        {
+          latestToken: 2,
+          pendingCount: 1,
+          settledAwaitingEcho: false,
+          baseAtSettle: null,
+          next: [step2],
+        },
+      ],
+    ]);
+    const envsWithEcho1 = [
+      { environmentId: macEnv, isPrimary: true, writable: true, serverProfiles: [step1] },
+      environments[1]!,
+    ];
+    const step3Plan = planUpdateSidebarProfile({
+      id: "system",
+      patch: { projectKeys: [...step2.projectKeys, "local:win-ai", "local:mac-c"] },
+      environments: envsWithEcho1,
+      clientProfiles: [],
+      optimisticByEnv: optimisticAfterStep2,
+      projectKeyEnvironments: new Map([["local:mac-c", new Set([macEnv])]]),
+    })!;
+    expect(step3Plan.envPatches.get(macEnv)?.[0]?.projectKeys).toEqual([
+      "local:mac-ai",
+      "git:control-plane",
+      "local:mac-a",
+      "local:mac-b",
+      "local:mac-c",
+    ]);
+
+    // A settled optimistic bridge yields immediately when a later server update arrives.
+    const settledBase = [step1];
+    const settledOptimistic = new Map([
+      [
+        macEnv,
+        {
+          latestToken: 2,
+          pendingCount: 0,
+          settledAwaitingEcho: true,
+          baseAtSettle: settledBase,
+          next: [step2],
+        },
+      ],
+    ]);
+    expect(
+      mergeMultiEnvironmentSidebarProfiles({
+        environments: [
+          { environmentId: macEnv, isPrimary: true, writable: true, serverProfiles: settledBase },
+        ],
+        clientProfiles: [],
+        optimisticByEnv: settledOptimistic,
+      }).profiles,
+    ).toEqual([step2]);
+    const laterRemoteEdit = [{ ...step2, name: "Renamed Elsewhere" }];
+    expect(
+      mergeMultiEnvironmentSidebarProfiles({
+        environments: [
+          {
+            environmentId: macEnv,
+            isPrimary: true,
+            writable: true,
+            serverProfiles: laterRemoteEdit,
+          },
+        ],
+        clientProfiles: [],
+        optimisticByEnv: settledOptimistic,
+      }).profiles,
+    ).toEqual(laterRemoteEdit);
+
+    // Adding a read-only environment's project key to a remote-only profile never leaks it to that unrelated remote server.
+    const readOnlyEnv = EnvironmentId.make("vps-readonly");
+    const envsWithReadOnly = [
+      ...environments,
+      { environmentId: readOnlyEnv, isPrimary: false, writable: false, serverProfiles: [] },
+    ];
+    const addReadOnlyKey = planUpdateSidebarProfile({
+      id: "game-dev",
+      patch: { projectKeys: ["local:win-game", "local:vps-secret-path"] },
+      environments: envsWithReadOnly,
+      clientProfiles: [],
+      projectKeyEnvironments: new Map([
+        ["local:win-game", new Set([winEnv])],
+        ["local:vps-secret-path", new Set([readOnlyEnv])],
+      ]),
+    })!;
+    expect(addReadOnlyKey.envPatches.has(winEnv)).toBe(false);
+    expect(addReadOnlyKey.envPatches.get(macEnv)?.find((p) => p.id === "game-dev")).toEqual({
+      ...gameDevWin,
+      projectKeys: ["local:vps-secret-path"],
+    });
+    // Without a writable primary (hosted mode), a read-only key addition is rejected cleanly rather than leaked.
+    const hostedNoPrimary = planUpdateSidebarProfile({
+      id: "game-dev",
+      patch: { projectKeys: ["local:win-game", "local:vps-secret-path"] },
+      environments: [
+        { environmentId: winEnv, isPrimary: false, writable: true, serverProfiles: [gameDevWin] },
+        { environmentId: readOnlyEnv, isPrimary: false, writable: false, serverProfiles: [] },
+      ],
+      clientProfiles: [],
+      projectKeyEnvironments: new Map([
+        ["local:win-game", new Set([winEnv])],
+        ["local:vps-secret-path", new Set([readOnlyEnv])],
+      ]),
+    });
+    expect(hostedNoPrimary).toBeNull();
 
     // Deleting a shared profile removes it from both writable environments.
     const deleted = planDeleteSidebarProfile({

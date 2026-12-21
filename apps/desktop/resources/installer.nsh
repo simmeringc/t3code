@@ -11,6 +11,21 @@
 !macro customAppRunningMessages
   !ifndef BUILD_UNINSTALLER
     StrCpy $t3AppWasRunning 1
+    ${If} ${Silent}
+      Push $0
+      Push $1
+      ClearErrors
+      ${GetParameters} $0
+      ${GetOptions} $0 "--abort-if-running" $1
+      ${IfNot} ${Errors}
+        Pop $1
+        Pop $0
+        SetErrorLevel 32
+        Quit
+      ${EndIf}
+      Pop $1
+      Pop $0
+    ${EndIf}
   !endif
   Push $0
   Push $1

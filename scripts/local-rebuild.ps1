@@ -27,12 +27,26 @@ if ($BuildOnly -and $InstallBuilt) {
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $ReleaseDir = Join-Path $RepoRoot "release"
-$InstallExe = Join-Path $env:LOCALAPPDATA "Programs\t3code\T3.exe"
+$InstallDir = Join-Path $env:LOCALAPPDATA "Programs\t3code"
+$InstallExe = Join-Path $InstallDir "T3.exe"
 $ResourceMonitorExe = Join-Path $RepoRoot "native\resource-monitor\target\x86_64-pc-windows-msvc\release\t3-resource-monitor.exe"
 
 function Test-T3Running {
   $procs = Get-Process -Name "T3", "T3 Code*" -ErrorAction SilentlyContinue
-  return ($null -ne $procs -and @($procs).Count -gt 0)
+  if ($null -ne $procs -and @($procs).Count -gt 0) {
+    return $true
+  }
+  $prefix = ($InstallDir.TrimEnd('\') + '\').ToLowerInvariant()
+  $dirProcs = Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($prefix) }
+  return ($null -ne $dirProcs -and @($dirProcs).Count -gt 0)
+}
+
+function Assert-T3NotRunning {
+  if (Test-T3Running) {
+    Write-Error "T3 desktop app is currently running. Close T3 first (Alt+F4 or tray Quit) so active turns and the database are never disrupted."
+    exit 1
+  }
 }
 
 function Add-ToolPaths {
@@ -61,10 +75,7 @@ function Get-StableBuildVersion {
 }
 
 if (-not $BuildOnly) {
-  if (Test-T3Running) {
-    Write-Error "T3 desktop app is currently running. Close T3 first (Alt+F4 or tray Quit) so active turns and the database are never disrupted."
-    exit 1
-  }
+  Assert-T3NotRunning
 }
 
 $BuiltInstaller = $null
@@ -121,8 +132,15 @@ if (-not $InstallBuilt) {
   }
 }
 
-Write-Host "==> Installing $($BuiltInstaller.Name) silently..."
-$proc = Start-Process -FilePath $BuiltInstaller.FullName -ArgumentList "/S" -Wait -PassThru
+# Re-verify immediately before launching the installer (closes the build-window race).
+Assert-T3NotRunning
+
+Write-Host "==> Installing $($BuiltInstaller.Name) silently (aborting if T3 starts)..."
+$proc = Start-Process -FilePath $BuiltInstaller.FullName -ArgumentList "/S", "--abort-if-running" -Wait -PassThru
+if ($proc.ExitCode -eq 32) {
+  Write-Error "Installer aborted because T3 was running (exit code 32). Close T3 first and re-run -InstallBuilt."
+  exit 32
+}
 if ($proc.ExitCode -ne 0) {
   Write-Error "Silent installer exited with code $($proc.ExitCode)"
   exit $proc.ExitCode
