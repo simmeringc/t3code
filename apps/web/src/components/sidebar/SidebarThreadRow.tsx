@@ -729,7 +729,14 @@ export function TopStatusIcon(props: {
   const Icon = TOP_STATUS_ICONS[props.icon];
   // Icons center on the line box; Inter's caps sit half a pixel above its middle.
   return (
-    <Icon aria-hidden className={cn("size-3.5 shrink-0 -translate-y-[0.5px]", props.className)} />
+    <Icon
+      aria-hidden
+      className={cn(
+        "size-3.5 shrink-0 -translate-y-[0.5px]",
+        props.icon === "working" && "motion-safe:animate-status-pulse",
+        props.className,
+      )}
+    />
   );
 }
 

@@ -183,7 +183,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         ) : null}
         {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              FOLDER_DOT_CLASS_NAME[dot],
+              dot === "working" && "motion-safe:animate-status-pulse",
+            )}
+          >
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}

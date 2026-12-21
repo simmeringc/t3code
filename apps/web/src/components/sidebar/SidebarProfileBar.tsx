@@ -573,14 +573,13 @@ function AllProjectsChip({
   const gt = useGT();
   const label = gt`All projects`;
   const title = shortcut ? `${label} (${shortcut})` : label;
-  const visibleBadge = active ? undefined : badge;
   return (
     <ProfileChip
       label={
-        visibleBadge ? (
+        badge ? (
           <span className="flex flex-col gap-0.5">
             <span>{title}</span>
-            <BadgeSummary badge={visibleBadge} />
+            <BadgeSummary badge={badge} />
           </span>
         ) : (
           title
@@ -588,7 +587,7 @@ function AllProjectsChip({
       }
       ariaLabel={label}
       active={active}
-      badge={visibleBadge}
+      badge={badge}
       className="text-muted-foreground"
       onClick={() => switchTo(null)}
     >
@@ -659,7 +658,7 @@ function SidebarProfileChipsWithBadges({
           }
           ariaLabel={profile.name}
           active={profile.id === activeProfileId}
-          badge={profile.id === activeProfileId ? undefined : badges.get(profile.id)}
+          badge={badges.get(profile.id)}
           className={projectIconColorClassName(profile.color)}
           tinted
           onClick={() => switchTo(profile)}

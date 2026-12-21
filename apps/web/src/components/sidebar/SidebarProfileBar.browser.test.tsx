@@ -183,7 +183,7 @@ it("switches scope and shows the same HUD for chips, menu cycling and palette ju
   expect(fixture.onScope).toHaveBeenLastCalledWith(work.projectKeys);
 });
 
-it("keeps urgent and pulsing dots on the inactive chips for their own projects", async () => {
+it("keeps urgent and pulsing dots on active and inactive chips for their own projects", async () => {
   using fixture = setup([work, home]);
   const working = makeThreadFixture({ environmentId, projectId: alpha.id, remoteWorking: true });
   const urgent = makeThreadFixture({
@@ -193,6 +193,8 @@ it("keeps urgent and pulsing dots on the inactive chips for their own projects",
     hasPendingApprovals: true,
   });
   await using screen = await render(fixture.bar([working, urgent]));
+  const allChip = screen.getByRole("button", { name: "All projects" });
+  expect(allChip.element().querySelector(".bg-amber-500")).toBeTruthy();
   const chip = screen.getByRole("button", { name: "Work" });
   const pulse = chip.element().querySelector(".bg-working");
   expect(pulse?.classList.contains("motion-safe:animate-status-pulse")).toBe(true);
@@ -202,7 +204,8 @@ it("keeps urgent and pulsing dots on the inactive chips for their own projects",
     screen.getByRole("button", { name: "Home" }).element().querySelector(".bg-amber-500"),
   ).toBeTruthy();
   await chip.click();
-  expect(chip.element().querySelector(".bg-working")).toBeNull();
+  const activePulse = chip.element().querySelector(".bg-working");
+  expect(activePulse?.classList.contains("motion-safe:animate-status-pulse")).toBe(true);
 });
 
 it("blocks creation until saved settings finish hydrating", async () => {
