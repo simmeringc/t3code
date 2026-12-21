@@ -50,7 +50,7 @@ import {
 } from "~/sidebarProfilesStore";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { resolveThreadLastVisitedAt, synchronizeStatusPulse } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup } from "../ui/popover";
@@ -790,6 +790,7 @@ function ProfileChip(props: {
       {props.badge ? (
         <span
           aria-hidden
+          onAnimationStart={props.badge.pulse ? synchronizeStatusPulse : undefined}
           className={cn(
             "pointer-events-none absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-sidebar",
             props.badge.dotClass,

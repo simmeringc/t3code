@@ -13,7 +13,11 @@ import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
-import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import {
+  resolveSidebarFolderDot,
+  resolveThreadLastVisitedAt,
+  synchronizeStatusPulse,
+} from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -184,6 +188,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         ) : null}
         {dot ? (
           <span
+            onAnimationStart={dot === "working" ? synchronizeStatusPulse : undefined}
             className={cn(
               "size-1.5 shrink-0 rounded-full",
               FOLDER_DOT_CLASS_NAME[dot],

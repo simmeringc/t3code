@@ -1634,3 +1634,12 @@ export function threadGroupDestinations(input: {
       machines.size > 1 ? input.environmentLabel(destination.projectRef.environmentId) : null,
   }));
 }
+
+export function synchronizeStatusPulse(event: React.AnimationEvent<Element>): void {
+  if (event.animationName !== "status-pulse") return;
+  for (const animation of event.currentTarget.getAnimations?.() ?? []) {
+    if ("animationName" in animation && animation.animationName === "status-pulse") {
+      animation.startTime = 0;
+    }
+  }
+}

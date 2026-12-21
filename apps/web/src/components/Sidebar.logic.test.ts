@@ -35,6 +35,7 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
+  synchronizeStatusPulse,
   threadGroupDestinations,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
@@ -1299,5 +1300,25 @@ describe("Done thread cycling", () => {
     expect(cycle("b", "previous")).toBe("a");
     expect(cycle("c", "next")).toBe("a");
     expect(cycle("a", "previous")).toBe("c");
+  });
+});
+
+describe("synchronizeStatusPulse", () => {
+  it("locks only status-pulse animations to startTime 0", () => {
+    const pulse = { animationName: "status-pulse", startTime: 4321 };
+    const other = { animationName: "step-in", startTime: 9876 };
+    const event = (animationName: string) =>
+      ({
+        animationName,
+        currentTarget: { getAnimations: () => [pulse, other] },
+      }) as unknown as React.AnimationEvent<Element>;
+
+    synchronizeStatusPulse(event("step-in"));
+    expect(pulse.startTime).toBe(4321);
+    expect(other.startTime).toBe(9876);
+
+    synchronizeStatusPulse(event("status-pulse"));
+    expect(pulse.startTime).toBe(0);
+    expect(other.startTime).toBe(9876);
   });
 });

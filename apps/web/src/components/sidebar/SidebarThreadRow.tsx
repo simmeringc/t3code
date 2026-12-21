@@ -124,6 +124,7 @@ import {
   withoutRemovedCheckout,
   useSidebarRowSubscriptionLease,
   setFileDragActive,
+  synchronizeStatusPulse,
 } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
@@ -731,6 +732,7 @@ export function TopStatusIcon(props: {
   return (
     <Icon
       aria-hidden
+      onAnimationStart={props.icon === "working" ? synchronizeStatusPulse : undefined}
       className={cn(
         "size-3.5 shrink-0 -translate-y-[0.5px]",
         props.icon === "working" && "motion-safe:animate-status-pulse",
