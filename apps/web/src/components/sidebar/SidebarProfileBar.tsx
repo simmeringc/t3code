@@ -5,7 +5,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS, type SidebarProfile } from "@t3tools/contracts";
+import {
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type EnvironmentId,
+  type SidebarProfile,
+} from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, LayersIcon, PlusIcon, SettingsIcon, Trash2Icon } from "lucide-react";
@@ -41,6 +45,7 @@ import {
   resolveProfileBadges,
   type ProfileBadge,
   getActiveSidebarProfile,
+  getSidebarProfiles,
 } from "~/sidebarProfilesStore";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -124,7 +129,7 @@ let mountedSwitcher: SwitchProfile | undefined;
 export function selectSidebarProfile(profileId: string | null): void {
   const settings = getClientSettings();
   if (!settings.sidebarProfilesEnabled) return;
-  const profile = settings.sidebarProfiles.find((item) => item.id === profileId) ?? null;
+  const profile = getSidebarProfiles().find((item) => item.id === profileId) ?? null;
   if (profileId !== null && !profile) return;
   if (mountedSwitcher) {
     mountedSwitcher(profile);
@@ -132,6 +137,20 @@ export function selectSidebarProfile(profileId: string | null): void {
   }
   setActiveSidebarProfileId(profileId);
   useUiStateStore.getState().setSidebarProjectScopeKeys(profile?.projectKeys ?? []);
+}
+
+function buildProjectKeyEnvironments(
+  scopeGroups: readonly SidebarProjectSnapshot[],
+): ReadonlyMap<string, ReadonlySet<EnvironmentId>> {
+  const map = new Map<string, Set<EnvironmentId>>();
+  for (const group of scopeGroups) {
+    const envs = map.get(group.projectKey) ?? new Set<EnvironmentId>();
+    for (const ref of group.memberProjectRefs) {
+      envs.add(ref.environmentId);
+    }
+    map.set(group.projectKey, envs);
+  }
+  return map;
 }
 
 type ProfileHud = {
@@ -361,7 +380,9 @@ export function SidebarProfileBar({
         className="text-muted-foreground"
         onClick={(anchor) => {
           // Starting from "All projects" with a filter applied turns that filter into the profile.
-          const profile = createSidebarProfile(activeProfileId === null ? projectScopeKeys : []);
+          const profile = createSidebarProfile(activeProfileId === null ? projectScopeKeys : [], {
+            projectKeyEnvironments: buildProjectKeyEnvironments(scopeGroups),
+          });
           onSetProjectScopeKeys(profile.projectKeys);
           showHud(profile);
           openEditor(profile.id, anchor);
@@ -1044,7 +1065,11 @@ function ProfileEditor(
     const projectKeys = profile.projectKeys.includes(key)
       ? profile.projectKeys.filter((candidate) => candidate !== key)
       : [...profile.projectKeys, key];
-    updateSidebarProfile(profile.id, { projectKeys });
+    updateSidebarProfile(
+      profile.id,
+      { projectKeys },
+      { projectKeyEnvironments: buildProjectKeyEnvironments(props.scopeGroups) },
+    );
     if (props.isActive) props.onSetProjectScopeKeys(projectKeys);
   };
 

@@ -1547,6 +1547,9 @@ export const ServerSettings = Schema.Struct({
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  sidebarProfiles: Schema.NullOr(Schema.Array(SidebarProfile)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -2317,7 +2320,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   }
 }
 
-export type UnifiedSettings = Omit<ServerSettings, keyof ModelPreferences> & ClientSettings;
+export type UnifiedSettings = Omit<ServerSettings, keyof ModelPreferences | "sidebarProfiles"> &
+  ClientSettings;
 export const DEFAULT_UNIFIED_SETTINGS: UnifiedSettings = {
   ...DEFAULT_SERVER_SETTINGS,
   ...DEFAULT_CLIENT_SETTINGS,
@@ -2343,6 +2347,8 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
+  sidebarProfiles: Schema.optionalKey(Schema.Array(SidebarProfile)),
+  migrateSidebarProfiles: Schema.optionalKey(Schema.Array(SidebarProfile)),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({

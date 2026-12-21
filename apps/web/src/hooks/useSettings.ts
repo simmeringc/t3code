@@ -330,6 +330,7 @@ export function mergeEnvironmentSettings(
     ...clientSettings,
     ...serverSettings,
     ...resolveModelPreferences(serverSettings, clientSettings),
+    sidebarProfiles: serverSettings.sidebarProfiles ?? clientSettings.sidebarProfiles,
   };
 }
 

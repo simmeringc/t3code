@@ -1,16 +1,37 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import type { ClientSettings, SidebarProfile } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  type SidebarProfile,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, mSource } from "gt-react";
+import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 
 import { resolveThreadStatusPill, type ThreadStatusPill } from "./components/Sidebar.logic";
-import { getClientSettings, updateClientSettings, useClientSettings } from "./hooks/useSettings";
+import { environmentCatalog } from "./connection/catalog";
+import {
+  getClientSettings,
+  isClientSettingsHydrated,
+  subscribeClientSettings,
+  subscribeClientSettingsHydration,
+  updateClientSettings,
+  useClientSettings,
+} from "./hooks/useSettings";
 import { randomUUID } from "./lib/utils";
 import { PROJECT_ICON_COLORS } from "./projectIconColors";
+import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import type { SidebarProjectSnapshot } from "./sidebarProjectGrouping";
+import { localEnvironmentIdAtom, primaryEnvironmentIdAtom } from "./state/primaryEnvironment";
+import { environmentServerConfigsAtom, serverEnvironment } from "./state/server";
+import { environmentSession, sessionHasScope } from "./state/session";
 
 const ACTIVE_PROFILE_KEY = "t3code:sidebar-active-profile:v1";
+const PROFILE_ORDER_KEY = "t3code:sidebar-profile-order:v1";
 const profileColors = PROJECT_ICON_COLORS.map(({ value }) => value).filter(
   (color) => color !== "gray",
 );
@@ -291,6 +312,7 @@ export function __resetSidebarProfileNavigationForTests(): void {
   lastViewedProfileByThreadKey.clear();
   lastArrivalThreadKey = null;
   useSidebarProfileNavigationStore.getState().clearPending();
+  __resetSidebarProfileSyncForTests();
 }
 
 export function setActiveSidebarProfileId(id: string | null): void {
@@ -298,28 +320,283 @@ export function setActiveSidebarProfileId(id: string | null): void {
   useSidebarActiveProfileStore.getState().setActiveProfileId(id);
 }
 
-function activeProfile(settings: ClientSettings, id: string | null): SidebarProfile | null {
-  if (!settings.sidebarProfilesEnabled || id === null) return null;
-  return settings.sidebarProfiles.find((profile) => profile.id === id) ?? null;
+export interface EnvironmentSidebarProfilesSource {
+  readonly environmentId: EnvironmentId;
+  readonly isPrimary: boolean;
+  readonly writable: boolean;
+  /** Null means the server has not yet migrated from clientSettings. */
+  readonly serverProfiles: readonly SidebarProfile[] | null;
 }
+
+export interface MergedSidebarProfilesResult {
+  readonly profiles: readonly SidebarProfile[];
+  readonly ownerEnvironmentIdsByProfileId: ReadonlyMap<string, readonly EnvironmentId[]>;
+}
+
+interface OptimisticSidebarProfilesEntry {
+  readonly base: readonly SidebarProfile[] | null;
+  readonly next: readonly SidebarProfile[];
+}
+
+interface SidebarProfileSyncState {
+  readonly optimisticByEnv: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry>;
+  readonly displayOrderIds: readonly string[];
+  readonly setOptimistic: (
+    environmentId: EnvironmentId,
+    entry: OptimisticSidebarProfilesEntry,
+  ) => void;
+  readonly clearOptimistic: (
+    environmentId: EnvironmentId,
+    expected?: OptimisticSidebarProfilesEntry,
+  ) => void;
+  readonly setDisplayOrderIds: (ids: readonly string[]) => void;
+  readonly reset: () => void;
+}
+
+function readDisplayOrderIds(): readonly string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PROFILE_ORDER_KEY);
+    const parsed: unknown = raw && JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+const useSidebarProfileSyncStore = create<SidebarProfileSyncState>((set) => ({
+  optimisticByEnv: new Map(),
+  displayOrderIds: readDisplayOrderIds(),
+  setOptimistic: (environmentId, entry) =>
+    set((state) => {
+      const next = new Map(state.optimisticByEnv);
+      next.set(environmentId, entry);
+      return { optimisticByEnv: next };
+    }),
+  clearOptimistic: (environmentId, expected) =>
+    set((state) => {
+      const current = state.optimisticByEnv.get(environmentId);
+      if (!current || (expected !== undefined && current !== expected)) return state;
+      const next = new Map(state.optimisticByEnv);
+      next.delete(environmentId);
+      return { optimisticByEnv: next };
+    }),
+  setDisplayOrderIds: (ids) => {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(PROFILE_ORDER_KEY, JSON.stringify(ids));
+      } catch {
+        // Ordering remains usable in memory when storage is unavailable.
+      }
+    }
+    set({ displayOrderIds: ids });
+  },
+  reset: () => set({ optimisticByEnv: new Map(), displayOrderIds: [] }),
+}));
+
+export function __resetSidebarProfileSyncForTests(): void {
+  attemptedSidebarProfileMigrationGenerations.clear();
+  useSidebarProfileSyncStore.getState().reset();
+}
+
+const EMPTY_ENV_SOURCES: readonly EnvironmentSidebarProfilesSource[] = [];
+const EMPTY_PROFILES: readonly SidebarProfile[] = [];
+
+const serverSidebarProfilesSourcesAtom = Atom.make(
+  (get): readonly EnvironmentSidebarProfilesSource[] => {
+    const configs = get(environmentServerConfigsAtom);
+    if (configs.size === 0) return EMPTY_ENV_SOURCES;
+    const primaryId = get(primaryEnvironmentIdAtom);
+    const sources: EnvironmentSidebarProfilesSource[] = [];
+    for (const [environmentId, config] of configs) {
+      sources.push({
+        environmentId,
+        isPrimary: environmentId === primaryId,
+        writable: sessionHasScope(
+          get(environmentSession.sessionStateAtom(environmentId)),
+          AuthSettingsWriteScope,
+        ),
+        serverProfiles: config.settings.sidebarProfiles,
+      });
+    }
+    return sources;
+  },
+).pipe(Atom.withLabel("web-sidebar-profiles-sources"));
+
+function effectiveEnvironmentProfiles(
+  source: EnvironmentSidebarProfilesSource,
+  clientProfiles: readonly SidebarProfile[],
+  optimisticByEnv?: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry>,
+): readonly SidebarProfile[] {
+  const optimistic = optimisticByEnv?.get(source.environmentId);
+  if (optimistic && source.serverProfiles === optimistic.base) {
+    return optimistic.next;
+  }
+  if (source.serverProfiles !== null) return source.serverProfiles;
+  return source.isPrimary ? clientProfiles : EMPTY_PROFILES;
+}
+
+function sameSidebarProfile(a: SidebarProfile, b: SidebarProfile): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.color === b.color &&
+    a.projectKeys.length === b.projectKeys.length &&
+    a.projectKeys.every((key, index) => key === b.projectKeys[index])
+  );
+}
+
+function sameSidebarProfileList(
+  a: readonly SidebarProfile[],
+  b: readonly SidebarProfile[],
+): boolean {
+  return (
+    a.length === b.length && a.every((profile, index) => sameSidebarProfile(profile, b[index]!))
+  );
+}
+
+export function mergeMultiEnvironmentSidebarProfiles(input: {
+  readonly environments: readonly EnvironmentSidebarProfilesSource[];
+  readonly clientProfiles: readonly SidebarProfile[];
+  readonly optimisticByEnv?: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry> | undefined;
+  readonly displayOrderIds?: readonly string[] | undefined;
+}): MergedSidebarProfilesResult {
+  if (input.environments.length === 0) {
+    return {
+      profiles: input.clientProfiles,
+      ownerEnvironmentIdsByProfileId: new Map(),
+    };
+  }
+  const orderedEnvs = [
+    ...input.environments.filter((env) => env.isPrimary),
+    ...input.environments.filter((env) => !env.isPrimary),
+  ];
+  const mergedById = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      color: SidebarProfile["color"];
+      projectKeys: string[];
+      projectKeySet: Set<string>;
+      owners: EnvironmentId[];
+    }
+  >();
+
+  for (const env of orderedEnvs) {
+    const list = effectiveEnvironmentProfiles(env, input.clientProfiles, input.optimisticByEnv);
+    for (const profile of list) {
+      const existing = mergedById.get(profile.id);
+      if (!existing) {
+        const projectKeys = normalizeProjectKeys(profile.projectKeys);
+        mergedById.set(profile.id, {
+          id: profile.id,
+          name: profile.name,
+          color: profile.color,
+          projectKeys,
+          projectKeySet: new Set(projectKeys),
+          owners: [env.environmentId],
+        });
+      } else {
+        for (const rawKey of profile.projectKeys) {
+          const key = rawKey.trim();
+          if (key && !existing.projectKeySet.has(key)) {
+            existing.projectKeySet.add(key);
+            existing.projectKeys.push(key);
+          }
+        }
+        if (!existing.owners.includes(env.environmentId)) {
+          existing.owners.push(env.environmentId);
+        }
+      }
+    }
+  }
+
+  let entries = [...mergedById.values()];
+  if (input.displayOrderIds && input.displayOrderIds.length > 0 && entries.length > 1) {
+    const rank = new Map(input.displayOrderIds.map((id, index) => [id, index]));
+    entries = entries
+      .map((entry, originalIndex) => ({
+        entry,
+        originalIndex,
+        rank: rank.get(entry.id) ?? Number.MAX_SAFE_INTEGER,
+      }))
+      .toSorted((a, b) => a.rank - b.rank || a.originalIndex - b.originalIndex)
+      .map(({ entry }) => entry);
+  }
+
+  const profiles: SidebarProfile[] = entries.map(({ id, name, color, projectKeys }) => ({
+    id,
+    name,
+    color,
+    projectKeys,
+  }));
+  const ownerEnvironmentIdsByProfileId = new Map<string, readonly EnvironmentId[]>(
+    entries.map((entry) => [entry.id, entry.owners]),
+  );
+  return { profiles, ownerEnvironmentIdsByProfileId };
+}
+
+let cachedMergedProfiles: readonly SidebarProfile[] = EMPTY_PROFILES;
+
+function computeMergedSidebarProfilesResult(): MergedSidebarProfilesResult {
+  const environments = appAtomRegistry.get(serverSidebarProfilesSourcesAtom);
+  const clientProfiles = getClientSettings().sidebarProfiles;
+  const syncState = useSidebarProfileSyncStore.getState();
+  return mergeMultiEnvironmentSidebarProfiles({
+    environments,
+    clientProfiles,
+    optimisticByEnv: syncState.optimisticByEnv,
+    displayOrderIds: syncState.displayOrderIds,
+  });
+}
+
+export function getSidebarProfiles(): readonly SidebarProfile[] {
+  const next = computeMergedSidebarProfilesResult().profiles;
+  if (sameSidebarProfileList(cachedMergedProfiles, next)) {
+    return cachedMergedProfiles;
+  }
+  cachedMergedProfiles = next;
+  return next;
+}
+
+function subscribeMergedSidebarProfiles(listener: () => void): () => void {
+  const unsubClient = subscribeClientSettings(listener);
+  const unsubServer = subscribeAtomChanges(serverSidebarProfilesSourcesAtom, listener);
+  const unsubSync = useSidebarProfileSyncStore.subscribe(listener);
+  return () => {
+    unsubClient();
+    unsubServer();
+    unsubSync();
+  };
+}
+
+const getDefaultSidebarProfiles = (): readonly SidebarProfile[] => EMPTY_PROFILES;
 
 export function getActiveSidebarProfile(): SidebarProfile | null {
   const id = useSidebarActiveProfileStore.getState().activeProfileId;
-  if (id === null) return null;
-  return activeProfile(getClientSettings(), id);
+  if (id === null || !getClientSettings().sidebarProfilesEnabled) return null;
+  return getSidebarProfiles().find((profile) => profile.id === id) ?? null;
 }
 
 export function useSidebarProfilesEnabled() {
   return useClientSettings((settings) => settings.sidebarProfilesEnabled);
 }
 
-export function useSidebarProfiles() {
-  return useClientSettings((settings) => settings.sidebarProfiles);
+export function useSidebarProfiles(): readonly SidebarProfile[] {
+  return useSyncExternalStore(
+    subscribeMergedSidebarProfiles,
+    getSidebarProfiles,
+    getDefaultSidebarProfiles,
+  );
 }
 
 export function useActiveSidebarProfile(): SidebarProfile | null {
+  const enabled = useSidebarProfilesEnabled();
+  const profiles = useSidebarProfiles();
   const id = useSidebarActiveProfileStore((state) => state.activeProfileId);
-  return useClientSettings((settings) => activeProfile(settings, id));
+  if (!enabled || id === null) return null;
+  return profiles.find((profile) => profile.id === id) ?? null;
 }
 
 export function useActiveSidebarProfileId(): string | null {
@@ -330,8 +607,356 @@ function normalizeProjectKeys(keys: readonly string[]): string[] {
   return [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
 }
 
-export function createSidebarProfile(projectKeys: readonly string[]): SidebarProfile {
-  const profiles = getClientSettings().sidebarProfiles;
+export interface SidebarProfileMutationOptions {
+  readonly projectKeyEnvironments?: ReadonlyMap<string, ReadonlySet<EnvironmentId>>;
+}
+
+export interface SidebarProfileMutationPlan {
+  readonly envPatches: ReadonlyMap<EnvironmentId, readonly SidebarProfile[]>;
+  readonly clientProfiles?: readonly SidebarProfile[];
+  readonly displayOrderIds?: readonly string[];
+}
+
+export function planCreateSidebarProfile(input: {
+  readonly profile: SidebarProfile;
+  readonly environments: readonly EnvironmentSidebarProfilesSource[];
+  readonly clientProfiles: readonly SidebarProfile[];
+  readonly optimisticByEnv?: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry> | undefined;
+  readonly projectKeyEnvironments?: ReadonlyMap<string, ReadonlySet<EnvironmentId>> | undefined;
+}): SidebarProfileMutationPlan {
+  if (input.environments.length === 0) {
+    return {
+      envPatches: new Map(),
+      clientProfiles: [...input.clientProfiles, input.profile],
+    };
+  }
+  const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
+  const primary = input.environments.find((env) => env.isPrimary && env.writable) ?? null;
+  const writableById = new Map(
+    input.environments.filter((env) => env.writable).map((env) => [env.environmentId, env]),
+  );
+
+  const keysByWritableEnv = new Map<EnvironmentId, string[]>();
+  const unmappedKeys: string[] = [];
+  for (const key of input.profile.projectKeys) {
+    const owners = input.projectKeyEnvironments?.get(key);
+    let assigned = false;
+    if (owners) {
+      for (const envId of owners) {
+        if (!writableById.has(envId)) continue;
+        const list = keysByWritableEnv.get(envId) ?? [];
+        list.push(key);
+        keysByWritableEnv.set(envId, list);
+        assigned = true;
+      }
+    }
+    if (!assigned) unmappedKeys.push(key);
+  }
+
+  for (const [envId, keys] of keysByWritableEnv) {
+    const env = writableById.get(envId)!;
+    const current = effectiveEnvironmentProfiles(env, input.clientProfiles, input.optimisticByEnv);
+    envPatches.set(envId, [...current, { ...input.profile, projectKeys: keys }]);
+  }
+
+  const primaryNeedsEntry =
+    primary !== null &&
+    (input.profile.projectKeys.length === 0 ||
+      unmappedKeys.length > 0 ||
+      keysByWritableEnv.size === 0);
+  if (primary && primaryNeedsEntry) {
+    const current = effectiveEnvironmentProfiles(
+      primary,
+      input.clientProfiles,
+      input.optimisticByEnv,
+    );
+    const existingKeys = keysByWritableEnv.get(primary.environmentId) ?? [];
+    const primaryKeys = normalizeProjectKeys([...existingKeys, ...unmappedKeys]);
+    envPatches.set(primary.environmentId, [
+      ...current,
+      { ...input.profile, projectKeys: primaryKeys },
+    ]);
+  }
+
+  const nextPrimary = primary ? envPatches.get(primary.environmentId) : undefined;
+  return {
+    envPatches,
+    ...(nextPrimary ? { clientProfiles: nextPrimary } : {}),
+  };
+}
+
+export function planUpdateSidebarProfile(input: {
+  readonly id: string;
+  readonly patch: Partial<Pick<SidebarProfile, "name" | "color" | "projectKeys">>;
+  readonly environments: readonly EnvironmentSidebarProfilesSource[];
+  readonly clientProfiles: readonly SidebarProfile[];
+  readonly optimisticByEnv?: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry> | undefined;
+  readonly displayOrderIds?: readonly string[] | undefined;
+  readonly projectKeyEnvironments?: ReadonlyMap<string, ReadonlySet<EnvironmentId>> | undefined;
+}): SidebarProfileMutationPlan | null {
+  const merged = mergeMultiEnvironmentSidebarProfiles({
+    environments: input.environments,
+    clientProfiles: input.clientProfiles,
+    optimisticByEnv: input.optimisticByEnv,
+    displayOrderIds: input.displayOrderIds,
+  });
+  const current = merged.profiles.find((profile) => profile.id === input.id);
+  if (!current) return null;
+
+  const name = input.patch.name?.trim() || current.name;
+  const color = input.patch.color ?? current.color;
+  const projectKeys = input.patch.projectKeys
+    ? normalizeProjectKeys(input.patch.projectKeys)
+    : current.projectKeys;
+  if (
+    name === current.name &&
+    color === current.color &&
+    projectKeys.length === current.projectKeys.length &&
+    projectKeys.every((key, index) => key === current.projectKeys[index])
+  ) {
+    return null;
+  }
+
+  if (input.environments.length === 0) {
+    const nextClientProfiles = input.clientProfiles.map((profile) =>
+      profile.id === input.id ? { id: input.id, name, color, projectKeys } : profile,
+    );
+    return { envPatches: new Map(), clientProfiles: nextClientProfiles };
+  }
+
+  const currentKeySet = new Set(current.projectKeys);
+  const nextKeySet = new Set(projectKeys);
+  const addedKeys = projectKeys.filter((key) => !currentKeySet.has(key));
+  const removedKeySet = new Set(current.projectKeys.filter((key) => !nextKeySet.has(key)));
+
+  const ownerIds = new Set(merged.ownerEnvironmentIdsByProfileId.get(input.id) ?? []);
+  const writableById = new Map(
+    input.environments.filter((env) => env.writable).map((env) => [env.environmentId, env]),
+  );
+  const primary = input.environments.find((env) => env.isPrimary && env.writable) ?? null;
+
+  const addedByEnv = new Map<EnvironmentId, string[]>();
+  const unmappedAdded: string[] = [];
+  for (const key of addedKeys) {
+    const keyEnvs = input.projectKeyEnvironments?.get(key);
+    let assigned = false;
+    if (keyEnvs) {
+      for (const envId of keyEnvs) {
+        if (!writableById.has(envId)) continue;
+        const list = addedByEnv.get(envId) ?? [];
+        list.push(key);
+        addedByEnv.set(envId, list);
+        assigned = true;
+      }
+    }
+    if (!assigned) unmappedAdded.push(key);
+  }
+
+  const targetEnvIds = new Set<EnvironmentId>();
+  for (const envId of ownerIds) {
+    if (writableById.has(envId)) targetEnvIds.add(envId);
+  }
+  for (const envId of addedByEnv.keys()) {
+    targetEnvIds.add(envId);
+  }
+  if (targetEnvIds.size === 0 && primary) {
+    targetEnvIds.add(primary.environmentId);
+  }
+
+  const remoteAcceptedAllAdded =
+    addedKeys.length > 0 &&
+    unmappedAdded.length === 0 &&
+    primary !== null &&
+    !addedByEnv.has(primary.environmentId) &&
+    [...addedByEnv.keys()].some((envId) => envId !== primary.environmentId);
+
+  const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
+  for (const envId of targetEnvIds) {
+    const env = writableById.get(envId)!;
+    const currentList = effectiveEnvironmentProfiles(
+      env,
+      input.clientProfiles,
+      input.optimisticByEnv,
+    );
+    const existing = currentList.find((profile) => profile.id === input.id);
+    const envAdded = [
+      ...(addedByEnv.get(envId) ?? []),
+      ...(env.isPrimary || targetEnvIds.size === 1 ? unmappedAdded : []),
+    ];
+
+    if (existing) {
+      const remainingKeys = existing.projectKeys.filter((key) => !removedKeySet.has(key));
+      const nextEnvKeys = normalizeProjectKeys([...remainingKeys, ...envAdded]);
+      // If a brand-new empty primary draft just received exclusively remote projects, hand ownership cleanly to remote.
+      if (
+        env.isPrimary &&
+        existing.projectKeys.length === 0 &&
+        nextEnvKeys.length === 0 &&
+        remoteAcceptedAllAdded
+      ) {
+        envPatches.set(
+          envId,
+          currentList.filter((profile) => profile.id !== input.id),
+        );
+        continue;
+      }
+      const updated: SidebarProfile = { id: input.id, name, color, projectKeys: nextEnvKeys };
+      if (!sameSidebarProfile(existing, updated)) {
+        envPatches.set(
+          envId,
+          currentList.map((profile) => (profile.id === input.id ? updated : profile)),
+        );
+      }
+    } else if (envAdded.length > 0) {
+      envPatches.set(envId, [
+        ...currentList,
+        { id: input.id, name, color, projectKeys: normalizeProjectKeys(envAdded) },
+      ]);
+    }
+  }
+
+  const nextPrimary = primary ? envPatches.get(primary.environmentId) : undefined;
+  return {
+    envPatches,
+    ...(nextPrimary ? { clientProfiles: nextPrimary } : {}),
+  };
+}
+
+export function planDeleteSidebarProfile(input: {
+  readonly id: string;
+  readonly environments: readonly EnvironmentSidebarProfilesSource[];
+  readonly clientProfiles: readonly SidebarProfile[];
+  readonly optimisticByEnv?: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry> | undefined;
+}): SidebarProfileMutationPlan | null {
+  if (input.environments.length === 0) {
+    const next = input.clientProfiles.filter((profile) => profile.id !== input.id);
+    if (next.length === input.clientProfiles.length) return null;
+    return { envPatches: new Map(), clientProfiles: next };
+  }
+  const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
+  for (const env of input.environments) {
+    if (!env.writable) continue;
+    const current = effectiveEnvironmentProfiles(env, input.clientProfiles, input.optimisticByEnv);
+    const next = current.filter((profile) => profile.id !== input.id);
+    if (next.length !== current.length) {
+      envPatches.set(env.environmentId, next);
+    }
+  }
+  const nextClient = input.clientProfiles.filter((profile) => profile.id !== input.id);
+  const clientChanged = nextClient.length !== input.clientProfiles.length;
+  if (envPatches.size === 0 && !clientChanged) return null;
+  return {
+    envPatches,
+    ...(clientChanged ? { clientProfiles: nextClient } : {}),
+  };
+}
+
+export function planReorderSidebarProfiles(input: {
+  readonly draggedId: string;
+  readonly targetId: string;
+  readonly edge: "before" | "after";
+  readonly environments: readonly EnvironmentSidebarProfilesSource[];
+  readonly clientProfiles: readonly SidebarProfile[];
+  readonly optimisticByEnv?: ReadonlyMap<EnvironmentId, OptimisticSidebarProfilesEntry> | undefined;
+  readonly displayOrderIds?: readonly string[] | undefined;
+}): SidebarProfileMutationPlan | null {
+  const merged = mergeMultiEnvironmentSidebarProfiles({
+    environments: input.environments,
+    clientProfiles: input.clientProfiles,
+    optimisticByEnv: input.optimisticByEnv,
+    displayOrderIds: input.displayOrderIds,
+  });
+  const nextMerged = reorderSidebarProfileList(
+    merged.profiles,
+    input.draggedId,
+    input.targetId,
+    input.edge,
+  );
+  if (nextMerged === merged.profiles) return null;
+  const nextOrderIds = nextMerged.map((profile) => profile.id);
+
+  if (input.environments.length === 0) {
+    return {
+      envPatches: new Map(),
+      clientProfiles: [...nextMerged],
+      displayOrderIds: nextOrderIds,
+    };
+  }
+
+  const rank = new Map(nextOrderIds.map((id, index) => [id, index]));
+  const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
+  const primary = input.environments.find((env) => env.isPrimary && env.writable) ?? null;
+
+  for (const env of input.environments) {
+    if (!env.writable) continue;
+    const current = effectiveEnvironmentProfiles(env, input.clientProfiles, input.optimisticByEnv);
+    if (current.length < 2) continue;
+    const reordered = current
+      .map((profile, index) => ({
+        profile,
+        index,
+        rank: rank.get(profile.id) ?? Number.MAX_SAFE_INTEGER,
+      }))
+      .toSorted((a, b) => a.rank - b.rank || a.index - b.index)
+      .map(({ profile }) => profile);
+    if (!sameSidebarProfileList(current, reordered)) {
+      envPatches.set(env.environmentId, reordered);
+    }
+  }
+
+  const nextPrimary = primary ? envPatches.get(primary.environmentId) : undefined;
+  return {
+    envPatches,
+    displayOrderIds: nextOrderIds,
+    ...(nextPrimary ? { clientProfiles: nextPrimary } : {}),
+  };
+}
+
+function commitSidebarProfileMutationPlan(
+  plan: SidebarProfileMutationPlan,
+  environments: readonly EnvironmentSidebarProfilesSource[],
+): void {
+  if (plan.displayOrderIds !== undefined) {
+    useSidebarProfileSyncStore.getState().setDisplayOrderIds(plan.displayOrderIds);
+  }
+  if (plan.clientProfiles !== undefined) {
+    void updateClientSettings({ sidebarProfiles: [...plan.clientProfiles] });
+  }
+  if (plan.envPatches.size === 0) return;
+
+  const envById = new Map(environments.map((env) => [env.environmentId, env]));
+  const syncStore = useSidebarProfileSyncStore.getState();
+  for (const [environmentId, nextProfiles] of plan.envPatches) {
+    const base = envById.get(environmentId)?.serverProfiles ?? null;
+    const optimisticEntry: OptimisticSidebarProfilesEntry = {
+      base,
+      next: nextProfiles,
+    };
+    syncStore.setOptimistic(environmentId, optimisticEntry);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.updateSettings,
+      { environmentId, input: { patch: { sidebarProfiles: [...nextProfiles] } } },
+      { reportFailure: false },
+    ).finally(() => {
+      useSidebarProfileSyncStore.getState().clearOptimistic(environmentId, optimisticEntry);
+    });
+  }
+}
+
+export function createSidebarProfile(
+  projectKeys: readonly string[],
+  options?: SidebarProfileMutationOptions,
+): SidebarProfile {
+  const environments = appAtomRegistry.get(serverSidebarProfilesSourcesAtom);
+  const clientProfiles = getClientSettings().sidebarProfiles;
+  const syncState = useSidebarProfileSyncStore.getState();
+  const profiles = mergeMultiEnvironmentSidebarProfiles({
+    environments,
+    clientProfiles,
+    optimisticByEnv: syncState.optimisticByEnv,
+    displayOrderIds: syncState.displayOrderIds,
+  }).profiles;
   const names = new Set(profiles.map((profile) => profile.name));
   let n = 0;
   let name: string;
@@ -345,7 +970,14 @@ export function createSidebarProfile(projectKeys: readonly string[]): SidebarPro
     color: profileColors[profiles.length % profileColors.length] ?? "blue",
     projectKeys: normalizeProjectKeys(projectKeys),
   };
-  void updateClientSettings({ sidebarProfiles: [...profiles, profile] });
+  const plan = planCreateSidebarProfile({
+    profile,
+    environments,
+    clientProfiles,
+    optimisticByEnv: syncState.optimisticByEnv,
+    projectKeyEnvironments: options?.projectKeyEnvironments,
+  });
+  commitSidebarProfileMutationPlan(plan, environments);
   setActiveSidebarProfileId(profile.id);
   return profile;
 }
@@ -353,26 +985,22 @@ export function createSidebarProfile(projectKeys: readonly string[]): SidebarPro
 export function updateSidebarProfile(
   id: string,
   patch: Partial<Pick<SidebarProfile, "name" | "color" | "projectKeys">>,
+  options?: SidebarProfileMutationOptions,
 ): void {
-  const profiles = getClientSettings().sidebarProfiles;
-  const current = profiles.find((profile) => profile.id === id);
-  if (!current) return;
-  const name = patch.name?.trim() || current.name;
-  const color = patch.color ?? current.color;
-  const projectKeys = patch.projectKeys
-    ? normalizeProjectKeys(patch.projectKeys)
-    : current.projectKeys;
-  if (
-    name === current.name &&
-    color === current.color &&
-    projectKeys.length === current.projectKeys.length &&
-    projectKeys.every((key, index) => key === current.projectKeys[index])
-  )
-    return;
-  const next = profiles.map((profile) =>
-    profile === current ? { id, name, color, projectKeys } : profile,
-  );
-  void updateClientSettings({ sidebarProfiles: next });
+  const environments = appAtomRegistry.get(serverSidebarProfilesSourcesAtom);
+  const clientProfiles = getClientSettings().sidebarProfiles;
+  const syncState = useSidebarProfileSyncStore.getState();
+  const plan = planUpdateSidebarProfile({
+    id,
+    patch,
+    environments,
+    clientProfiles,
+    optimisticByEnv: syncState.optimisticByEnv,
+    displayOrderIds: syncState.displayOrderIds,
+    projectKeyEnvironments: options?.projectKeyEnvironments,
+  });
+  if (!plan) return;
+  commitSidebarProfileMutationPlan(plan, environments);
 }
 
 export function reorderSidebarProfileList(
@@ -399,19 +1027,96 @@ export function reorderSidebarProfiles(
   targetId: string,
   edge: "before" | "after",
 ): void {
-  const profiles = getClientSettings().sidebarProfiles;
-  const next = reorderSidebarProfileList(profiles, draggedId, targetId, edge);
-  if (next !== profiles) void updateClientSettings({ sidebarProfiles: [...next] });
+  const environments = appAtomRegistry.get(serverSidebarProfilesSourcesAtom);
+  const clientProfiles = getClientSettings().sidebarProfiles;
+  const syncState = useSidebarProfileSyncStore.getState();
+  const plan = planReorderSidebarProfiles({
+    draggedId,
+    targetId,
+    edge,
+    environments,
+    clientProfiles,
+    optimisticByEnv: syncState.optimisticByEnv,
+    displayOrderIds: syncState.displayOrderIds,
+  });
+  if (!plan) return;
+  commitSidebarProfileMutationPlan(plan, environments);
 }
 
 export function deleteSidebarProfile(id: string): void {
-  const profiles = getClientSettings().sidebarProfiles;
-  const next = profiles.filter((profile) => profile.id !== id);
-  if (next.length === profiles.length) return;
-  void updateClientSettings({ sidebarProfiles: next });
+  const environments = appAtomRegistry.get(serverSidebarProfilesSourcesAtom);
+  const clientProfiles = getClientSettings().sidebarProfiles;
+  const syncState = useSidebarProfileSyncStore.getState();
+  const plan = planDeleteSidebarProfile({
+    id,
+    environments,
+    clientProfiles,
+    optimisticByEnv: syncState.optimisticByEnv,
+  });
+  if (!plan) return;
+  commitSidebarProfileMutationPlan(plan, environments);
   if (useSidebarActiveProfileStore.getState().activeProfileId === id) {
     setActiveSidebarProfileId(null);
   }
+}
+
+const attemptedSidebarProfileMigrationGenerations = new Map<EnvironmentId, number>();
+
+const sidebarProfilesMigrationTargetAtom = Atom.make((get) => {
+  const localEnvironmentId = get(localEnvironmentIdAtom);
+  if (localEnvironmentId === null) return null;
+  const generation = Option.match(
+    AsyncResult.value(get(environmentCatalog.stateAtom(localEnvironmentId))),
+    {
+      onNone: () => null,
+      onSome: (connection) => (connection.phase === "connected" ? connection.generation : null),
+    },
+  );
+  const settings = get(serverEnvironment.settingsValueAtom(localEnvironmentId));
+  if (generation === null || settings === null) return null;
+  const writable = sessionHasScope(
+    get(environmentSession.sessionStateAtom(localEnvironmentId)),
+    AuthSettingsWriteScope,
+  );
+  if (!writable) return null;
+  return { environmentId: localEnvironmentId, generation, settings };
+}).pipe(Atom.withLabel("web-sidebar-profiles-migration-target"));
+
+function migrateLocalSidebarProfiles(): void {
+  if (!isClientSettingsHydrated()) return;
+  const target = appAtomRegistry.get(sidebarProfilesMigrationTargetAtom);
+  if (!target) return;
+  if (target.settings.sidebarProfiles !== null) return;
+  const clientProfiles = getClientSettings().sidebarProfiles;
+  if (clientProfiles.length === 0) return;
+  if (attemptedSidebarProfileMigrationGenerations.get(target.environmentId) === target.generation) {
+    return;
+  }
+  attemptedSidebarProfileMigrationGenerations.set(target.environmentId, target.generation);
+  void runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.updateSettings,
+    {
+      environmentId: target.environmentId,
+      input: { patch: { migrateSidebarProfiles: [...clientProfiles] } },
+    },
+    { reportFailure: false },
+  );
+}
+
+/** Moves this client's saved sidebar profiles onto its local server once per connection. */
+export function startSidebarProfilesMigration(): () => void {
+  const unsubscribes = [
+    appAtomRegistry.subscribe(sidebarProfilesMigrationTargetAtom, migrateLocalSidebarProfiles, {
+      immediate: true,
+    }),
+    subscribeClientSettings(migrateLocalSidebarProfiles),
+    subscribeClientSettingsHydration(migrateLocalSidebarProfiles),
+  ];
+  migrateLocalSidebarProfiles();
+  return () => {
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  };
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });

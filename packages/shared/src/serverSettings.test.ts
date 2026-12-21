@@ -662,6 +662,26 @@ describe("synchronized model preferences", () => {
     ).toEqual([]);
   });
 
+  it("migrates and updates server-backed sidebarProfiles without resurrecting cleared lists", () => {
+    const profile = {
+      id: "game-dev",
+      name: "Game Dev",
+      color: "emerald" as const,
+      projectKeys: ["local:game"],
+    };
+    expect(DEFAULT_SERVER_SETTINGS.sidebarProfiles).toBeNull();
+    const migrated = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      migrateSidebarProfiles: [profile],
+    });
+    expect(migrated.sidebarProfiles).toEqual([profile]);
+    const cleared = applyServerSettingsPatch(migrated, { sidebarProfiles: [] });
+    expect(cleared.sidebarProfiles).toEqual([]);
+    const afterLateMigration = applyServerSettingsPatch(cleared, {
+      migrateSidebarProfiles: [profile],
+    });
+    expect(afterLateMigration.sidebarProfiles).toEqual([]);
+  });
+
   it("unstars a favorite saved under an alias and stars it again by slug", () => {
     const other = ProviderInstanceId.make("codex_home");
     const model = (slug: string, aliases: ReadonlyArray<string>) => ({

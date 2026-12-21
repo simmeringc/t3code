@@ -1,6 +1,7 @@
 import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { getClientSettings } from "~/hooks/useSettings";
+import { getSidebarProfiles } from "~/sidebarProfilesStore";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -125,11 +126,8 @@ function startPopoutWindow(view: Window): () => void {
         command === "sidebar.nextProfile"
       ) {
         const settings = getClientSettings();
-        if (
-          !settings.sidebarProfilesEnabled ||
-          !settings.sidebarProfiles.length ||
-          (index ?? 0) > settings.sidebarProfiles.length
-        )
+        const profileCount = getSidebarProfiles().length;
+        if (!settings.sidebarProfilesEnabled || !profileCount || (index ?? 0) > profileCount)
           return false;
       }
       event.preventDefault();

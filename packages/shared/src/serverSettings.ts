@@ -419,6 +419,7 @@ export function applyServerSettingsPatch(
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     migrateModelPreferences,
+    migrateSidebarProfiles,
     setModelFavorites,
     setModelsHidden,
     setProviderModelOrder,
@@ -497,6 +498,8 @@ export function applyServerSettingsPatch(
         : undefined;
   const initialFavorites =
     patch.favorites ?? current.favorites ?? migrateModelPreferences?.favorites ?? null;
+  const sidebarProfiles =
+    patch.sidebarProfiles ?? current.sidebarProfiles ?? migrateSidebarProfiles ?? null;
   const favorites =
     setModelFavorites?.reduce(
       (current, change) => {
@@ -560,6 +563,7 @@ export function applyServerSettingsPatch(
           : disabled.filter((name) => name !== setAgentMcpServerOff.name),
     favorites,
     providerModelPreferences: nextModelPreferences,
+    sidebarProfiles,
     ...(worktreeCleanupPatch === undefined
       ? {}
       : {

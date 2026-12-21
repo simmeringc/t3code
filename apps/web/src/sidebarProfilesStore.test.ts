@@ -27,6 +27,11 @@ import {
   getActiveSidebarProfile,
   getPendingThreadProfileRestoreKey,
   historyEntryPathname,
+  mergeMultiEnvironmentSidebarProfiles,
+  planCreateSidebarProfile,
+  planDeleteSidebarProfile,
+  planReorderSidebarProfiles,
+  planUpdateSidebarProfile,
   profileInitial,
   readHistoryEntryProfile,
   recordHistoryEntryProfile,
@@ -898,5 +903,137 @@ describe("profile badges", () => {
         activeProfileId: "remote-only",
       }).map((p) => p.id),
     ).toEqual(["remote-only", "local-match"]);
+  });
+
+  it("merges multi-environment server profiles live, unions shared keys, and routes cross-env edits", () => {
+    const macEnv = EnvironmentId.make("mac-primary");
+    const winEnv = EnvironmentId.make("win-remote");
+    const sharedMac: SidebarProfile = {
+      id: "system",
+      name: "System",
+      color: "amber",
+      projectKeys: ["local:mac-ai", "git:control-plane"],
+    };
+    const sharedWin: SidebarProfile = {
+      id: "system",
+      name: "System",
+      color: "amber",
+      projectKeys: ["local:win-ai", "git:control-plane"],
+    };
+    const gameDevWin: SidebarProfile = {
+      id: "game-dev",
+      name: "Game Dev",
+      color: "emerald",
+      projectKeys: ["local:win-game"],
+    };
+    const environments = [
+      { environmentId: macEnv, isPrimary: true, writable: true, serverProfiles: [sharedMac] },
+      {
+        environmentId: winEnv,
+        isPrimary: false,
+        writable: true,
+        serverProfiles: [sharedWin, gameDevWin],
+      },
+    ];
+
+    const merged = mergeMultiEnvironmentSidebarProfiles({
+      environments,
+      clientProfiles: [],
+    });
+    expect(merged.profiles).toEqual([
+      {
+        id: "system",
+        name: "System",
+        color: "amber",
+        projectKeys: ["local:mac-ai", "git:control-plane", "local:win-ai"],
+      },
+      gameDevWin,
+    ]);
+    expect(merged.ownerEnvironmentIdsByProfileId.get("system")).toEqual([macEnv, winEnv]);
+    expect(merged.ownerEnvironmentIdsByProfileId.get("game-dev")).toEqual([winEnv]);
+
+    // Unmigrated primary (null) falls back to clientProfiles while still merging remote server profiles.
+    const unmigratedPrimary = mergeMultiEnvironmentSidebarProfiles({
+      environments: [
+        { environmentId: macEnv, isPrimary: true, writable: true, serverProfiles: null },
+        { environmentId: winEnv, isPrimary: false, writable: true, serverProfiles: [gameDevWin] },
+      ],
+      clientProfiles: [sharedMac],
+    });
+    expect(unmigratedPrimary.profiles.map((p) => p.id)).toEqual(["system", "game-dev"]);
+
+    // Editing a remote-only profile from Mac patches the remote environment without duplicating it on primary.
+    const renameRemote = planUpdateSidebarProfile({
+      id: "game-dev",
+      patch: { name: "Unreal & Games", color: "teal" },
+      environments,
+      clientProfiles: [],
+    })!;
+    expect(renameRemote.envPatches.has(macEnv)).toBe(false);
+    expect(renameRemote.envPatches.get(winEnv)).toEqual([
+      sharedWin,
+      { ...gameDevWin, name: "Unreal & Games", color: "teal" },
+    ]);
+
+    // Adding a Windows project to a fresh empty Mac draft promotes ownership cleanly onto Windows.
+    const draft: SidebarProfile = {
+      id: "new-id",
+      name: "Profile 1",
+      color: "blue",
+      projectKeys: [],
+    };
+    const createDraft = planCreateSidebarProfile({
+      profile: draft,
+      environments,
+      clientProfiles: [],
+    });
+    expect(createDraft.envPatches.get(macEnv)).toEqual([sharedMac, draft]);
+    const envsWithDraft = [
+      {
+        environmentId: macEnv,
+        isPrimary: true,
+        writable: true,
+        serverProfiles: [sharedMac, draft],
+      },
+      environments[1]!,
+    ];
+    const assignRemoteProject = planUpdateSidebarProfile({
+      id: "new-id",
+      patch: { projectKeys: ["local:win-shader"] },
+      environments: envsWithDraft,
+      clientProfiles: [],
+      projectKeyEnvironments: new Map([["local:win-shader", new Set([winEnv])]]),
+    })!;
+    expect(assignRemoteProject.envPatches.get(macEnv)).toEqual([sharedMac]);
+    expect(assignRemoteProject.envPatches.get(winEnv)).toEqual([
+      sharedWin,
+      gameDevWin,
+      { ...draft, projectKeys: ["local:win-shader"] },
+    ]);
+
+    // Deleting a shared profile removes it from both writable environments.
+    const deleted = planDeleteSidebarProfile({
+      id: "system",
+      environments,
+      clientProfiles: [sharedMac],
+    })!;
+    expect(deleted.envPatches.get(macEnv)).toEqual([]);
+    expect(deleted.envPatches.get(winEnv)).toEqual([gameDevWin]);
+
+    // Reordering a remote-only profile before a primary profile saves displayOrderIds.
+    const reordered = planReorderSidebarProfiles({
+      draggedId: "game-dev",
+      targetId: "system",
+      edge: "before",
+      environments,
+      clientProfiles: [],
+    })!;
+    expect(reordered.displayOrderIds).toEqual(["game-dev", "system"]);
+    const afterReorder = mergeMultiEnvironmentSidebarProfiles({
+      environments,
+      clientProfiles: [],
+      displayOrderIds: reordered.displayOrderIds,
+    });
+    expect(afterReorder.profiles.map((p) => p.id)).toEqual(["game-dev", "system"]);
   });
 });

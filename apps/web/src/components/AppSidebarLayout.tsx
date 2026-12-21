@@ -45,6 +45,7 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
+import { getSidebarProfiles } from "../sidebarProfilesStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import {
   getClientSettings,
@@ -366,11 +367,12 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     ) =>
     (event: KeyboardEvent) => {
       const settings = getClientSettings();
+      const profileCount = getSidebarProfiles().length;
       if (
         event.isComposing ||
         !settings.sidebarProfilesEnabled ||
-        !settings.sidebarProfiles.length ||
-        index > settings.sidebarProfiles.length
+        !profileCount ||
+        index > profileCount
       )
         return false;
       event.preventDefault();
