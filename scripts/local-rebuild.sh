@@ -36,7 +36,6 @@ Usage: ./scripts/local-rebuild.sh [--build-only | --install-built] [--backup-db]
   (default)        Build, sign, swap into /Applications, clean release/, launch T3.app
   --build-only     Build, sign, and verify into release/ while T3 stays open
   --install-built  Instant APFS swap of release/mac-arm64/T3.app after quitting T3, then launch T3.app
-  --backup-db      Force a pre-swap SQLite backup (otherwise automatic only on version bumps)
   --no-open        Skip launching /Applications/T3.app after install
 EOF
       exit 0
@@ -165,22 +164,6 @@ else
     echo "ERROR: No pre-built ${APP_NAME} found under ${REPO_ROOT}/release. Run --build-only first." >&2
     exit 1
   fi
-fi
-
-CURRENT_VERSION="$(app_version "${INSTALL_PATH}")"
-NEXT_VERSION="$(app_version "${BUILT_APP}")"
-LIVE_DB="${HOME}/.t3/userdata/statev2.sqlite"
-
-if [[ -f "${LIVE_DB}" && ( "${FORCE_DB_BACKUP}" -eq 1 || ( -n "${CURRENT_VERSION}" && -n "${NEXT_VERSION}" && "${CURRENT_VERSION}" != "${NEXT_VERSION}" ) ) ]]; then
-  mkdir -p "${BACKUP_ROOT}"
-  chmod 700 "${BACKUP_ROOT}"
-  DB_BACKUP="${BACKUP_ROOT}/statev2-${CURRENT_VERSION:-unknown}-to-${NEXT_VERSION:-unknown}-${STAMP}.sqlite"
-  echo "==> Backing up SQLite database (${CURRENT_VERSION:-unknown} -> ${NEXT_VERSION:-unknown}) to ${DB_BACKUP}..."
-  sqlite3 "${LIVE_DB}" ".backup '${DB_BACKUP}'"
-  chmod 600 "${DB_BACKUP}"
-  ls -1t "${BACKUP_ROOT}"/statev2-*.sqlite 2>/dev/null | tail -n +3 | while IFS= read -r old_backup; do
-    rm -f "${old_backup}"
-  done
 fi
 
 echo "==> Swapping ${APP_NAME} into ${INSTALL_PATH}..."
