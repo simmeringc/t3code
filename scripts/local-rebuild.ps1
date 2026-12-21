@@ -21,7 +21,7 @@ Usage: .\scripts\local-rebuild.ps1 [-BuildOnly | -InstallBuilt] [-NoOpen]
 }
 
 if ($BuildOnly -and $InstallBuilt) {
-  Write-Error "Cannot combine -BuildOnly and -InstallBuilt."
+  [Console]::Error.WriteLine("ERROR: Cannot combine -BuildOnly and -InstallBuilt.")
   exit 1
 }
 
@@ -44,7 +44,7 @@ function Test-T3Running {
 
 function Assert-T3NotRunning {
   if (Test-T3Running) {
-    Write-Error "T3 desktop app is currently running. Close T3 first (Alt+F4 or tray Quit) so active turns and the database are never disrupted."
+    [Console]::Error.WriteLine("ERROR: T3 desktop app is currently running. Close T3 first (Alt+F4 or tray Quit) so active turns and the database are never disrupted.")
     exit 1
   }
 }
@@ -111,7 +111,7 @@ if (-not $InstallBuilt) {
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1
   if (-not $BuiltInstaller) {
-    Write-Error "Could not locate built T3-Code-*-x64.exe under $ReleaseDir"
+    [Console]::Error.WriteLine("ERROR: Could not locate built T3-Code-*-x64.exe under $ReleaseDir")
     exit 1
   }
 
@@ -127,7 +127,7 @@ if (-not $InstallBuilt) {
       Select-Object -First 1
   }
   if (-not $BuiltInstaller) {
-    Write-Error "No pre-built T3-Code-*-x64.exe found under $ReleaseDir. Run -BuildOnly first."
+    [Console]::Error.WriteLine("ERROR: No pre-built T3-Code-*-x64.exe found under $ReleaseDir. Run -BuildOnly first.")
     exit 1
   }
 }
@@ -138,11 +138,11 @@ Assert-T3NotRunning
 Write-Host "==> Installing $($BuiltInstaller.Name) silently (aborting if T3 starts)..."
 $proc = Start-Process -FilePath $BuiltInstaller.FullName -ArgumentList "/S", "--abort-if-running" -Wait -PassThru
 if ($proc.ExitCode -eq 32) {
-  Write-Error "Installer aborted because T3 was running (exit code 32). Close T3 first and re-run -InstallBuilt."
+  [Console]::Error.WriteLine("ERROR: Installer aborted because T3 was running (exit code 32). Close T3 first and re-run -InstallBuilt.")
   exit 32
 }
 if ($proc.ExitCode -ne 0) {
-  Write-Error "Silent installer exited with code $($proc.ExitCode)"
+  [Console]::Error.WriteLine("ERROR: Silent installer exited with code $($proc.ExitCode)")
   exit $proc.ExitCode
 }
 

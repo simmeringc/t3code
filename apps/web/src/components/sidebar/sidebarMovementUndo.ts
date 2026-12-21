@@ -32,6 +32,7 @@ import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsS
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   getActiveSidebarProfile,
+  getSidebarProfiles,
   resolveProfileIdForUndo,
   setSidebarProfileSubFilter,
   useSidebarActiveProfileStore,
@@ -575,7 +576,7 @@ function restoreProfileForUndoFrame(frame: Frame) {
   const firstMember = frame.action === "Project" ? undefined : frame.members[0];
   const decision = resolveProfileIdForUndo({
     enabled: settings.sidebarProfilesEnabled,
-    profiles: settings.sidebarProfiles,
+    profiles: getSidebarProfiles(),
     activeProfileId: getActiveSidebarProfile()?.id ?? null,
     recordedProfileId: frame.profileId,
     projectGroups,

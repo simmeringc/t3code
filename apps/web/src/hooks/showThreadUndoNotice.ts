@@ -20,7 +20,11 @@ import type { MessageResolver } from "../i18n/messages";
 import { shortcutLabelForCommand } from "../keybindings";
 import { announce, cancelAnnouncement } from "../lib/announce";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { getActiveSidebarProfile, resolveProfileIdForUndo } from "../sidebarProfilesStore";
+import {
+  getActiveSidebarProfile,
+  getSidebarProfiles,
+  resolveProfileIdForUndo,
+} from "../sidebarProfilesStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 
@@ -320,7 +324,7 @@ function refreshNotice() {
           const settings = getClientSettings();
           const decision = resolveProfileIdForUndo({
             enabled: settings.sidebarProfilesEnabled,
-            profiles: settings.sidebarProfiles,
+            profiles: getSidebarProfiles(),
             activeProfileId,
             recordedProfileId: latest.profileId,
             projectGroups: [],

@@ -657,6 +657,30 @@ function normalizeProjectKeys(keys: readonly string[]): string[] {
   return [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
 }
 
+function isEnvironmentProfileWritable(env: EnvironmentSidebarProfilesSource): boolean {
+  // Never initialize an unmigrated remote server's profile array before its own client migrates.
+  return env.writable && (env.isPrimary || env.serverProfiles !== null);
+}
+
+export function canEditSidebarProfile(profileId: string): boolean {
+  const environments = appAtomRegistry.get(serverSidebarProfilesSourcesAtom);
+  if (environments.length === 0) return true;
+  const merged = computeMergedSidebarProfilesResult();
+  const owners = merged.ownerEnvironmentIdsByProfileId.get(profileId) ?? [];
+  if (owners.length === 0) return false;
+  const envById = new Map(environments.map((env) => [env.environmentId, env]));
+  return owners.some((envId) => {
+    const env = envById.get(envId);
+    return env !== undefined && isEnvironmentProfileWritable(env);
+  });
+}
+
+export function useCanEditSidebarProfile(profileId: string): boolean {
+  // Re-evaluate whenever merged profiles or server environment sources/scopes change.
+  useSidebarProfiles();
+  return canEditSidebarProfile(profileId);
+}
+
 export interface SidebarProfileMutationOptions {
   readonly projectKeyEnvironments?: ReadonlyMap<string, ReadonlySet<EnvironmentId>>;
 }
@@ -688,9 +712,12 @@ export function planCreateSidebarProfile(input: {
     };
   }
   const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
-  const primary = input.environments.find((env) => env.isPrimary && env.writable) ?? null;
+  const primary =
+    input.environments.find((env) => env.isPrimary && isEnvironmentProfileWritable(env)) ?? null;
   const writableById = new Map(
-    input.environments.filter((env) => env.writable).map((env) => [env.environmentId, env]),
+    input.environments
+      .filter((env) => isEnvironmentProfileWritable(env))
+      .map((env) => [env.environmentId, env]),
   );
 
   const keysByWritableEnv = new Map<EnvironmentId, string[]>();
@@ -742,8 +769,9 @@ export function planCreateSidebarProfile(input: {
       { ...input.profile, projectKeys: primaryKeys },
     ]);
   } else if (primary === null && envPatches.size === 0) {
-    // Hosted clients have no primary; seed a new empty draft onto the first writable remote so its editor opens.
-    const fallbackWritable = input.environments.find((env) => env.writable) ?? null;
+    // Hosted clients have no primary; seed a new empty draft onto the first writable migrated remote so its editor opens.
+    const fallbackWritable =
+      input.environments.find((env) => isEnvironmentProfileWritable(env)) ?? null;
     if (fallbackWritable) {
       const current = effectiveEnvironmentProfiles(
         fallbackWritable,
@@ -810,9 +838,12 @@ export function planUpdateSidebarProfile(input: {
 
   const ownerIds = new Set(merged.ownerEnvironmentIdsByProfileId.get(input.id) ?? []);
   const writableById = new Map(
-    input.environments.filter((env) => env.writable).map((env) => [env.environmentId, env]),
+    input.environments
+      .filter((env) => isEnvironmentProfileWritable(env))
+      .map((env) => [env.environmentId, env]),
   );
-  const primary = input.environments.find((env) => env.isPrimary && env.writable) ?? null;
+  const primary =
+    input.environments.find((env) => env.isPrimary && isEnvironmentProfileWritable(env)) ?? null;
 
   const addedByEnv = new Map<EnvironmentId, string[]>();
   const readOnlyOwnedAdded: string[] = [];
@@ -932,7 +963,7 @@ export function planDeleteSidebarProfile(input: {
   }
   const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
   for (const env of input.environments) {
-    if (!env.writable) continue;
+    if (!isEnvironmentProfileWritable(env)) continue;
     const current = effectiveEnvironmentProfiles(env, input.clientProfiles, input.optimisticByEnv);
     const next = current.filter((profile) => profile.id !== input.id);
     if (next.length !== current.length) {
@@ -982,10 +1013,11 @@ export function planReorderSidebarProfiles(input: {
 
   const rank = new Map(nextOrderIds.map((id, index) => [id, index]));
   const envPatches = new Map<EnvironmentId, readonly SidebarProfile[]>();
-  const primary = input.environments.find((env) => env.isPrimary && env.writable) ?? null;
+  const primary =
+    input.environments.find((env) => env.isPrimary && isEnvironmentProfileWritable(env)) ?? null;
 
   for (const env of input.environments) {
-    if (!env.writable) continue;
+    if (!isEnvironmentProfileWritable(env)) continue;
     const current = effectiveEnvironmentProfiles(env, input.clientProfiles, input.optimisticByEnv);
     if (current.length < 2) continue;
     const reordered = current

@@ -46,6 +46,7 @@ import {
   type ProfileBadge,
   getActiveSidebarProfile,
   getSidebarProfiles,
+  useCanEditSidebarProfile,
 } from "~/sidebarProfilesStore";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -1053,9 +1054,11 @@ function ProfileEditor(
   const gt = useGT();
   const messages = useMessages();
   const { profile } = props;
+  const canEdit = useCanEditSidebarProfile(profile.id);
   const [name, setName] = useState(profile.name);
 
   const commitName = () => {
+    if (!canEdit) return;
     const trimmed = name.trim();
     if (trimmed) updateSidebarProfile(profile.id, { name: trimmed });
     setName(trimmed || profile.name);
@@ -1079,7 +1082,8 @@ function ProfileEditor(
         size="compact"
         aria-label={gt`Profile name`}
         value={name}
-        autoFocus
+        disabled={!canEdit}
+        autoFocus={canEdit}
         onChange={(event) => setName(event.currentTarget.value)}
         onBlur={commitName}
         onKeyDown={(event) => {
@@ -1095,11 +1099,12 @@ function ProfileEditor(
             key={entry.value}
             type="button"
             role="radio"
+            disabled={!canEdit}
             aria-checked={profile.color === entry.value}
             aria-label={messages(entry.label)}
             onClick={() => updateSidebarProfile(profile.id, { color: entry.value })}
             className={cn(
-              "grid size-4 place-items-center rounded-full text-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              "grid size-4 place-items-center rounded-full text-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
               entry.swatchClassName,
             )}
           >
@@ -1109,11 +1114,17 @@ function ProfileEditor(
           </button>
         ))}
       </div>
+      {!canEdit && (
+        <p className="text-xs text-muted-foreground">
+          {gt`Managed by a read-only environment; rename and delete are unavailable.`}
+        </p>
+      )}
       <ProfileProjectList {...props} onToggle={toggleProject} />
       <div className="flex items-center justify-between">
         <Button
           size="sm"
           variant="ghost-destructive"
+          disabled={!canEdit}
           onClick={() => {
             deleteSidebarProfile(profile.id);
             if (props.isActive) props.onSetProjectScopeKeys([]);

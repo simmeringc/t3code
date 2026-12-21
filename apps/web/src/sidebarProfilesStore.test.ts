@@ -1144,6 +1144,29 @@ describe("profile badges", () => {
     });
     expect(hostedCreate.envPatches.get(winEnv)).toEqual([gameDevWin, draft]);
 
+    // Unmigrated remote servers (serverProfiles === null) are never initialized before their own client migrates.
+    const unmigratedRemoteEnv = EnvironmentId.make("win-unmigrated");
+    const createTargetingUnmigratedRemote = planCreateSidebarProfile({
+      profile: { ...draft, projectKeys: ["local:win-unmigrated-proj"] },
+      environments: [
+        { environmentId: macEnv, isPrimary: true, writable: true, serverProfiles: [sharedMac] },
+        {
+          environmentId: unmigratedRemoteEnv,
+          isPrimary: false,
+          writable: true,
+          serverProfiles: null,
+        },
+      ],
+      clientProfiles: [],
+      projectKeyEnvironments: new Map([
+        ["local:win-unmigrated-proj", new Set([unmigratedRemoteEnv])],
+      ]),
+    });
+    expect(createTargetingUnmigratedRemote.envPatches.has(unmigratedRemoteEnv)).toBe(false);
+    expect(createTargetingUnmigratedRemote.envPatches.get(macEnv)?.at(-1)?.projectKeys).toEqual([
+      "local:win-unmigrated-proj",
+    ]);
+
     // Deleting a shared profile removes it from both writable environments.
     const deleted = planDeleteSidebarProfile({
       id: "system",
