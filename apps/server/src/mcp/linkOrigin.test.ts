@@ -593,52 +593,22 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.isNull(yield* groupOf(yield* launch(agent(true), "Later worker")));
       assert.deepEqual(yield* groupOf(parent), shared);
 
+      // Linked launches join nothing either, whether or not the parent has a group.
       const threads = yield* ThreadManagement.ThreadManagementService;
       let joins = 0;
-      const linked = (join: Effect.Effect<void, string>) =>
-        SpawnGroup.groupSpawnedThread(
-          agent(true),
-          threads,
-          parent,
-          () => Effect.suspend(() => (joins++, join)),
-          "environment:laptop:thread:remote",
-        );
-      yield* linked(Effect.void);
-      yield* linked(Effect.void);
-      assert.equal(joins, 1);
-      // A subagent made while subagents still inherited groups keeps its parent's; its launch joins none.
-      const asOldSubagent: typeof threads = {
-        ...threads,
-        getThreadShell: (threadId) =>
-          threads.getThreadShell(threadId).pipe(
-            Effect.map(
-              (shell) =>
-                shell && {
-                  ...shell,
-                  lineage: { ...shell.lineage, relationshipToParent: "subagent" as const },
-                },
-            ),
-          ),
-      };
-      assert.isNotNull(yield* groupOf(parent));
-      yield* SpawnGroup.groupSpawnedThread(agent(true), asOldSubagent, parent, () =>
-        Effect.sync(() => void joins++),
-      );
-      assert.equal(joins, 1);
-      // A machine that cannot group the new thread leaves an ungrouped parent ungrouped.
-      yield* setGroup(parent, null);
-      let joined = false;
-      yield* SpawnGroup.groupSpawnedThread(
+      const linked = SpawnGroup.groupSpawnedThread(
         agent(true),
         threads,
         parent,
-        () =>
-          Effect.sync(() => {
-            joined = true;
-          }),
+        () => Effect.sync(() => void joins++),
         "environment:laptop:thread:remote",
       );
-      assert.isFalse(joined);
+      yield* linked;
+      yield* setGroup(parent, null);
+      yield* linked;
+      assert.equal(joins, 0);
+      assert.isNull(yield* groupOf(parent));
+      yield* setGroup(parent, shared);
       // Off again: the threads keep their group, and no result shows it.
       assert.isFalse("group" in (yield* listed(agent(false))));
       assert.deepEqual(yield* groupOf(parent), shared);

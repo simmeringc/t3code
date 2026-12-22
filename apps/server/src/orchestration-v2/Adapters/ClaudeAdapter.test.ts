@@ -6299,6 +6299,8 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         let queryReads = 0;
         const h = yield* makeClaudeHarness({
           backgroundCompaction: false,
+          // A developer's own autoCompactWindow setting would replace the live read.
+          environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
           modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
           query: {
             autoCompactThreshold: Effect.sync(() => {

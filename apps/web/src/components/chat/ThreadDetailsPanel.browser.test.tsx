@@ -205,6 +205,21 @@ const threadRef: ScopedThreadRef = {
 const container = { width: 1200, height: 800 };
 const placement = { x: 908, y: 0, right: 12, width: 280, height: 400 } as const;
 
+function setConfigLoaded(loaded: boolean) {
+  state.configLoaded = loaded;
+  state.configAtom ??= Atom.make<unknown>(undefined);
+  appAtomRegistry.set(
+    state.configAtom as Atom.Writable<unknown>,
+    loaded
+      ? {
+          scratchWorkspaceRoot: SCRATCH_ROOT,
+          environment: { capabilities: { pullRequests: true } },
+          settings: {},
+        }
+      : undefined,
+  );
+}
+
 function setup(input: {
   workspaceRoot: string;
   folder: string;
@@ -216,20 +231,7 @@ function setup(input: {
   workingTree?: { insertions: number; deletions: number };
   draftId?: DraftId;
 }) {
-  state.configLoaded = input.configLoaded ?? true;
-  if (state.configAtom === null) {
-    state.configAtom = Atom.make<unknown>(undefined);
-  }
-  appAtomRegistry.set(
-    state.configAtom as Atom.Writable<unknown>,
-    state.configLoaded
-      ? {
-          scratchWorkspaceRoot: SCRATCH_ROOT,
-          environment: { capabilities: { pullRequests: true } },
-          settings: {},
-        }
-      : undefined,
-  );
+  setConfigLoaded(input.configLoaded ?? true);
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
   state.pullRequests = input.pullRequests ?? [];
@@ -483,10 +485,10 @@ it("only offers CI in full Git checkouts with a loaded, non-scratch project and 
   expect(block()).not.toBeNull();
   await screen.rerender(<Panel fixture={fixture} worktreePath={null} />);
   expect(block()).toBeNull();
-  state.configLoaded = false;
+  setConfigLoaded(false);
   await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
   expect(block()).toBeNull();
-  state.configLoaded = true;
+  setConfigLoaded(true);
   state.workspaceRoot = SCRATCH_ROOT;
   await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath="/scratch" />);
   expect(block()).toBeNull();

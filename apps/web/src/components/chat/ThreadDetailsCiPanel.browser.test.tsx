@@ -437,9 +437,9 @@ it("preserves external targets and hides unauthorized reruns", async () => {
   await screen.getByRole("button", { name: "Other repos" }).click();
   expect(screen.container.querySelectorAll("[data-github-link-icon]")).toHaveLength(2);
   expect(f.other.calls).toHaveBeenCalledOnce();
-  await screen.getByRole("button", { name: /production/ }).click();
+  await screen.getByRole("button", { name: /Private staging/ }).click();
   expect(f.open).toHaveBeenCalledWith("https://private.example.org");
-  await screen.getByRole("button", { name: /CI #42/ }).click();
+  await screen.getByRole("button", { name: /Private workflow #42/ }).click();
   await expect.element(page.getByRole("button", { name: "Re-run failed" })).not.toBeInTheDocument();
   await act(() => f.registry.set(f.write, true));
   await page.getByRole("button", { name: "Re-run failed" }).click();
