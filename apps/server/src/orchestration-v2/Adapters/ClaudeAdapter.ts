@@ -371,6 +371,20 @@ function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
+const CLAUDE_AUTO_COMPACT_COMMAND_PATTERN = /^\/autocompact(?:\s|$)/i;
+
+function validAutoCompactThreshold(
+  threshold: number | undefined,
+  maxTokens: number | null,
+): number | undefined {
+  return typeof threshold === "number" &&
+    Number.isFinite(threshold) &&
+    threshold > 0 &&
+    (maxTokens === null || threshold < maxTokens)
+    ? Math.round(threshold)
+    : undefined;
+}
+
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
   const windowTokens = Number(autoCompactWindow);
   return windowTokens > 0 && (maxTokens === null || windowTokens < maxTokens)
@@ -5809,6 +5823,7 @@ interface ActiveClaudeTurnContext {
   readonly modelCatalog: ClaudeModelCatalog;
   readonly autoCompactWindow: string;
   readonly canPrepareCompaction: Deferred.Deferred<boolean>;
+  lastTokenUsage?: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]> | undefined;
   nativeThreadId: string;
   readonly nativeTurnId: string;
   nativeMessageCursor: string | null;
@@ -7634,7 +7649,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // arrives after generation, so it leaves the cache expiry unknown.
           if (requestStarted && context.streamUsage !== null) context.streamUsage.requestedAt = now;
           const maxTokens = claudeContextWindow(context.input.modelSelection, context.modelCatalog);
-          const tokenUsage =
+          const baseTokenUsage =
             typeof usage === "number"
               ? {
                   usedTokens: usage,
@@ -7649,7 +7664,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   context.autoCompactWindow,
                   context.streamUsage?.requestedAt,
                 );
-          if ("inputTokens" in tokenUsage) {
+          const cachedThreshold = validAutoCompactThreshold(
+            autoCompactThresholds.get(context.nativeThreadId),
+            maxTokens,
+          );
+          const tokenUsage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]> =
+            "autoCompactThreshold" in baseTokenUsage || cachedThreshold === undefined
+              ? baseTokenUsage
+              : { ...baseTokenUsage, autoCompactThreshold: cachedThreshold };
+          if ("inputTokens" in tokenUsage && tokenUsage.inputTokens !== undefined) {
             if (tokenUsage.inputTokens <= 0) return;
             context.compactionTokens = undefined;
             // The adopted summary and its replayed tail can already exceed the trigger.
@@ -7667,13 +7690,39 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 adoptedCompactions.delete(context.nativeThreadId);
             }
           }
+          const emitTurnTokenUsage = (
+            nextTokenUsage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>,
+          ) =>
+            emitProviderEvent({
+              type: "provider_turn.updated",
+              driver: CLAUDE_PROVIDER,
+              threadId: context.input.threadId,
+              providerTurn: {
+                id: context.providerTurnId,
+                providerThreadId: context.input.providerThread.id,
+                nodeId: context.input.rootNodeId,
+                runAttemptId: context.input.attemptId,
+                nativeTurnRef: {
+                  driver: CLAUDE_PROVIDER,
+                  nativeId: context.nativeTurnId,
+                  strength: "strong",
+                },
+                ordinal: context.providerTurnOrdinal,
+                status: "running",
+                startedAt: context.startedAt,
+                completedAt: null,
+                tokenUsage: nextTokenUsage,
+                ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
+              },
+            });
+          context.lastTokenUsage = tokenUsage;
+          yield* emitTurnTokenUsage(tokenUsage);
           // Marked before any await, so concurrent usage updates start one read.
           if (!("autoCompactThreshold" in tokenUsage) && !autoCompactThresholdReads.has(context)) {
             autoCompactThresholdReads.add(context);
             const live = yield* Ref.get(queryContext);
             const nativeThreadId = context.nativeThreadId;
             if (
-              !(yield* backgroundCompactionEnabled) ||
               live?.nativeThreadId !== nativeThreadId ||
               live.query.autoCompactThreshold === undefined
             ) {
@@ -7694,6 +7743,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     }
                     if (threshold === undefined) autoCompactThresholds.delete(nativeThreadId);
                     else autoCompactThresholds.set(nativeThreadId, threshold);
+                    const latestUsage = context.lastTokenUsage;
+                    const resolvedThreshold = validAutoCompactThreshold(
+                      threshold,
+                      latestUsage?.maxTokens ?? null,
+                    );
+                    if (
+                      resolvedThreshold !== undefined &&
+                      latestUsage !== undefined &&
+                      latestUsage.autoCompactThreshold !== resolvedThreshold &&
+                      (yield* Ref.get(activeTurn)) === context
+                    ) {
+                      const updatedUsage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]> = {
+                        ...latestUsage,
+                        autoCompactThreshold: resolvedThreshold,
+                      };
+                      context.lastTokenUsage = updatedUsage;
+                      yield* emitTurnTokenUsage(updatedUsage);
+                    }
                   }),
                 ),
                 // Tried again on the turn's next usage.
@@ -7703,28 +7770,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
             }
           }
-          yield* emitProviderEvent({
-            type: "provider_turn.updated",
-            driver: CLAUDE_PROVIDER,
-            threadId: context.input.threadId,
-            providerTurn: {
-              id: context.providerTurnId,
-              providerThreadId: context.input.providerThread.id,
-              nodeId: context.input.rootNodeId,
-              runAttemptId: context.input.attemptId,
-              nativeTurnRef: {
-                driver: CLAUDE_PROVIDER,
-                nativeId: context.nativeTurnId,
-                strength: "strong",
-              },
-              ordinal: context.providerTurnOrdinal,
-              status: "running",
-              startedAt: context.startedAt,
-              completedAt: null,
-              tokenUsage,
-              ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
-            },
-          });
         });
 
         // Claude has no recovered frame; the next assistant message proves recovery.
@@ -16022,6 +16067,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               querySession.nativeThreadId,
               turnInput.appThread.title,
             );
+            if (CLAUDE_AUTO_COMPACT_COMMAND_PATTERN.test(turnInput.message.text.trim())) {
+              autoCompactThresholds.delete(querySession.nativeThreadId);
+            }
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
               turnInput.modelSelection,

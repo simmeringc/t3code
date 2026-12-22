@@ -160,9 +160,13 @@ export function summarizeThreadContextRecords(
     (contextUsage === null || Date.parse(latestCompactionAt) > Date.parse(updatedAt))
   ) {
     const maxTokens = contextUsage?.maxTokens;
+    const autoCompactThreshold = contextUsage?.autoCompactThreshold;
     contextUsage = {
       usedTokens: latestCompactionAfterTokens,
       ...(maxTokens !== undefined && maxTokens > 0 ? { maxTokens } : {}),
+      ...(autoCompactThreshold !== undefined && autoCompactThreshold > 0
+        ? { autoCompactThreshold }
+        : {}),
       ...(latestCompactionBeforeTokens !== null
         ? { totalProcessedTokens: latestCompactionBeforeTokens }
         : {}),

@@ -517,6 +517,11 @@ export interface FakeClaudeQueryOptions {
   >;
   readonly subagentLaunchToolUseId?: ClaudeAdapter.ClaudeAgentSdkQueryRunnerShape["subagentLaunchToolUseId"];
   readonly subagentModel?: ClaudeAdapter.ClaudeAgentSdkQueryRunnerShape["subagentModel"];
+  readonly autoCompactThreshold?:
+    | Effect.Effect<number | undefined, ClaudeAdapter.ClaudeAgentSdkQueryRunnerError>
+    | ((
+        processIndex: number,
+      ) => Effect.Effect<number | undefined, ClaudeAdapter.ClaudeAgentSdkQueryRunnerError>);
   readonly onInterrupt?: (
     controller: FakeClaudeQueryController,
     processIndex: number,
@@ -936,6 +941,16 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
         reconnectMcpServer: () => Effect.void,
         callMcpTool:
           options.mcp?.callMcpTool ?? (() => Effect.die("ClaudeQueryFake: unexpected callMcpTool")),
+        ...(options.autoCompactThreshold === undefined
+          ? {}
+          : {
+              autoCompactThreshold: (() => {
+                const thresholdOption = options.autoCompactThreshold;
+                return typeof thresholdOption === "function"
+                  ? Effect.suspend(() => thresholdOption(processIndex))
+                  : thresholdOption;
+              })(),
+            }),
         listPermissionRules: options.mcp?.listPermissionRules ?? Effect.succeed([]),
         ...(options.mcp?.unavailableMcpServers === undefined
           ? {}
