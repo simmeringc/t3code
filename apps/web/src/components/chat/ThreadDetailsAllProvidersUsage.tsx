@@ -390,7 +390,7 @@ export function ThreadDetailsAllProvidersUsage(
           />
         ))}
       </div>
-      <div className="flex items-center justify-end gap-1 pe-1">
+      <div className="flex items-center justify-center gap-1">
         <UsageRefreshTimer nextAt={nextAt} refreshing={limitsRefresh.refreshing} />
         <Button
           size="icon-micro"
