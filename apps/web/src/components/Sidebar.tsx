@@ -3315,9 +3315,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     connectedEnvironmentRefs,
     AuthPinsWriteScope,
   );
-  const { pinnedKeysById, activeKeysById, reorderableKeys, pinnableKeys } =
+  const reorderKeysWhen = (enabled: boolean) =>
     deriveSidebarReorderKeys({
-      enabled: dragState !== null,
+      enabled,
       threads: listedThreads,
       activeThreads,
       visibleThreads,
@@ -3328,10 +3328,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       operableEnvironments,
       pinnableEnvironments,
     });
+  // Renders pay for the keys only during a drag. The Move menu items derive them when used.
+  const dragReorderKeys = reorderKeysWhen(dragState !== null);
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
-  const planDrop = (activeKey: string, overId: string) => {
+  const planDrop = (activeKey: string, overId: string, reorderKeys = dragReorderKeys) => {
+    const { pinnedKeysById, activeKeysById, reorderableKeys, pinnableKeys } = reorderKeys;
     const folder = folderRows?.get(activeKey);
     if (folder && manualOrder && isFolderTarget(folder, activeKey, overId)) {
       return planBoringFolderDrop({
@@ -3459,9 +3462,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   );
-  const commitDrop = (key: string, overId: string) => {
+  const commitDrop = (key: string, overId: string, reorderKeys = dragReorderKeys) => {
     if (optimisticDrop) return;
-    const planned = planDrop(key, overId);
+    const { pinnedKeysById, activeKeysById } = reorderKeys;
+    const planned = planDrop(key, overId, reorderKeys);
     if (planned === null) {
       if (folderRows && key !== overId && resolveTarget(key, overId)?.section === "active")
         toastManager.add({
@@ -3702,9 +3706,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const moveOptions = (key: string) => {
     const folder = folderRows?.get(key);
     if (!folder) return undefined;
+    const reorderKeys = reorderKeysWhen(true);
     const can = (direction: "up" | "down") => {
       const over = boringMoveNeighbor(folder, key, direction);
-      return !!over && optimisticDrop === null && planDrop(key, over) !== null;
+      return !!over && optimisticDrop === null && planDrop(key, over, reorderKeys) !== null;
     };
     return { up: can("up"), down: can("down") };
   };
@@ -3713,7 +3718,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const folder = folderRows?.get(key);
     const over = folder && boringMoveNeighbor(folder, key, direction);
     if (!over) return;
-    commitDrop(key, over);
+    commitDrop(key, over, reorderKeysWhen(true));
     focusBoringRow(threadListRef.current, key);
   });
   const performSnooze = async (

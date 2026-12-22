@@ -348,8 +348,9 @@ it("cascades across the real sidebar menu, bulk group, project and pin after the
   expect(getClientSettings().sidebarProjectSortOrder).toBe(prior);
   expect(writes.slice(4)).toEqual(["unpin", "group", "group", "move"]);
   expect(threads()[0]!.activeOrderKey).toBe("b");
-  expect(screen.container.textContent).toContain("Undid move of 1 thread");
-  expect(screen.container.textContent).not.toMatch(/Private title|Private label|to undo/);
+  const confirmation = screen.getByText("Undid move of 1 thread").element().closest("li");
+  expect(confirmation?.textContent).toBe("Undid move of 1 thread");
+  expect(screen.container.textContent).not.toContain("to undo");
   expect(undo()).toBe(false);
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(useThreadUndoNotice.getState().movement).toBeNull();
