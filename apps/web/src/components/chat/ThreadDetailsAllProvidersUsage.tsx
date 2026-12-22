@@ -20,13 +20,16 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { formatFullTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
+import { RefreshIcon } from "../ui/refresh-icon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   useAmbientUsageLimitsPolling,
+  useUsageRefreshSchedule,
   useUsageBurstSamples,
 } from "../usage/useAmbientUsageLimitsPolling";
 import { barColor } from "../usage/UsageLimits";
 import { UsageForecastFill } from "../usage/UsageForecastFill";
+import { UsageRefreshTimer } from "../usage/UsageRefreshTimer";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
@@ -359,7 +362,8 @@ export function ThreadDetailsAllProvidersUsage(
     const at = Date.parse(reading.checkedAt);
     return at > latest && at < minute + 60_000 ? at : latest;
   }, minute);
-  useAmbientUsageLimitsPolling(props.environmentId, readings, now);
+  const limitsRefresh = useAmbientUsageLimitsPolling(props.environmentId, readings, now);
+  const { nextAt } = useUsageRefreshSchedule([props.environmentId]);
   const samples = useUsageBurstSamples();
   const rows = forecastLimitPools(pools, now, samples, undefined, {
     startHour: activeHoursStart,
@@ -385,6 +389,20 @@ export function ThreadDetailsAllProvidersUsage(
             formatTime={formatTime}
           />
         ))}
+      </div>
+      <div className="flex items-center justify-end gap-1 pe-1">
+        <UsageRefreshTimer nextAt={nextAt} refreshing={limitsRefresh.refreshing} />
+        <Button
+          size="icon-micro"
+          variant="ghost-muted"
+          aria-label={gt`Refresh limits now`}
+          title={gt`Refresh limits now`}
+          aria-busy={limitsRefresh.refreshing}
+          disabled={limitsRefresh.refreshing || !limitsRefresh.canRefresh}
+          onClick={() => void limitsRefresh.refresh()}
+        >
+          <RefreshIcon size="xs" refreshing={limitsRefresh.refreshing} />
+        </Button>
       </div>
     </ThreadDetailsSection>
   );

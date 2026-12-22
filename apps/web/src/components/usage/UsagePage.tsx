@@ -24,7 +24,7 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
-import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
@@ -44,6 +44,7 @@ import {
   isPinnedSectionBoundary,
   useSetEnvironmentPinned,
 } from "../../hooks/useEnvironmentPin";
+import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import {
   updateClientSettings,
@@ -118,7 +119,9 @@ import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
+import { UsageRefreshTimer } from "./UsageRefreshTimer";
 import { UsageShareBar } from "./UsageShareBar";
+import { refreshEnvironmentLimits, useUsageRefreshSchedule } from "./useAmbientUsageLimitsPolling";
 import {
   breakdownHourLabel,
   costTypeSegments,
@@ -319,7 +322,7 @@ export function UsagePage() {
         Array.from(presentations, ([environmentId, presentation]) => {
           if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId)) return;
           if (presentation.connection.phase === "connected" && presentation.serverConfig !== null) {
-            return refreshUsageLimits(
+            return refreshEnvironmentLimits(
               environmentId,
               () =>
                 refreshProviders({
@@ -411,16 +414,17 @@ export function UsagePage() {
       setIsRefreshing(false);
     });
   };
-  const connectedLimitsEnvironments = environmentIdsKey(
-    [...presentations]
-      .filter(
-        ([environmentId, presentation]) =>
-          presentation.connection.phase === "connected" &&
-          presentation.serverConfig !== null &&
-          (selectedEnvironmentIds === null || selectedEnvironmentIds.has(environmentId)),
-      )
-      .map(([environmentId]) => environmentId),
-  );
+  const connectedLimitsEnvironmentIds = [...presentations]
+    .filter(
+      ([environmentId, presentation]) =>
+        presentation.connection.phase === "connected" &&
+        presentation.serverConfig !== null &&
+        (selectedEnvironmentIds === null || selectedEnvironmentIds.has(environmentId)),
+    )
+    .map(([environmentId]) => environmentId);
+  const connectedLimitsEnvironments = environmentIdsKey(connectedLimitsEnvironmentIds);
+  const limitsSchedule = useUsageRefreshSchedule(connectedLimitsEnvironmentIds);
+  const pageVisible = useDocumentVisible();
   const autoRefreshLimits = useEffectEvent(() => {
     void refreshLimits(true);
   });
@@ -428,6 +432,16 @@ export function UsagePage() {
   useEffect(() => {
     if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
   }, [showingLimits, connectedLimitsEnvironments]);
+  const { nextAt: nextLimitsRefreshAt, refreshing: refreshingLimits } = limitsSchedule;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps limits current while the page stays open and visible
+  useEffect(() => {
+    if (!showingLimits || !pageVisible || refreshingLimits || nextLimitsRefreshAt === null) return;
+    const timer = globalThis.window.setTimeout(
+      () => autoRefreshLimits(),
+      Math.max(0, nextLimitsRefreshAt - Date.now()),
+    );
+    return () => globalThis.window.clearTimeout(timer);
+  }, [showingLimits, pageVisible, refreshingLimits, nextLimitsRefreshAt]);
 
   const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
   const hours =
@@ -532,6 +546,7 @@ export function UsagePage() {
             </Toggle>
           ))}
         </ToggleGroup>
+        {showingLimits && <UsageRefreshTimer {...limitsSchedule} />}
         <Button
           onClick={refreshWindow}
           aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
@@ -598,6 +613,7 @@ export function UsagePage() {
             ))}
           </SelectPopup>
         </Select>
+        {showingLimits && <UsageRefreshTimer {...limitsSchedule} />}
         <Button
           onClick={refreshWindow}
           aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
