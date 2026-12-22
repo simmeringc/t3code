@@ -253,6 +253,8 @@ function refreshNotice() {
     undo: async () => {
       const current = group.filter((entry) => liveUndos.includes(entry) && entry.claim.isCurrent());
       if (current.length === 0) return;
+      // A timer left running would commit an undone discard and delete the restored uploads.
+      for (const entry of current) clearTimeout(entry.expiry);
       // Remove before awaiting to prevent repeated actions restoring a group twice.
       liveUndos = liveUndos.filter((entry) => !group.includes(entry));
       refreshNotice();
