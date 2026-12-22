@@ -806,7 +806,6 @@ describe("makeManagedServerProvider", () => {
                   ],
                 })),
               ),
-            autoRefreshUsageCooldown: "110 seconds",
             refreshOnInterval: false,
           });
           yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
@@ -816,8 +815,8 @@ describe("makeManagedServerProvider", () => {
           // Manual refresh always bypasses the cooldown.
           yield* provider.refreshUsage!({ fresh: true });
           assert.strictEqual(yield* Ref.get(usageChecks), 1);
-          // Another automatic refresh within 110s is skipped.
-          yield* TestClock.adjust("109 seconds");
+          // Another automatic refresh within five minutes is skipped.
+          yield* TestClock.adjust("299 seconds");
           yield* provider.refreshUsage!({ fresh: false });
           assert.strictEqual(yield* Ref.get(usageChecks), 1);
           // Once cooldown elapses, automatic refresh runs again.
@@ -850,7 +849,6 @@ describe("makeManagedServerProvider", () => {
                   ],
                 }),
               ),
-            autoRefreshUsageCooldown: "110 seconds",
             refreshOnInterval: false,
           });
           yield* Stream.take(failedProvider.streamChanges, 1).pipe(Stream.runDrain);

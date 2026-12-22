@@ -67,8 +67,8 @@ function keepKnownLatestVersion(previous: ServerProvider, probed: ServerProvider
 }
 
 const FAILED_CHECK_RECHECK_DELAY = "30 seconds";
-// Keeps automatic `⌘U` refreshes from re-running CLI/API probes faster than the 2m active poll.
-const DEFAULT_AUTO_REFRESH_USAGE_COOLDOWN: Duration.Input = "110 seconds";
+// Matches the clients' five-minute pace, so several clients never add up to more reads.
+const AUTO_REFRESH_USAGE_COOLDOWN_MS = 5 * 60_000;
 // Bounds `provider.refresh` so a stalled or long-lived enrichment cannot wedge callers indefinitely.
 const ENRICHMENT_REFRESH_TIMEOUT = Duration.seconds(25);
 
@@ -116,8 +116,6 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly recoverUsageOnInterval?: boolean;
   /** Rereads shown usage windows on the interval; an undefined result keeps the current reading. */
   readonly refreshUsageOnInterval?: Effect.Effect<UsageLimitsProbeResult>;
-  /** Minimum spacing between automatic (`fresh: false`) usage refreshes; `fresh: true` bypasses it. */
-  readonly autoRefreshUsageCooldown?: Duration.Input;
   readonly invalidateUsageCache?: Effect.Effect<void>;
   readonly enrichSnapshot?: (input: {
     readonly settings: Settings;
@@ -150,9 +148,6 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
   const lastUsageProbeAtMsRef = yield* Ref.make<number | null>(null);
-  const autoRefreshUsageCooldownMs = Duration.toMillis(
-    Duration.fromInputUnsafe(input.autoRefreshUsageCooldown ?? DEFAULT_AUTO_REFRESH_USAGE_COOLDOWN),
-  );
   const recordUsageProbeSuccess = (limits: ServerProvider["usageLimits"]) =>
     limits !== undefined &&
     limits.unavailable?.reason !== "probeFailed" &&
@@ -161,7 +156,6 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       : Effect.void;
   const isWithinAutoUsageCooldown = Effect.fnUntraced(function* (snapshot: ServerProvider) {
     if (
-      autoRefreshUsageCooldownMs <= 0 ||
       snapshot.usageLimits?.unavailable !== undefined ||
       snapshot.usageLimits?.needsUsageAccess === true
     ) {
@@ -170,7 +164,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     const lastAt = yield* Ref.get(lastUsageProbeAtMsRef);
     if (lastAt === null) return false;
     const now = yield* Clock.currentTimeMillis;
-    return now >= lastAt && now - lastAt < autoRefreshUsageCooldownMs;
+    return now >= lastAt && now - lastAt < AUTO_REFRESH_USAGE_COOLDOWN_MS;
   });
   const changesPubSub = yield* Effect.acquireRelease(
     PubSub.unbounded<ServerProvider>(),

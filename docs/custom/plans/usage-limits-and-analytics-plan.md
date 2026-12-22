@@ -53,7 +53,7 @@ Once shipped, the operator gets:
   - `apps/server/src/usage/usageProjectAttribution.ts` (+ `.test.ts`) — read-only mtime-cached lookup maps for Antigravity `conversation_summaries.db` & Grok `session_docs`, Claude/Codex `cwd`, and git worktree → canonical T3 Project normalization.
   - `apps/server/src/usage/UsageAnalyticsService.ts` (+ `.test.ts`) — Effect service (`Effect.fn("UsageAnalyticsService.getSummary")`) aggregating projects, top 25 sessions, Antigravity Gemini vs. Claude/GPT split, 13-week/53-week daily calendar, streaks, and prior-period model deltas without mutating `UsageBucket`.
   - `apps/web/src/components/chat/ThreadDetailsAllProvidersUsage.tsx`, `ThreadDetailsAllProvidersUsage.logic.ts`, `ThreadDetailsAllProvidersUsage.logic.test.ts` — slim multi-provider right-panel block (`1A` + `1C`).
-  - `apps/web/src/components/usage/useAmbientUsageLimitsPolling.ts` (+ `.test.ts`) — hidden-window-aware poller (5m idle, 2m working, paused when hidden; keeps bounded in-memory 90m sample ring for burst detection).
+  - `apps/web/src/components/usage/useAmbientUsageLimitsPolling.ts` (+ `.test.ts`) — hidden-window-aware poller (every 5m, paused when hidden; keeps bounded in-memory 90m sample ring for burst detection).
   - `apps/web/src/state/usageAnalytics.ts` — client query hook for `usage.getAnalytics`.
   - `apps/web/src/components/usage/UsageForecastCockpit.tsx` — side-by-side forecast cards with risk-colored left border, active-hours pace ruler, hatched projection, burst warning, and AGY Gemini vs. Claude cards.
   - `apps/web/src/components/usage/UsageActivityHeatmap.tsx` (+ `.logic.ts`, `.logic.test.ts`) — 5-KPI Insights strip + 13-week/53-week local-calendar heatmap (`Daily / Weekly / Cumulative`) + clickable day detail card.

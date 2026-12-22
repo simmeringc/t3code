@@ -7,20 +7,18 @@ import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 
 export function nextUsagePollDelay(
   now: number,
   lastRefresh: number | null,
-  working: boolean,
   visible: boolean,
   pending: boolean,
 ) {
   if (!visible || pending) return null;
   if (lastRefresh === null) return 0;
-  return Math.max(0, lastRefresh + (working ? 2 : 5) * 60_000 - now);
+  return Math.max(0, lastRefresh + 5 * 60_000 - now);
 }
 
 type Samples = ReadonlyMap<string, readonly UsageSample[]>;
@@ -109,19 +107,6 @@ export function useAmbientUsageLimitsPolling(
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
   );
-  const working = useAtomValue(
-    environmentThreadShells.environmentThreadsAtom(environmentId),
-    (threads) =>
-      threads.some((thread) => {
-        const status = thread.activityRunStatus ?? thread.status;
-        return (
-          status === "preparing" ||
-          status === "queued" ||
-          status === "starting" ||
-          status === "running"
-        );
-      }),
-  );
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -145,13 +130,13 @@ export function useAmbientUsageLimitsPolling(
     await runEnvironmentLimitsRefresh(environmentId, refreshProviders, fresh);
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Re-arm the owner window's timer when visibility, activity or a shared refresh changes.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Re-arm the owner window's timer when visibility or a shared refresh changes.
   useEffect(() => {
-    const delay = nextUsagePollDelay(Date.now(), lastRefresh, working, enabled, refreshing);
+    const delay = nextUsagePollDelay(Date.now(), lastRefresh, enabled, refreshing);
     if (delay === null) return;
     const timer = view.setTimeout(() => void refresh(false), delay);
     return () => view.clearTimeout(timer);
-  }, [enabled, lastRefresh, working, refreshing, view, refresh]);
+  }, [enabled, lastRefresh, refreshing, view, refresh]);
 
   return { refreshing, canRefresh: enabled, refresh: () => refresh(true) };
 }

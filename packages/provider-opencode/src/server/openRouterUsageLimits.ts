@@ -221,7 +221,8 @@ export const readOpenRouterUsageLimits = Effect.fn("readOpenRouterUsageLimits")(
   const id = yield* sha256(keys.map((key) => `${key.length}:${key}`).join(""));
   const at = DateTime.toEpochMillis(now);
   const cached = cache.get(id);
-  if (!input.fresh && cached && at >= cached.at && at - cached.at < 15_000) return cached.limits;
+  if (!input.fresh && cached && at >= cached.at && at - cached.at < 5 * 60_000)
+    return cached.limits;
   const flight = `${id}:${input.fresh === true}`;
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.suspend(() => {

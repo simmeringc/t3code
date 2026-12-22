@@ -600,8 +600,15 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       assert.strictEqual(goUsageReads, 1);
       assert.strictEqual(creditsReads, 1);
       yield* TestClock.adjust("31 seconds");
+      const beforeCooldown = starts;
+      yield* instance.snapshot.refreshUsage!({ fresh: false });
+      assert.strictEqual(starts, beforeCooldown);
+      assert.strictEqual(creditsReads, 1);
+      yield* TestClock.adjust("5 minutes");
+      // The periodic provider check may start a server; reading usage must not.
       const before = starts;
       yield* instance.snapshot.refreshUsage!({ fresh: false });
+      assert.strictEqual(starts, before);
       assert.strictEqual(creditsReads, 2);
       yield* instance.snapshot.refreshUsage!({ fresh: true });
       assert.strictEqual(starts, before);

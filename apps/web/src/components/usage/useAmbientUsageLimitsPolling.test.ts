@@ -6,13 +6,12 @@ const minute = 60_000;
 const now = Date.parse("2026-05-01T12:00:31Z");
 
 describe("ambient usage", () => {
-  it("suspends while hidden or pending and recomputes the remaining cooldown on activity changes", () => {
-    expect(nextUsagePollDelay(now, null, false, false, false)).toBeNull();
-    expect(nextUsagePollDelay(now, null, true, true, true)).toBeNull();
-    expect(nextUsagePollDelay(now, null, true, true, false)).toBe(0);
-    expect(nextUsagePollDelay(now, now - minute, false, true, false)).toBe(4 * minute);
-    expect(nextUsagePollDelay(now, now - minute, true, true, false)).toBe(minute);
-    expect(nextUsagePollDelay(now, now - 3 * minute, true, true, false)).toBe(0);
+  it("suspends while hidden or pending and waits five minutes between automatic reads", () => {
+    expect(nextUsagePollDelay(now, null, false, false)).toBeNull();
+    expect(nextUsagePollDelay(now, null, true, true)).toBeNull();
+    expect(nextUsagePollDelay(now, null, true, false)).toBe(0);
+    expect(nextUsagePollDelay(now, now - minute, true, false)).toBe(4 * minute);
+    expect(nextUsagePollDelay(now, now - 6 * minute, true, false)).toBe(0);
   });
 
   it("samples fresh observations once, keeps windows separate and expires inactive pools", () => {

@@ -169,7 +169,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("OpenRouter credi
       Effect.gen(function* () {
         const { read, count } = harness();
         const first = yield* read();
-        yield* TestClock.adjust("14999 millis");
+        yield* TestClock.adjust("299999 millis");
         assert.strictEqual((yield* read()).checkedAt, first.checkedAt);
         assert.strictEqual(count(), 2);
         const manual = yield* Effect.all([read(env, true), read(env, true)], {
@@ -177,7 +177,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("OpenRouter credi
         });
         assert.strictEqual(count(), 4);
         assert.notStrictEqual(manual[0].checkedAt, first.checkedAt);
-        yield* TestClock.adjust("15 seconds");
+        yield* TestClock.adjust("5 minutes");
         yield* read();
         assert.strictEqual(count(), 6);
       }).pipe(Effect.provide(TestClock.layer())),
