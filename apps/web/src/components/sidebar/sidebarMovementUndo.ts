@@ -21,6 +21,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-undo";
 import {
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   sameThreadGroup,
   type ScopedThreadRef,
   type ThreadGroup,
@@ -263,12 +264,21 @@ export function captureShelfMovement(
   };
 }
 
-function writable(ref: ScopedThreadRef) {
+const changesPinOnly = ({ before, after }: Member) =>
+  matches(before, { ...after, pinned: before.pinned, pinOrderKey: before.pinOrderKey });
+
+const isPinStep = ({ action }: Step) =>
+  action === "pin" || action === "unpin" || action === "reorderPin";
+
+function writable(ref: ScopedThreadRef, pinOnly: boolean) {
   return (
     appAtomRegistry
       .get(environmentSummaries.connectedEnvironmentIdsAtom)
       .includes(ref.environmentId) &&
-    readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
+    readEnvironmentScope(
+      ref.environmentId,
+      pinOnly ? AuthPinsWriteScope : AuthOrchestrationOperateScope,
+    )
   );
 }
 
@@ -386,7 +396,7 @@ function restoreSteps(member: Member, activeKey: string | null): Step[] {
 
 // Dispatch directly through the same authorized atom commands, bypassing all recording hooks.
 async function dispatch(ref: ScopedThreadRef, step: Step) {
-  if (!writable(ref)) return false;
+  if (!writable(ref, isPinStep(step))) return false;
   const { environmentId, threadId } = ref;
   const target = { environmentId, input: { threadId } };
   const options = { reportFailure: false };
@@ -473,7 +483,7 @@ async function dispatch(ref: ScopedThreadRef, step: Step) {
 
 async function restoreMember(member: Member, sequence: number, reserved: () => Set<string>) {
   const { ref, before, after } = member;
-  if (!writable(ref)) return false;
+  if (!writable(ref, changesPinOnly(member))) return false;
   const live = await currentThread(member);
   if (
     !live ||

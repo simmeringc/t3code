@@ -662,24 +662,33 @@ describe("synchronized model preferences", () => {
     ).toEqual([]);
   });
 
-  it("migrates and updates server-backed sidebarProfiles without resurrecting cleared lists", () => {
+  it("keeps the newest synced sidebar copy, including a cleared one, when an older copy arrives late", () => {
     const profile = {
-      id: "game-dev",
-      name: "Game Dev",
-      color: "emerald" as const,
-      projectKeys: ["local:game"],
+      id: "system",
+      name: "System",
+      color: "amber" as const,
+      projectKeys: ["local:/ai"],
     };
-    expect(DEFAULT_SERVER_SETTINGS.sidebarProfiles).toBeNull();
-    const migrated = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
-      migrateSidebarProfiles: [profile],
+    const order = (updatedAt: number, projectKeys: string[]) => ({
+      syncedSidebarProjectOrder: { updatedAt, sortOrder: "manual" as const, projectKeys },
     });
-    expect(migrated.sidebarProfiles).toEqual([profile]);
-    const cleared = applyServerSettingsPatch(migrated, { sidebarProfiles: [] });
-    expect(cleared.sidebarProfiles).toEqual([]);
-    const afterLateMigration = applyServerSettingsPatch(cleared, {
-      migrateSidebarProfiles: [profile],
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      syncedSidebarProfiles: { updatedAt: 10, profiles: [profile] },
+      ...order(10, ["a", "b"]),
     });
-    expect(afterLateMigration.sidebarProfiles).toEqual([]);
+    expect(saved.sidebarProfiles).toEqual([profile]);
+    const cleared = applyServerSettingsPatch(saved, {
+      syncedSidebarProfiles: { updatedAt: 20, profiles: [] },
+      ...order(20, ["b"]),
+    });
+    const late = applyServerSettingsPatch(cleared, {
+      syncedSidebarProfiles: { updatedAt: 15, profiles: [profile] },
+      sidebarProfiles: [profile],
+      ...order(15, ["a", "b"]),
+    });
+    expect(late.syncedSidebarProfiles).toEqual({ updatedAt: 20, profiles: [] });
+    expect(late.sidebarProfiles).toEqual([]);
+    expect(late.syncedSidebarProjectOrder?.projectKeys).toEqual(["b"]);
   });
 
   it("unstars a favorite saved under an alias and stars it again by slug", () => {

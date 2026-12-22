@@ -84,6 +84,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
+  threadPinPermitted,
   threadTriagePermitted,
   useOrchestrationCommand,
 } from "../../state/use-orchestration-command";
@@ -840,7 +841,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ) {
         return false;
       }
-      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!threadPinPermitted(environmentId)) return false;
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
       void (
         activeThreadPinned ? confirmAndUnpinThread(activeThreadRef) : pinThread(activeThreadRef)

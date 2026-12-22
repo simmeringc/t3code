@@ -1,5 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@t3tools/contracts";
+import {
+  type AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
+  type ProjectIconOverride,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -16,7 +21,7 @@ import { useProjects, useServerConfigs } from "../state/entities";
 import { readEnvironment } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../state/session";
-import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { threadPinPermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 
 export type ProjectGroupUpdate = Partial<{
   title: string;
@@ -41,13 +46,21 @@ export function useProjectGroupUpdate() {
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     reportFailure: false,
   });
+  const updateProjectPin = useOrchestrationCommand(
+    projectEnvironment.update,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
 
   const updateProjectGroup = async <TMember extends ProjectGroupMember>(
     members: ReadonlyArray<TMember>,
     input: ProjectGroupUpdate | ((member: TMember) => ProjectGroupUpdate),
     failureTitle: string,
   ): Promise<AtomCommandResult<void, unknown>> => {
-    const denied = checkProjectAccess(members, failureTitle, m);
+    const pinOnly =
+      typeof input !== "function" && Object.keys(input).every((key) => key === "pinned");
+    const requiredScope = pinOnly ? AuthPinsWriteScope : AuthOrchestrationOperateScope;
+    const denied = checkProjectAccess(members, failureTitle, m, requiredScope);
     if (denied) return denied;
     const unavailable = members.find((member) => {
       const environment = readEnvironment(member.environmentId);
@@ -64,10 +77,10 @@ export function useProjectGroupUpdate() {
     }
     for (const member of members) {
       // Access can be revoked between writes.
-      const revoked = checkProjectAccess([member], failureTitle, m);
+      const revoked = checkProjectAccess([member], failureTitle, m, requiredScope);
       if (revoked) return revoked;
       const result = mapAtomCommandResult(
-        await updateProject({
+        await (pinOnly ? updateProjectPin : updateProject)({
           environmentId: member.environmentId,
           input: {
             projectId: member.id,
@@ -110,17 +123,14 @@ export function useProjectPin() {
   const environments = [...new Set(useProjects().map((project) => project.environmentId))].map(
     (environmentId) => ({ environmentId }),
   );
-  const operableEnvironmentIds = useEnvironmentsWithScope(
-    environments,
-    AuthOrchestrationOperateScope,
-  );
+  const pinnableEnvironmentIds = useEnvironmentsWithScope(environments, AuthPinsWriteScope);
   type PinnableGroup = {
     readonly memberProjects: ReadonlyArray<ProjectGroupMember>;
     readonly pinned: boolean;
   };
   const canPinProjectGroup = (group: PinnableGroup) =>
     canOrganizeProjectGroup(group.memberProjects) &&
-    group.memberProjects.every((member) => operableEnvironmentIds.has(member.environmentId));
+    group.memberProjects.every((member) => pinnableEnvironmentIds.has(member.environmentId));
   const setProjectGroupPinned = (group: PinnableGroup, pinned: boolean) => {
     void updateProjectGroup(
       group.memberProjects,
@@ -140,9 +150,10 @@ export function checkProjectAccess(
   members: ReadonlyArray<ProjectGroupMember>,
   failureTitle: string,
   m: M,
+  requiredScope: AuthEnvironmentScope = AuthOrchestrationOperateScope,
 ): AtomCommandResult<void, unknown> | null {
   const denied = members.find(
-    (member) => !readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope),
+    (member) => !readEnvironmentScope(member.environmentId, requiredScope),
   );
   return denied
     ? failWith(

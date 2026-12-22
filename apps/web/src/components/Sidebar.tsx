@@ -113,6 +113,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadGroup,
@@ -214,7 +215,11 @@ import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/pro
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
-import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  threadPinPermitted,
+  threadTriagePermitted,
+  useOrchestrationCommand,
+} from "../state/use-orchestration-command";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
@@ -241,6 +246,7 @@ import {
   buildSidebarThreadMenuItems,
   canMarkLatestRunUnread,
   joinMenuGroups,
+  isThreadPinAction,
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
@@ -557,12 +563,14 @@ function deriveSidebarReorderKeys(input: {
   readonly draggableThreadKeys: ReadonlySet<string>;
   readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
   readonly operableEnvironments: ReadonlySet<EnvironmentId>;
+  readonly pinnableEnvironments: ReadonlySet<EnvironmentId>;
 }) {
   if (!input.enabled) {
     return {
       pinnedKeysById: EMPTY_ORDER_KEYS,
       activeKeysById: EMPTY_ORDER_KEYS,
       reorderableKeys: EMPTY_REORDERABLE_KEYS,
+      pinnableKeys: EMPTY_REORDERABLE_KEYS,
     };
   }
   const pinnedKeysById = new Map(
@@ -579,13 +587,14 @@ function deriveSidebarReorderKeys(input: {
     activeKeysById.set(threadShellKey(thread), key);
   }
   const reorderableKeys = new Set<string>();
+  const pinnableKeys = new Set<string>();
   for (const key of input.draggableThreadKeys) {
     const thread = input.threadByKey.get(key);
-    if (thread && input.operableEnvironments.has(thread.environmentId)) {
-      reorderableKeys.add(key);
-    }
+    if (!thread) continue;
+    if (input.operableEnvironments.has(thread.environmentId)) reorderableKeys.add(key);
+    if (input.pinnableEnvironments.has(thread.environmentId)) pinnableKeys.add(key);
   }
-  return { pinnedKeysById, activeKeysById, reorderableKeys };
+  return { pinnedKeysById, activeKeysById, reorderableKeys, pinnableKeys };
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -1177,23 +1186,30 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
   };
 }
 
+type ThreadOperation = "operate" | "triage" | "pin";
+
+function threadOperationOf(action: string): ThreadOperation {
+  if (isThreadPinAction(action)) return "pin";
+  return isThreadTriageAction(action) ? "triage" : "operate";
+}
+
 function canOperateThreads(
   threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId">>,
-  triage = false,
+  operation: ThreadOperation = "operate",
 ): boolean {
-  return threads.every((thread) =>
-    triage
-      ? threadTriagePermitted(thread.environmentId)
-      : readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope),
-  );
+  return threads.every(({ environmentId }) => {
+    if (operation === "triage") return threadTriagePermitted(environmentId);
+    if (operation === "pin") return threadPinPermitted(environmentId);
+    return readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  });
 }
 
 function checkThreadOperations(
   threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId">>,
-  triage = false,
+  operation: ThreadOperation,
   m: M,
 ): boolean {
-  if (canOperateThreads(threads, triage)) return true;
+  if (canOperateThreads(threads, operation)) return true;
   toastManager.add({
     type: "error",
     title: m(msg("Thread action unavailable")),
@@ -2982,7 +2998,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const outline = outlinesById.get(outlineId);
     if (!outline) return;
     const targets = groupPinTargets(outline);
-    if (!checkThreadOperations(targets, undefined, messages)) return;
+    if (!checkThreadOperations(targets, "pin", messages)) return;
     const refs = targets.map((member) => scopeThreadRef(member.environmentId, member.id));
     if (outline.section === "pinned") {
       const confirmation = requestThreadGroupUnpinConfirmation(outline.group.name);
@@ -3288,21 +3304,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragState === null
       ? NO_DRAGGED_ORDER
       : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
+  const connectedEnvironmentRefs = connectedEnvironmentIds.map((environmentId) => ({
+    environmentId,
+  }));
   const operableEnvironments = useEnvironmentsWithScope(
-    connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
+    connectedEnvironmentRefs,
     AuthOrchestrationOperateScope,
   );
-  const { pinnedKeysById, activeKeysById, reorderableKeys } = deriveSidebarReorderKeys({
-    enabled: dragState !== null,
-    threads: listedThreads,
-    activeThreads,
-    visibleThreads,
-    workingShelfEnabled,
-    inboxReturnAt,
-    draggableThreadKeys,
-    threadByKey,
-    operableEnvironments,
-  });
+  const pinnableEnvironments = useEnvironmentsWithScope(
+    connectedEnvironmentRefs,
+    AuthPinsWriteScope,
+  );
+  const { pinnedKeysById, activeKeysById, reorderableKeys, pinnableKeys } =
+    deriveSidebarReorderKeys({
+      enabled: dragState !== null,
+      threads: listedThreads,
+      activeThreads,
+      visibleThreads,
+      workingShelfEnabled,
+      inboxReturnAt,
+      draggableThreadKeys,
+      threadByKey,
+      operableEnvironments,
+      pinnableEnvironments,
+    });
   const draggedKey = dragState?.activeKey;
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
@@ -3338,7 +3363,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         members: members.map(threadShellKey),
         target,
         keysById: pinned ? pinnedKeysById : activeKeysById,
-        reorderableKeys,
+        reorderableKeys: pinned ? pinnableKeys : reorderableKeys,
       });
       const thread = members[0];
       if (!assignments || !thread) return null;
@@ -3373,7 +3398,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       target,
       pinnedOrder: pinnedKeys,
       pinnedKeysById,
-      reorderableKeys,
+      reorderableKeys: target.section === "pinned" ? pinnableKeys : reorderableKeys,
       activeOrder: activeKeys,
       activeKeysById,
     });
@@ -3421,17 +3446,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           items: sidebarListItems,
           activationY: dragActivationY ?? null,
         });
-  const stillWritable = useStableCallback((thread: EnvironmentThreadShell) => {
-    const id = threadShellKey(thread);
-    const live = allThreadByKey.get(id);
-    return (
-      live?.projectId === thread.projectId &&
-      live.archivedAt == null &&
-      live.deletedAt == null &&
-      draggableThreadKeys.has(id) &&
-      canOperateThreads([live])
-    );
-  });
+  const stillWritable = useStableCallback(
+    (thread: EnvironmentThreadShell, operation: ThreadOperation = "operate") => {
+      const id = threadShellKey(thread);
+      const live = allThreadByKey.get(id);
+      return (
+        live?.projectId === thread.projectId &&
+        live.archivedAt == null &&
+        live.deletedAt == null &&
+        draggableThreadKeys.has(id) &&
+        canOperateThreads([live], operation)
+      );
+    },
+  );
   const commitDrop = (key: string, overId: string) => {
     if (optimisticDrop) return;
     const planned = planDrop(key, overId);
@@ -3457,6 +3484,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : plan.kind === "reorder-pinned" || plan.kind === "move-active"
           ? plan.assignments
           : [];
+    const changesPinsOnly = plan.kind === "pin" || plan.kind === "reorder-pinned";
+    const operation: ThreadOperation =
+      plan.kind === "settle" ? "triage" : changesPinsOnly && !group ? "pin" : "operate";
     const affected = Array.from(new Set([activeKey, ...assignments.map((a) => a.id)]), (id) =>
       allThreadByKey.get(id),
     );
@@ -3464,7 +3494,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       !affected.every(
         (t): t is EnvironmentThreadShell => !!t && draggableThreadKeys.has(threadShellKey(t)),
       ) ||
-      !checkThreadOperations(affected, plan.kind === "settle", messages)
+      !checkThreadOperations(affected, operation, messages)
     )
       return;
     const folder = target.section === "active" ? folderRows?.get(key) : undefined;
@@ -3608,7 +3638,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         plan.kind === "pin" ? plan.extraAssignments : plan.kind === "none" ? [] : plan.assignments;
       for (const assignment of keyWrites) {
         const thread = allThreadByKey.get(assignment.id)!;
-        if (folderRows && !stillWritable(thread)) {
+        if (folderRows && !stillWritable(thread, operation)) {
           recover(gt`Cannot finish reordering threads`);
           return;
         }
@@ -3749,7 +3779,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     selectedThreads: readonly EnvironmentThreadShell[],
     preset: Pick<SnoozePreset, "snoozedUntil">,
   ) => {
-    if (!checkThreadOperations(selectedThreads, true, messages)) return;
+    if (!checkThreadOperations(selectedThreads, "triage", messages)) return;
     const movement = createSidebarMovement("Snoozed");
     const coSnoozingKeys = new Set(selectedThreads.map(threadShellKey));
     clearSelection();
@@ -3865,26 +3895,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           joinMenuGroups([
             [
               ...(unpinMenuItem
-                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads) }]
+                ? [{ ...unpinMenuItem, disabled: !canOperateThreads(pinnedSelectedThreads, "pin") }]
                 : []),
               ...(canSnoozeSelection
                 ? [
                     {
                       id: "snooze",
                       label: gt`Snooze (${{ count }})`,
-                      disabled: !canOperateThreads(selectedThreads, true),
+                      disabled: !canOperateThreads(selectedThreads, "triage"),
                       children: [
                         ...snoozePresets.map((preset) => ({
                           id: `snooze:${preset.id}`,
                           label: preset.label,
                           detail: preset.whenLabel,
-                          disabled: !canOperateThreads(selectedThreads, true),
+                          disabled: !canOperateThreads(selectedThreads, "triage"),
                         })),
                         {
                           id: "snooze:custom",
                           label: gt`Custom…`,
                           separatorBefore: snoozePresets.length > 0,
-                          disabled: !canOperateThreads(selectedThreads, true),
+                          disabled: !canOperateThreads(selectedThreads, "triage"),
                         },
                       ],
                     },
@@ -3893,7 +3923,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {
                 id: "settle",
                 label: gt`Settle (${{ count: settlingThreads.length }})`,
-                disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
+                disabled:
+                  settlingThreads.length === 0 || !canOperateThreads(settlingThreads, "triage"),
               },
               ...(readToggle.targets.length > 0
                 ? [
@@ -3962,8 +3993,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 })
               : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
-      if (!checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value), messages))
-        return;
+      if (!checkThreadOperations(actionTargets, threadOperationOf(clicked.value), messages)) return;
       // Read again: a group can be renamed or removed while the menu is open.
       const joined = joinableGroups(selectedThreads)?.find(
         (g) => clicked.value === `group:${g.id}`,
@@ -4050,7 +4080,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             const thread = threadByKeyRef.current.get(threadKey);
             return thread ? [thread] : [];
           }),
-          undefined,
+          "operate",
           messages,
         )
       )
@@ -4192,6 +4222,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   AuthOrchestrationOperateScope,
                 ),
                 canTriage: threadTriagePermitted(threadRef.environmentId),
+                canPin: threadPinPermitted(threadRef.environmentId),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
@@ -4235,7 +4266,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (clicked._tag === "Failure" || clicked.value === null) return;
         if (
           threadActionRequiresOperate(clicked.value) &&
-          !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
+          !checkThreadOperations([thread], threadOperationOf(clicked.value), messages)
         )
           return;
         if (clicked.value === "move-up" || clicked.value === "move-down") {
@@ -5233,11 +5264,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           inProjectFolder={folder !== undefined}
                           tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
                           canEdit={canOperateThreads(outline.members)}
-                          canSettle={canOperateThreads(outline.members, true)}
+                          canSettle={canOperateThreads(outline.members, "triage")}
                           canPin={
                             pinTargets.length > 0 &&
                             pinTargets.every((member) => serverConfigs.has(member.environmentId)) &&
-                            canOperateThreads(pinTargets)
+                            canOperateThreads(pinTargets, "pin")
                           }
                           moveOptions={folder && folderRows ? groupMoveOptions : undefined}
                           onMoveGroup={moveRow}
@@ -5250,7 +5281,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           timestampFormat={timestampFormat}
                           onSnooze={(choice) => void snoozeThreads(outline.members, choice)}
                           onWake={() => {
-                            if (!checkThreadOperations(outline.members, true, messages)) return;
+                            if (!checkThreadOperations(outline.members, "triage", messages)) return;
                             runSidebarBatch("Woke", outline.members, (member, movement) =>
                               attemptUnsnooze(
                                 scopeThreadRef(member.environmentId, member.id),
@@ -5260,7 +5291,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }}
                           onToggle={() => toggleGroup(outline.collapseKey)}
                           onSettle={() => {
-                            if (!checkThreadOperations(outline.members, true, messages)) return;
+                            if (!checkThreadOperations(outline.members, "triage", messages)) return;
                             if (outline.section === "settled") {
                               runSidebarBatch("Reopened", outline.members, (member, movement) =>
                                 attemptUnsettle(
@@ -5305,7 +5336,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }}
                           onEdit={(kind) => {
                             const members = threadGroupEditTargets(threads, outline.group.id);
-                            if (!checkThreadOperations(members, undefined, messages)) return;
+                            if (!checkThreadOperations(members, "operate", messages)) return;
                             if (kind === "dissolve") {
                               const targets = readThreadShells().filter(
                                 (thread) => thread.group?.id === outline.group.id,

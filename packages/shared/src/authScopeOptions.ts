@@ -8,6 +8,7 @@ import {
   type AuthGrantScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPinsWriteScope,
   AuthPreviewOperateScope,
   AuthProvidersManageScope,
   AuthRelayReadScope,
@@ -35,6 +36,13 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
     scope: AuthOrchestrationOperateScope,
     title: msg("Operate tasks"),
     description: msg("Start, update, and stop tasks."),
+  },
+  {
+    scope: AuthPinsWriteScope,
+    title: msg("Change pins"),
+    description: msg(
+      "Pin, unpin, and reorder pinned threads and projects. Included in Operate tasks.",
+    ),
   },
   {
     scope: AuthSettingsWriteScope,

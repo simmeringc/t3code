@@ -20,6 +20,7 @@ import {
   AuthDiagnosticsReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPinsWriteScope,
   AuthPreviewOperateScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -30,6 +31,7 @@ import {
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
+  isPinOnlyRpc,
   RpcScopeAuthorization,
   WS_METHODS,
   WsRpcGroup,
@@ -400,7 +402,10 @@ export const layer = (
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
-    if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
+    const pinsAllowed = scopes.includes(AuthPinsWriteScope) && isPinOnlyRpc(rpc._tag, payload);
+    if (requiredScope !== undefined && !pinsAllowed) {
+      return Effect.fail(rpcAuthorizationError(requiredScope));
+    }
     return onAuthorized === undefined
       ? effect
       : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));

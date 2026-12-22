@@ -16,6 +16,7 @@ import {
   TurnItemId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPinsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
@@ -23,6 +24,7 @@ import {
   mcpClientScopes,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  RpcScopeAuthorization,
   RunId,
   WS_METHODS,
   WsRpcGroup,
@@ -181,6 +183,55 @@ describe("RPC scope middleware", () => {
     }),
   );
 });
+
+it.effect("lets a pins-only session change pins and nothing else", () =>
+  Effect.gen(function* () {
+    const authorize = (method: string, payload: unknown) => {
+      const rpc = WsRpcGroup.requests.get(method)!;
+      return Effect.gen(function* () {
+        const guard = yield* RpcScopeAuthorization;
+        return yield* guard(Effect.succeed("allowed" as never), {
+          rpc,
+          payload,
+        } as unknown as Parameters<typeof guard>[1]).pipe(
+          Effect.match({
+            onSuccess: () => "allowed",
+            onFailure: (error) => (error as { _tag: string })._tag,
+          }),
+        );
+      }).pipe(
+        Effect.provide(RpcAuthorization.layer([AuthOrchestrationReadScope, AuthPinsWriteScope])),
+      );
+    };
+    const commandId = CommandId.make("command");
+    const thread = { commandId, threadId: ThreadId.make("thread") };
+    const project = { type: "project.update", commandId, projectId: ProjectId.make("project") };
+    const dispatch = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const mutate = WS_METHODS.projectsMutate;
+
+    for (const [method, payload] of [
+      [dispatch, { ...thread, type: "thread.pin" }],
+      [dispatch, { ...thread, type: "thread.unpin" }],
+      [dispatch, { ...thread, type: "thread.pin.reorder", orderKey: "a" }],
+      [mutate, { ...project, pinned: true }],
+    ] as const) {
+      expect(yield* authorize(method, payload)).toBe("allowed");
+    }
+    for (const [method, payload] of [
+      [dispatch, { ...thread, type: "thread.settle" }],
+      [dispatch, { ...thread, type: "thread.active.reorder", orderKey: "a" }],
+      [mutate, project],
+      [mutate, { ...project, pinned: true, title: "Renamed" }],
+      [mutate, { ...project, pinned: true, workspaceRoot: "/elsewhere" }],
+      [mutate, { ...project, pinned: true, archived: true }],
+      [mutate, { ...project, type: "project.delete" }],
+      [WS_METHODS.serverUpdateSettings, { patch: { sidebarProfiles: [] } }],
+      [WS_METHODS.terminalWrite, { ...thread, type: "thread.pin" }],
+    ] as const) {
+      expect(yield* authorize(method, payload)).toBe("EnvironmentAuthorizationError");
+    }
+  }),
+);
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {

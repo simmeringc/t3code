@@ -17,6 +17,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -28,6 +29,7 @@ import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.sn
 import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
+  isThreadPinAction,
   isThreadTriageAction,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
@@ -44,7 +46,11 @@ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
-import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  threadPinPermitted,
+  threadTriagePermitted,
+  useOrchestrationCommand,
+} from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
@@ -153,6 +159,7 @@ export function useThreadActionMenu(input: {
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         canTriage: threadTriagePermitted(threadRef.environmentId),
+        canPin: threadPinPermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
         // With Labs off, an open window still offers its way back.
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -189,7 +196,10 @@ export function useThreadActionMenu(input: {
         threadActionRequiresOperate(action) &&
         !(isThreadTriageAction(action)
           ? threadTriagePermitted(threadRef.environmentId)
-          : readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope))
+          : readEnvironmentScope(
+              threadRef.environmentId,
+              isThreadPinAction(action) ? AuthPinsWriteScope : AuthOrchestrationOperateScope,
+            ))
       ) {
         failureToast(
           m(msg("Thread action unavailable")),

@@ -107,6 +107,8 @@ export interface ThreadActionMenuState {
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
+  /** Pin and unpin stay available to a connection paired with pins only. */
+  readonly canPin?: boolean;
   readonly canFind?: boolean;
   /** Labs pop-out windows are on, or the thread has a window to return from. */
   readonly canPopout?: boolean;
@@ -206,6 +208,10 @@ export function isThreadTriageAction(action: string): boolean {
     action === "unsnooze" ||
     action.startsWith("snooze:")
   );
+}
+
+export function isThreadPinAction(action: string): boolean {
+  return action === "pin" || action === "unpin";
 }
 
 /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
@@ -349,10 +355,13 @@ function submenuOrSingle(
 function lockForReadOnly(
   items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
   canTriage: boolean,
+  canPin: boolean,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   return items.map((item) => {
     const locked =
-      threadActionRequiresOperate(item.id) && !(canTriage && isThreadTriageAction(item.id));
+      threadActionRequiresOperate(item.id) &&
+      !(canTriage && isThreadTriageAction(item.id)) &&
+      !(canPin && isThreadPinAction(item.id));
     if (locked) {
       return {
         ...item,
@@ -363,7 +372,7 @@ function lockForReadOnly(
       };
     }
     if (!item.children) return item;
-    const children = lockForReadOnly(item.children, canTriage);
+    const children = lockForReadOnly(item.children, canTriage, canPin);
     return children.every((child) => child.disabled)
       ? { ...item, disabled: true, children }
       : { ...item, children };
@@ -546,7 +555,9 @@ export function buildSidebarThreadMenuItems(
     ],
   ]);
   const items = withShortcutDetails(groupedItems, state.shortcutLabel);
-  return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+  return state.canOperate
+    ? items
+    : lockForReadOnly(items, state.canTriage === true, state.canPin === true);
 }
 
 export function buildThreadActionMenuItems(
@@ -724,5 +735,7 @@ export function buildThreadActionMenuItems(
     },
   ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);
-  return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+  return state.canOperate
+    ? items
+    : lockForReadOnly(items, state.canTriage === true, state.canPin === true);
 }

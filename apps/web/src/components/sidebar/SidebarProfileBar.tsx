@@ -5,11 +5,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import {
-  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
-  type EnvironmentId,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import { SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS, type SidebarProfile } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, LayersIcon, PlusIcon, SettingsIcon, Trash2Icon } from "lucide-react";
@@ -46,7 +42,6 @@ import {
   type ProfileBadge,
   getActiveSidebarProfile,
   getSidebarProfiles,
-  useCanEditSidebarProfile,
 } from "~/sidebarProfilesStore";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -138,20 +133,6 @@ export function selectSidebarProfile(profileId: string | null): void {
   }
   setActiveSidebarProfileId(profileId);
   useUiStateStore.getState().setSidebarProjectScopeKeys(profile?.projectKeys ?? []);
-}
-
-function buildProjectKeyEnvironments(
-  scopeGroups: readonly SidebarProjectSnapshot[],
-): ReadonlyMap<string, ReadonlySet<EnvironmentId>> {
-  const map = new Map<string, Set<EnvironmentId>>();
-  for (const group of scopeGroups) {
-    const envs = map.get(group.projectKey) ?? new Set<EnvironmentId>();
-    for (const ref of group.memberProjectRefs) {
-      envs.add(ref.environmentId);
-    }
-    map.set(group.projectKey, envs);
-  }
-  return map;
 }
 
 type ProfileHud = {
@@ -381,9 +362,7 @@ export function SidebarProfileBar({
         className="text-muted-foreground"
         onClick={(anchor) => {
           // Starting from "All projects" with a filter applied turns that filter into the profile.
-          const profile = createSidebarProfile(activeProfileId === null ? projectScopeKeys : [], {
-            projectKeyEnvironments: buildProjectKeyEnvironments(scopeGroups),
-          });
+          const profile = createSidebarProfile(activeProfileId === null ? projectScopeKeys : []);
           onSetProjectScopeKeys(profile.projectKeys);
           showHud(profile);
           openEditor(profile.id, anchor);
@@ -1054,11 +1033,9 @@ function ProfileEditor(
   const gt = useGT();
   const messages = useMessages();
   const { profile } = props;
-  const canEdit = useCanEditSidebarProfile(profile.id);
   const [name, setName] = useState(profile.name);
 
   const commitName = () => {
-    if (!canEdit) return;
     const trimmed = name.trim();
     if (trimmed) updateSidebarProfile(profile.id, { name: trimmed });
     setName(trimmed || profile.name);
@@ -1068,11 +1045,7 @@ function ProfileEditor(
     const projectKeys = profile.projectKeys.includes(key)
       ? profile.projectKeys.filter((candidate) => candidate !== key)
       : [...profile.projectKeys, key];
-    updateSidebarProfile(
-      profile.id,
-      { projectKeys },
-      { projectKeyEnvironments: buildProjectKeyEnvironments(props.scopeGroups) },
-    );
+    updateSidebarProfile(profile.id, { projectKeys });
     if (props.isActive) props.onSetProjectScopeKeys(projectKeys);
   };
 
@@ -1082,8 +1055,7 @@ function ProfileEditor(
         size="compact"
         aria-label={gt`Profile name`}
         value={name}
-        disabled={!canEdit}
-        autoFocus={canEdit}
+        autoFocus
         onChange={(event) => setName(event.currentTarget.value)}
         onBlur={commitName}
         onKeyDown={(event) => {
@@ -1099,12 +1071,11 @@ function ProfileEditor(
             key={entry.value}
             type="button"
             role="radio"
-            disabled={!canEdit}
             aria-checked={profile.color === entry.value}
             aria-label={messages(entry.label)}
             onClick={() => updateSidebarProfile(profile.id, { color: entry.value })}
             className={cn(
-              "grid size-4 place-items-center rounded-full text-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
+              "grid size-4 place-items-center rounded-full text-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               entry.swatchClassName,
             )}
           >
@@ -1114,17 +1085,11 @@ function ProfileEditor(
           </button>
         ))}
       </div>
-      {!canEdit && (
-        <p className="text-xs text-muted-foreground">
-          {gt`Managed by a read-only environment; rename and delete are unavailable.`}
-        </p>
-      )}
       <ProfileProjectList {...props} onToggle={toggleProject} />
       <div className="flex items-center justify-between">
         <Button
           size="sm"
           variant="ghost-destructive"
-          disabled={!canEdit}
           onClick={() => {
             deleteSidebarProfile(profile.id);
             if (props.isActive) props.onSetProjectScopeKeys([]);

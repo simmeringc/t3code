@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   EnvironmentAuthorizationError,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -22,6 +23,11 @@ const ORCHESTRATION_OPERATE_DENIED_MESSAGE = msg(
 // Module scope: React Compiler cannot reorder an inline arrow used as a parameter default.
 function hasLiveOperateGrant(environmentId: EnvironmentId): boolean {
   return readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+}
+
+/** The check for pin, unpin and pin reorder, which a pins-only connection may also run. */
+export function threadPinPermitted(environmentId: EnvironmentId): boolean {
+  return readEnvironmentScope(environmentId, AuthPinsWriteScope);
 }
 
 /**

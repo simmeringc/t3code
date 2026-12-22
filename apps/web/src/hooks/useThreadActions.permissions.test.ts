@@ -1,10 +1,12 @@
 import {
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentId,
   ProjectId,
   ThreadId,
   type ScopedThreadRef,
+  sessionGrantsScope,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -81,8 +83,14 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("../state/session", () => ({
   environmentSession: { sessionStateAtom: "session" },
-  readEnvironmentScope: (environmentId: string, scope: string) =>
-    state.scopes.get(environmentId)?.has(scope) === true,
+  readEnvironmentScope: (environmentId: string, scope: AuthEnvironmentScope) =>
+    sessionGrantsScope(
+      {
+        authenticated: true,
+        permissions: [...(state.scopes.get(environmentId) ?? [])] as AuthEnvironmentScope[],
+      },
+      scope,
+    ),
   readEnvironmentScopeDenied: (environmentId: string, scope: string) =>
     state.scopes.get(environmentId)?.has(scope) !== true,
 }));

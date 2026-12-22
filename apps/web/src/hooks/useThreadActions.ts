@@ -17,7 +17,9 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
@@ -89,7 +91,11 @@ import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
-import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  threadPinPermitted,
+  threadTriagePermitted,
+  useOrchestrationCommand,
+} from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
@@ -345,14 +351,18 @@ export function canTurnThreadIntoProject(threadRef: ScopedThreadRef): boolean {
   return project !== null && isScratchProject(project, config.scratchWorkspaceRoot);
 }
 
-function threadOperationFailure(target: ScopedThreadRef, m: M) {
-  return readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+function threadOperationFailure(
+  target: ScopedThreadRef,
+  m: M,
+  requiredScope: AuthEnvironmentScope = AuthOrchestrationOperateScope,
+) {
+  return readEnvironmentScope(target.environmentId, requiredScope)
     ? null
     : AsyncResult.failure(
         Cause.fail(
           new EnvironmentAuthorizationError({
             message: m(msg("This connection cannot change threads.")),
-            requiredScope: AuthOrchestrationOperateScope,
+            requiredScope,
           }),
         ),
       );
@@ -380,18 +390,24 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
-  const pinThreadMutation = useOrchestrationCommand(threadEnvironment.pin, {
-    reportFailure: false,
-  });
-  const unpinThreadMutation = useOrchestrationCommand(threadEnvironment.unpin, {
-    reportFailure: false,
-  });
+  const pinThreadMutation = useOrchestrationCommand(
+    threadEnvironment.pin,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
+  const unpinThreadMutation = useOrchestrationCommand(
+    threadEnvironment.unpin,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
     reportFailure: false,
   });
-  const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
-    reportFailure: false,
-  });
+  const reorderPinnedThreadMutation = useOrchestrationCommand(
+    threadEnvironment.reorderPin,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
   const reorderActiveThreadMutation = useOrchestrationCommand(threadEnvironment.reorderActive, {
     reportFailure: false,
   });
@@ -1142,7 +1158,7 @@ export function useThreadActions() {
     confirmation?: ReturnType<typeof requestUnpinConfirmation>,
     movement?: SidebarMovement,
   ) => {
-    const permissionFailure = threadOperationFailure(target, m);
+    const permissionFailure = threadOperationFailure(target, m, AuthPinsWriteScope);
     if (permissionFailure) return permissionFailure;
     const title = resolveThreadTarget(target)?.thread.title;
     const confirmationResult = await (confirmation ??

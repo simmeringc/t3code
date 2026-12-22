@@ -446,6 +446,20 @@ export const SidebarProfile = Schema.Struct({
 });
 export type SidebarProfile = typeof SidebarProfile.Type;
 
+/** `updatedAt` is epoch milliseconds. Every connected environment keeps a copy; the newest wins. */
+export const SyncedSidebarProfiles = Schema.Struct({
+  updatedAt: Schema.Finite,
+  profiles: Schema.Array(SidebarProfile),
+});
+export type SyncedSidebarProfiles = typeof SyncedSidebarProfiles.Type;
+
+export const SyncedSidebarProjectOrder = Schema.Struct({
+  updatedAt: Schema.Finite,
+  sortOrder: SidebarProjectSortOrder,
+  projectKeys: Schema.Array(TrimmedNonEmptyString),
+});
+export type SyncedSidebarProjectOrder = typeof SyncedSidebarProjectOrder.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -674,6 +688,8 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarManualProjectOrder: Schema.NullOr(Schema.Array(TrimmedNonEmptyString)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // Zero means never synced. Covers the sort order and the manual order.
+  sidebarProjectOrderUpdatedAt: Schema.Finite.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   sidebarPersistentMovementUndo: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -681,6 +697,7 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarProfiles: Schema.Array(SidebarProfile).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  sidebarProfilesUpdatedAt: Schema.Finite.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   sidebarThreadSortOrder: SidebarThreadSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_SORT_ORDER)),
   ),
@@ -1547,7 +1564,14 @@ export const ServerSettings = Schema.Struct({
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // Mirrors syncedSidebarProfiles for builds that predate it.
   sidebarProfiles: Schema.NullOr(Schema.Array(SidebarProfile)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  syncedSidebarProfiles: Schema.NullOr(SyncedSidebarProfiles).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  syncedSidebarProjectOrder: Schema.NullOr(SyncedSidebarProjectOrder).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -2348,7 +2372,9 @@ export const ServerSettingsPatch = Schema.Struct({
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
   sidebarProfiles: Schema.optionalKey(Schema.Array(SidebarProfile)),
-  migrateSidebarProfiles: Schema.optionalKey(Schema.Array(SidebarProfile)),
+  // Kept only when newer than the saved copy.
+  syncedSidebarProfiles: Schema.optionalKey(SyncedSidebarProfiles),
+  syncedSidebarProjectOrder: Schema.optionalKey(SyncedSidebarProjectOrder),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({
