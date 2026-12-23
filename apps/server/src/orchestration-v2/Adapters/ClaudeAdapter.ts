@@ -385,6 +385,17 @@ function validAutoCompactThreshold(
     : undefined;
 }
 
+/** The live session's answer replaces the one derived from settings; null means it never compacts. */
+function withLiveAutoCompactThreshold(
+  usage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>,
+  liveThreshold: number | null | undefined,
+): NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]> {
+  if (liveThreshold === undefined) return usage;
+  const { autoCompactThreshold: _configured, ...measured } = usage;
+  const threshold = validAutoCompactThreshold(liveThreshold ?? undefined, usage.maxTokens ?? null);
+  return threshold === undefined ? measured : { ...measured, autoCompactThreshold: threshold };
+}
+
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
   const windowTokens = Number(autoCompactWindow);
   return windowTokens > 0 && (maxTokens === null || windowTokens < maxTokens)
@@ -7058,9 +7069,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         // The title T3 last applied to each native session, so a turn renames it only when the
         // thread title changed. A native `/rename` T3 never applied survives later turns.
         const appliedSessionTitles = new Map<string, string>();
-        // Claude's compaction point for sessions with no window configured, read from the live
-        // session once per turn. Only background compaction uses it: token usage leaves it out.
-        const autoCompactThresholds = new Map<string, number>();
+        // Claude's compaction point, read from the live session once per turn. A running process
+        // can keep a window its settings files no longer name. Null means auto-compaction is off.
+        const autoCompactThresholds = new Map<string, number | null>();
         const autoCompactThresholdReads = new WeakSet<ActiveClaudeTurnContext>();
         const goalCheckedTurns = new Set<string>();
         // Background subagents can finish after root settlement; retain their registry for wake evidence and hydration.
@@ -7664,15 +7675,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   context.autoCompactWindow,
                   context.streamUsage?.requestedAt,
                 );
-          const cachedThreshold = validAutoCompactThreshold(
+          const tokenUsage = withLiveAutoCompactThreshold(
+            baseTokenUsage,
             autoCompactThresholds.get(context.nativeThreadId),
-            maxTokens,
           );
-          const tokenUsage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]> =
-            "autoCompactThreshold" in baseTokenUsage || cachedThreshold === undefined
-              ? baseTokenUsage
-              : { ...baseTokenUsage, autoCompactThreshold: cachedThreshold };
-          if ("inputTokens" in tokenUsage && tokenUsage.inputTokens !== undefined) {
+          if (tokenUsage.inputTokens !== undefined) {
             if (tokenUsage.inputTokens <= 0) return;
             context.compactionTokens = undefined;
             // The adopted summary and its replayed tail can already exceed the trigger.
@@ -7683,7 +7690,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (
                 shouldPrepareBackgroundCompaction(
                   tokenUsage,
-                  autoCompactThresholds.get(context.nativeThreadId),
+                  autoCompactThresholds.get(context.nativeThreadId) ?? undefined,
                   adoptedCompaction.inputTokens,
                 )
               )
@@ -7718,7 +7725,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           context.lastTokenUsage = tokenUsage;
           yield* emitTurnTokenUsage(tokenUsage);
           // Marked before any await, so concurrent usage updates start one read.
-          if (!("autoCompactThreshold" in tokenUsage) && !autoCompactThresholdReads.has(context)) {
+          if (!autoCompactThresholdReads.has(context)) {
             autoCompactThresholdReads.add(context);
             const live = yield* Ref.get(queryContext);
             const nativeThreadId = context.nativeThreadId;
@@ -7741,23 +7748,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     ) {
                       return yield* Effect.fail("stale");
                     }
-                    if (threshold === undefined) autoCompactThresholds.delete(nativeThreadId);
-                    else autoCompactThresholds.set(nativeThreadId, threshold);
+                    const liveThreshold = threshold ?? null;
+                    autoCompactThresholds.set(nativeThreadId, liveThreshold);
                     const latestUsage = context.lastTokenUsage;
-                    const resolvedThreshold = validAutoCompactThreshold(
-                      threshold,
-                      latestUsage?.maxTokens ?? null,
-                    );
+                    if (latestUsage === undefined) return;
+                    const updatedUsage = withLiveAutoCompactThreshold(latestUsage, liveThreshold);
                     if (
-                      resolvedThreshold !== undefined &&
-                      latestUsage !== undefined &&
-                      latestUsage.autoCompactThreshold !== resolvedThreshold &&
+                      updatedUsage.autoCompactThreshold !== latestUsage.autoCompactThreshold &&
                       (yield* Ref.get(activeTurn)) === context
                     ) {
-                      const updatedUsage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]> = {
-                        ...latestUsage,
-                        autoCompactThreshold: resolvedThreshold,
-                      };
                       context.lastTokenUsage = updatedUsage;
                       yield* emitTurnTokenUsage(updatedUsage);
                     }
@@ -17451,7 +17450,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           compactionThreshold: (nativeThreadId: string) =>
             backgroundCompactionEnabled.pipe(
               Effect.map((enabled) =>
-                enabled ? autoCompactThresholds.get(nativeThreadId) : undefined,
+                enabled ? (autoCompactThresholds.get(nativeThreadId) ?? undefined) : undefined,
               ),
             ),
           steerTurn,

@@ -20,6 +20,7 @@ export const ThreadContextSummaryEntry = Schema.Struct({
   modelSelection: ModelSelection,
   contextUsage: Schema.NullOr(ThreadTokenUsageSnapshot),
   compactionCount: Schema.optional(NonNegativeInt),
+  compacting: Schema.optional(Schema.Boolean),
   latestCompactionBeforeTokens: Schema.optional(Schema.NullOr(NonNegativeInt)),
   latestCompactionAfterTokens: Schema.optional(Schema.NullOr(NonNegativeInt)),
   updatedAt: IsoDateTime,

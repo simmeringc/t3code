@@ -168,6 +168,21 @@ describe("summarizeThreadContextRecords", () => {
     };
 
     const summary = summarizeThreadContextRecords(records);
+    const compactingAgain = summarizeThreadContextRecords({
+      ...records,
+      compactions: [
+        ...(records.compactions ?? []),
+        {
+          running: true,
+          providerThreadId: PROVIDER_THREAD_NEW,
+          beforeTokenCount: null,
+          afterTokenCount: null,
+          updatedAt: "2026-12-17T09:59:30.000Z",
+        },
+      ],
+    });
+    expect(compactingAgain).toEqual({ ...summary, compacting: true });
+    expect(summary.compacting).toBe(false);
     expect(summary.compactionCount).toBe(1);
     expect(summary.latestCompactionBeforeTokens).toBe(320_000);
     expect(summary.latestCompactionAfterTokens).toBe(48_000);

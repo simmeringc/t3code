@@ -13,8 +13,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   compactContextModelLabel,
   compactionSummaryFromContextSummary,
-  contextBarTone,
   partitionContextSubagents,
+  resolveContextMeter,
   resolveContextModelDisplay,
   resolvePendingHandoffPreview,
   snapshotFromContextSummary,
@@ -124,12 +124,35 @@ describe("ThreadDetailsContextSection.logic", () => {
     expect(compactContextModelLabel("Grok 4.7")).toBe("Grok 4.7");
   });
 
-  it("escalates bar tone at 80%, 90%, and approaching auto-compaction", () => {
-    expect(contextBarTone(45, 75)).toBeNull();
-    expect(contextBarTone(72, 75)).toBe("warning");
-    expect(contextBarTone(80, null)).toBe("warning");
-    expect(contextBarTone(90, null)).toBe("error");
-    expect(contextBarTone(null, null)).toBeNull();
+  it("measures use against the compaction point and falls back to the model window", () => {
+    const meter = (
+      usedTokens: number,
+      maxTokens: number | null,
+      autoCompactThreshold: number | null,
+    ) => resolveContextMeter({ usedTokens, maxTokens, autoCompactThreshold });
+
+    expect(meter(283_500, 1_000_000, 567_000)).toMatchObject({
+      limitTokens: 567_000,
+      usedPercentOfLimit: 50,
+      tone: null,
+    });
+    expect(meter(283_500, 1_000_000, 567_000).fill).toBeCloseTo(28.35);
+    expect(meter(283_500, 1_000_000, 567_000).tick).toBeCloseTo(56.7);
+    expect(meter(460_000, 1_000_000, 567_000).tone).toBe("warning");
+    expect(meter(515_000, 1_000_000, 567_000).tone).toBe("error");
+    expect(meter(515_000, 1_000_000, 967_000).tone).toBeNull();
+    expect(meter(200_000, 400_000, null)).toMatchObject({
+      limitTokens: 400_000,
+      compactsAt: null,
+      usedPercentOfLimit: 50,
+      tick: null,
+    });
+    expect(meter(50_000, null, 100_000)).toMatchObject({
+      limitTokens: 100_000,
+      fill: 50,
+      tick: null,
+    });
+    expect(meter(50_000, null, null)).toMatchObject({ limitTokens: null, fill: null, tone: null });
   });
 
   it("partitions active/waiting/parked subagents from settled previous subagents", () => {
@@ -215,7 +238,29 @@ describe("ThreadDetailsContextSection.logic", () => {
   it("counts completed compactions on the active provider thread and extracts last before/after tokens", () => {
     const activePt = ProviderThreadId.make("pt-active");
     const retiredPt = ProviderThreadId.make("pt-retired");
+    const runs = [{ id: RunId.make("run-1"), status: "running" }] as never;
+    const compacting = {
+      item: {
+        type: "compaction",
+        status: "running",
+        runId: RunId.make("run-1"),
+        providerThreadId: activePt,
+      },
+    } as never;
+    const thread = { activeProviderThreadId: activePt } as never;
+    expect(
+      summarizeThreadCompactions({ thread, runs, visibleTurnItems: [compacting] }).compacting,
+    ).toBe(true);
+    expect(
+      summarizeThreadCompactions({
+        thread,
+        runs: [{ id: RunId.make("run-1"), status: "failed" }] as never,
+        visibleTurnItems: [compacting],
+      }).compacting,
+    ).toBe(false);
+
     const summary = summarizeThreadCompactions({
+      runs,
       thread: { activeProviderThreadId: activePt } as never,
       visibleTurnItems: [
         {
@@ -264,6 +309,7 @@ describe("ThreadDetailsContextSection.logic", () => {
         },
       ] as never,
     });
+    expect(summary.compacting).toBe(false);
     expect(summary.count).toBe(2);
     expect(summary.totalCount).toBe(3);
     expect(summary.latestBeforeTokens).toBe(850_000);
@@ -289,6 +335,7 @@ describe("ThreadDetailsContextSection.logic", () => {
     ).toEqual({
       count: 0,
       totalCount: 0,
+      compacting: false,
       latestBeforeTokens: null,
       latestAfterTokens: null,
       latestAt: null,
@@ -311,6 +358,7 @@ describe("ThreadDetailsContextSection.logic", () => {
     ).toEqual({
       count: 2,
       totalCount: 2,
+      compacting: false,
       latestBeforeTokens: 320_000,
       latestAfterTokens: 48_000,
       latestAt: "2026-12-17T10:00:00.000Z",

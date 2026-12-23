@@ -54,12 +54,11 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AgentElapsed } from "./AgentElapsed";
 import { HiddenThreadContext } from "./backgroundThread";
-import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   compactionSummaryFromContextSummary,
-  contextBarTone,
   partitionContextSubagents,
+  resolveContextMeter,
   resolveContextModelDisplay,
   resolvePendingHandoffPreview,
   snapshotFromContextSummary,
@@ -95,10 +94,10 @@ function formatFraction(
 ): string {
   if (!usage) return emptyLabel;
   const used = formatContextWindowTokens(usage.usedTokens, locale);
-  if (usage.maxTokens != null && usage.maxTokens > 0) {
-    return `${used} / ${formatContextWindowTokens(usage.maxTokens, locale)}`;
-  }
-  return used;
+  const { limitTokens } = resolveContextMeter(usage);
+  return limitTokens === null
+    ? used
+    : `${used} / ${formatContextWindowTokens(limitTokens, locale)}`;
 }
 
 function useActiveSubagentContextPolling(enabled: boolean, refresh: () => void) {
@@ -146,14 +145,8 @@ function ContextTooltipBreakdown({
   readonly footerHint?: string | null;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const locale = useFormattingLocale();
-  const maxTokens =
-    usage && usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
-  const usedPercent =
-    usage && maxTokens !== null && usage.usedPercentage !== null
-      ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
-      : null;
+  const { limitTokens, maxTokens, compactsAt, usedPercentOfLimit } = resolveContextMeter(usage);
   const usedTokens = usage ? formatContextWindowTokens(usage.usedTokens, locale) : null;
   const inputTokens = usage?.inputTokens ?? null;
   const cachedInputTokens = usage?.cachedInputTokens ?? null;
@@ -164,9 +157,12 @@ function ContextTooltipBreakdown({
   const outputTokens = usage?.outputTokens ?? null;
   const reasoningOutputTokens = usage?.reasoningOutputTokens ?? null;
   const totalProcessedTokens = usage?.totalProcessedTokens ?? null;
-  const threshold = usage?.autoCompactThreshold ?? null;
-  const tokensUntilCompact =
-    usage && threshold !== null && threshold > 0 ? threshold - usage.usedTokens : null;
+  const tokensUntilCompact = usage && compactsAt !== null ? compactsAt - usage.usedTokens : null;
+  const canRaiseLimit =
+    modelDisplay.driver === "claudeAgent" &&
+    compactsAt !== null &&
+    maxTokens !== null &&
+    compactsAt < maxTokens * 0.9;
   const modelTitle = [modelDisplay.fullLabel, modelDisplay.effortLabel]
     .filter((part): part is string => part !== null && part.length > 0)
     .join(" · ");
@@ -197,13 +193,27 @@ function ContextTooltipBreakdown({
         {usage ? (
           <>
             <span className="text-foreground">
-              {usedPercent !== null
-                ? gt`Context: ${{ used: usedPercent }}% used`
+              {usedPercentOfLimit !== null
+                ? gt`Context: ${{ used: usedPercentOfLimit }}% used`
                 : gt`Context: ${{ usedTokens: usedTokens ?? "" }} tokens used`}
             </span>
-            {maxTokens !== null ? (
+            {limitTokens !== null ? (
               <span className="text-muted-foreground">
-                {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+                {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: limitTokens.toLocaleString(locale) }} tokens`}
+              </span>
+            ) : null}
+            {compactsAt !== null ? (
+              <span className="text-muted-foreground">
+                {tokensUntilCompact !== null && tokensUntilCompact > 0
+                  ? gt`Compacts at about ${{ limit: formatContextWindowTokens(compactsAt, locale) }} (${{ left: formatContextWindowTokens(tokensUntilCompact, locale) }} left)`
+                  : gt`Compacts at about ${{ limit: formatContextWindowTokens(compactsAt, locale) }}`}
+              </span>
+            ) : null}
+            {compactsAt !== null && maxTokens !== null ? (
+              <span className="text-muted-foreground">
+                {canRaiseLimit
+                  ? gt`Model max: ${{ max: formatContextWindowTokens(maxTokens, locale) }} (raise with /autocompact)`
+                  : gt`Model max: ${{ max: formatContextWindowTokens(maxTokens, locale) }}`}
               </span>
             ) : null}
             {inputTokens !== null ? (
@@ -225,13 +235,6 @@ function ContextTooltipBreakdown({
             {totalProcessedTokens !== null && totalProcessedTokens > usage.usedTokens ? (
               <span className="text-muted-foreground">
                 {gt`Total processed: ${{ tokens: formatContextWindowTokens(totalProcessedTokens, locale) }}`}
-              </span>
-            ) : null}
-            {threshold !== null && threshold > 0 ? (
-              <span className="text-muted-foreground">
-                {tokensUntilCompact !== null && tokensUntilCompact > 0
-                  ? `${formatContextWindowCompactionMessage(threshold, m, locale)} (${gt`${{ left: formatContextWindowTokens(tokensUntilCompact, locale) }} left`})`
-                  : formatContextWindowCompactionMessage(threshold, m, locale)}
               </span>
             ) : null}
           </>
@@ -294,7 +297,21 @@ function ContextBarTrack({
     tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : undefined;
 
   return (
-    <span className="relative block h-[3px] w-full min-w-8 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+    <span
+      className={cn(
+        "relative block h-[3px] w-full min-w-8 rounded-full forced-colors:outline",
+        tick === null
+          ? "bg-muted-foreground/30 dark:bg-muted-foreground/20"
+          : "bg-muted-foreground/12 dark:bg-muted-foreground/8",
+      )}
+    >
+      {tick !== null ? (
+        <span
+          aria-hidden
+          className="absolute inset-y-0 start-0 rounded-s-full bg-muted-foreground/30 dark:bg-muted-foreground/25"
+          style={{ width: `${tick}%` }}
+        />
+      ) : null}
       {fill !== null && fill > 0 ? (
         <span
           aria-hidden
@@ -328,42 +345,29 @@ function ContextBarTrack({
   );
 }
 
-function resolveMeterMetrics(usage: ContextWindowSnapshot | null) {
-  const maxTokens =
-    usage && usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
-  const fill =
-    usage && maxTokens !== null && usage.usedPercentage !== null
-      ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
-      : null;
-  const threshold = usage?.autoCompactThreshold ?? null;
-  const tick =
-    maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
-      ? (threshold / maxTokens) * 100
-      : null;
-  const tone: UsageTone = contextBarTone(fill, tick);
-  return { fill, tick, tone };
-}
-
 function MainContextRow({
   modelDisplay,
   usage,
   compactionCount = 0,
+  compacting = false,
   striped = false,
   tooltip,
 }: {
   readonly modelDisplay: ContextModelDisplay;
   readonly usage: ContextWindowSnapshot | null;
   readonly compactionCount?: number;
+  readonly compacting?: boolean;
   readonly striped?: boolean;
   readonly tooltip: ReactNode;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const { fill, tick, tone } = resolveMeterMetrics(usage);
-  const value = formatFraction(usage, locale, "-");
+  const { fill, tick, tone: usageTone, usedPercentOfLimit } = resolveContextMeter(usage);
+  const tone = compacting ? null : usageTone;
+  const value = compacting ? gt`Compacting…` : formatFraction(usage, locale, "-");
   const baseAriaValue =
-    fill !== null
-      ? gt`${{ used: fill }}% used, ${{ value }}`
+    usedPercentOfLimit !== null
+      ? gt`${{ used: usedPercentOfLimit }}% used, ${{ value }}`
       : usage !== null
         ? gt`${{ value }} tokens used`
         : gt`Waiting for context usage`;
@@ -410,7 +414,7 @@ function MainContextRow({
                 ? "text-error-foreground"
                 : tone === "warning"
                   ? "text-warning-foreground"
-                  : usage === null || striped
+                  : usage === null || striped || compacting
                     ? "text-muted-foreground"
                     : "text-foreground/80",
             )}
@@ -452,9 +456,11 @@ function SubagentContextRow({
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
-  const { fill, tick, tone } = resolveMeterMetrics(usage);
-  const value = formatFraction(usage, locale, "-");
   const compactionCount = compactions?.count ?? 0;
+  const compacting = item.isActive && compactions?.compacting === true;
+  const { fill, tick, tone: usageTone, usedPercentOfLimit } = resolveContextMeter(usage);
+  const tone = compacting ? null : usageTone;
+  const value = compacting ? gt`Compacting…` : formatFraction(usage, locale, "-");
   const hasElapsed =
     !item.isFailed && !item.parked && deriveSubagentElapsedMs(item.timing, 0) !== null;
   const statusLabel = threadRelationshipStatusLabel(item.displayStatus, m);
@@ -463,8 +469,8 @@ function SubagentContextRow({
     ? "group-hover/ctx-agent:opacity-0 group-focus-within/ctx-agent:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0"
     : "";
   const baseAriaValue =
-    fill !== null
-      ? gt`${{ used: fill }}% used, ${{ value }}`
+    usedPercentOfLimit !== null
+      ? gt`${{ used: usedPercentOfLimit }}% used, ${{ value }}`
       : usage !== null
         ? gt`${{ value }} tokens used`
         : gt`Waiting for context usage`;
@@ -555,7 +561,7 @@ function SubagentContextRow({
                     ? "text-error-foreground"
                     : tone === "warning"
                       ? "text-warning-foreground"
-                      : usage === null || dimmed
+                      : usage === null || dimmed || compacting
                         ? "text-muted-foreground"
                         : "text-foreground/80",
                 )}
@@ -903,6 +909,7 @@ export function ThreadDetailsContextSection({
           modelDisplay={mainModelDisplay}
           usage={usage.contextWindow}
           compactionCount={compactions.count}
+          compacting={compactions.compacting}
           striped={pendingHandoff !== null || freshSessionPending}
           tooltip={
             <ContextTooltipBreakdown

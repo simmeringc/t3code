@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 export interface ThreadCompactionRow {
+  readonly running?: boolean | undefined;
   readonly providerThreadId: string | null;
   readonly beforeTokenCount: number | null;
   readonly afterTokenCount: number | null;
@@ -128,6 +129,7 @@ export function summarizeThreadContextRecords(
   }
 
   let compactionCount = 0;
+  let compacting = false;
   let latestCompactionBeforeTokens: number | null = null;
   let latestCompactionAfterTokens: number | null = null;
   let latestCompactionAt: string | null = null;
@@ -139,6 +141,8 @@ export function summarizeThreadContextRecords(
     ) {
       continue;
     }
+    compacting = compaction.running === true;
+    if (compacting) continue;
     compactionCount += 1;
     latestCompactionBeforeTokens = asNonNegativeInt(compaction.beforeTokenCount);
     latestCompactionAfterTokens = asNonNegativeInt(compaction.afterTokenCount);
@@ -181,6 +185,7 @@ export function summarizeThreadContextRecords(
     modelSelection: thread.modelSelection,
     contextUsage,
     compactionCount,
+    compacting,
     latestCompactionBeforeTokens,
     latestCompactionAfterTokens,
     updatedAt,
@@ -197,6 +202,7 @@ export class ThreadContextSummaryService extends Context.Service<
 >()("t3/orchestration-v2/ThreadContextSummaryService") {}
 
 interface RawCompactionQueryRow {
+  readonly status: string;
   readonly provider_thread_id: string | null;
   readonly updated_at: string;
   readonly before_token_count: number | null;
@@ -215,6 +221,7 @@ const make = Effect.gen(function* () {
     const sql = sqlOption.value;
     return yield* sql<RawCompactionQueryRow>`
       SELECT
+        status,
         provider_thread_id,
         updated_at,
         json_extract(payload_json, '$.beforeTokenCount') AS before_token_count,
@@ -223,11 +230,12 @@ const make = Effect.gen(function* () {
       FROM orchestration_v2_projection_turn_items
       WHERE thread_id = ${threadId}
         AND type = 'compaction'
-        AND status = 'completed'
+        AND status IN ('completed', 'running')
       ORDER BY ordinal ASC
     `.pipe(
       Effect.map((rows) =>
         rows.map((row) => ({
+          running: row.status === "running",
           providerThreadId: row.provider_thread_id,
           beforeTokenCount: asNonNegativeInt(row.before_token_count),
           afterTokenCount: asNonNegativeInt(row.after_token_count),

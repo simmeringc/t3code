@@ -63,6 +63,7 @@ export interface PendingHandoffContextPreview {
 export interface ThreadCompactionSummary {
   readonly count: number;
   readonly totalCount: number;
+  readonly compacting: boolean;
   readonly latestBeforeTokens: number | null;
   readonly latestAfterTokens: number | null;
   readonly latestAt: string | null;
@@ -81,22 +82,50 @@ export function isFinishedContextAgentStatus(status: string | null | undefined):
   return FINISHED_STATUSES.has(status ?? "");
 }
 
-export function contextBarTone(
-  usedPercent: number | null,
-  autoCompactPercent: number | null = null,
-): UsageTone {
-  if (usedPercent === null) return null;
-  if (usedPercent >= 90) return "error";
-  if (usedPercent >= 80) return "warning";
-  if (
-    autoCompactPercent !== null &&
-    autoCompactPercent > 0 &&
-    autoCompactPercent < 80 &&
-    usedPercent >= Math.max(0, autoCompactPercent - 5)
-  ) {
-    return "warning";
+export interface ContextMeter {
+  /** Where the context stops growing: the compaction point, or the model window without one. */
+  readonly limitTokens: number | null;
+  readonly maxTokens: number | null;
+  readonly compactsAt: number | null;
+  readonly usedPercentOfLimit: number | null;
+  /** Bar positions on the model's full window, or on the compaction point when that is unknown. */
+  readonly fill: number | null;
+  readonly tick: number | null;
+  readonly tone: UsageTone;
+}
+
+export function resolveContextMeter(
+  usage: Pick<ContextWindowSnapshot, "usedTokens" | "maxTokens" | "autoCompactThreshold"> | null,
+): ContextMeter {
+  const maxTokens = usage?.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
+  const threshold = usage?.autoCompactThreshold ?? null;
+  const compactsAt =
+    threshold !== null && threshold > 0 && (maxTokens === null || threshold < maxTokens)
+      ? threshold
+      : null;
+  const limitTokens = compactsAt ?? maxTokens;
+  if (usage === null || limitTokens === null) {
+    return {
+      limitTokens,
+      maxTokens,
+      compactsAt,
+      usedPercentOfLimit: null,
+      fill: null,
+      tick: null,
+      tone: null,
+    };
   }
-  return null;
+  const percentOf = (total: number) => Math.max(0, Math.min(100, (usage.usedTokens / total) * 100));
+  const usedPercentOfLimit = percentOf(limitTokens);
+  return {
+    limitTokens,
+    maxTokens,
+    compactsAt,
+    usedPercentOfLimit: Math.round(usedPercentOfLimit),
+    fill: percentOf(maxTokens ?? limitTokens),
+    tick: compactsAt !== null && maxTokens !== null ? (compactsAt / maxTokens) * 100 : null,
+    tone: usedPercentOfLimit >= 90 ? "error" : usedPercentOfLimit >= 80 ? "warning" : null,
+  };
 }
 
 const GENERIC_MODEL_TIERS = new Set([
@@ -372,12 +401,13 @@ export function resolvePendingHandoffPreview(input: {
 }
 
 export function summarizeThreadCompactions(
-  projection: Pick<ThreadStructure, "thread" | "visibleTurnItems"> | null | undefined,
+  projection: Pick<ThreadStructure, "thread" | "visibleTurnItems" | "runs"> | null | undefined,
 ): ThreadCompactionSummary {
   if (!projection || projection.visibleTurnItems.length === 0) {
     return {
       count: 0,
       totalCount: 0,
+      compacting: false,
       latestBeforeTokens: null,
       latestAfterTokens: null,
       latestAt: null,
@@ -386,20 +416,23 @@ export function summarizeThreadCompactions(
   const activeProviderThreadId = projection.thread.activeProviderThreadId;
   let count = 0;
   let totalCount = 0;
+  let runningCompactionRunId: string | null = null;
   let latestBeforeTokens: number | null = null;
   let latestAfterTokens: number | null = null;
   let latestAt: string | null = null;
 
   for (const { item } of projection.visibleTurnItems) {
-    if (item.type !== "compaction" || item.status !== "completed") continue;
-    totalCount += 1;
-    if (
-      activeProviderThreadId !== null &&
-      item.providerThreadId != null &&
-      item.providerThreadId !== activeProviderThreadId
-    ) {
-      continue;
+    if (item.type !== "compaction") continue;
+    const onActiveProviderThread =
+      activeProviderThreadId === null ||
+      item.providerThreadId == null ||
+      item.providerThreadId === activeProviderThreadId;
+    if (onActiveProviderThread) {
+      runningCompactionRunId = item.status === "running" ? item.runId : null;
     }
+    if (item.status !== "completed") continue;
+    totalCount += 1;
+    if (!onActiveProviderThread) continue;
     count += 1;
     latestBeforeTokens =
       typeof item.beforeTokenCount === "number" && Number.isFinite(item.beforeTokenCount)
@@ -415,6 +448,12 @@ export function summarizeThreadCompactions(
   return {
     count,
     totalCount,
+    // An item left running by a crashed session does not count once its run ended.
+    compacting:
+      runningCompactionRunId !== null &&
+      projection.runs.some(
+        (run) => run.id === runningCompactionRunId && !isFinishedContextAgentStatus(run.status),
+      ),
     latestBeforeTokens,
     latestAfterTokens,
     latestAt,
@@ -429,6 +468,7 @@ export function compactionSummaryFromContextSummary(
   return {
     count,
     totalCount: count,
+    compacting: entry.compacting === true,
     latestBeforeTokens: entry.latestCompactionBeforeTokens ?? null,
     latestAfterTokens: entry.latestCompactionAfterTokens ?? null,
     latestAt: count > 0 ? entry.updatedAt : null,
