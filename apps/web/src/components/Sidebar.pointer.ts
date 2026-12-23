@@ -28,6 +28,7 @@ export class SidebarPointerSensor {
   private readonly pointer: PointerEvent;
   private readonly document: Document;
   private readonly window: Window;
+  private latest: { x: number; y: number } | null = null;
 
   constructor(private readonly props: Omit<SensorProps<Options>, "activeNode" | "context">) {
     this.pointer = props.event as PointerEvent;
@@ -91,9 +92,16 @@ export class SidebarPointerSensor {
     }
     if (this.phase === "dragging") {
       if (event.cancelable) event.preventDefault();
-      if (this.props.options.onMove?.(coordinates) === true) return;
-      this.props.onMove(coordinates);
+      this.latest = coordinates;
+      this.refresh();
     }
+  };
+
+  /** Reports the last position again after the list moves under a still pointer. */
+  refresh = () => {
+    if (this.phase !== "dragging" || !this.latest) return;
+    if (this.props.options.onMove?.(this.latest) === true) return;
+    this.props.onMove(this.latest);
   };
 
   private end = (event: PointerEvent) => {

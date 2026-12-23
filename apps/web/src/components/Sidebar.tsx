@@ -59,7 +59,6 @@ import {
   useDroppable,
   useSensor,
   useSensors,
-  type AutoScrollOptions,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -159,6 +158,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { createSidebarEdgeScroll } from "./sidebar/sidebarEdgeScroll";
 import {
   isSubfolderOfRepositoryGroup,
   pickableProjectGroups,
@@ -1220,9 +1220,6 @@ function checkThreadOperations(
 
 const SIDEBAR_DRAG_DISTANCE = 6;
 
-// dnd-kit's 20% edge zone at full speed runs the list away while the pointer rests near the bottom.
-const SIDEBAR_AUTO_SCROLL: AutoScrollOptions = { threshold: { x: 0, y: 0.05 }, acceleration: 3 };
-
 const SIDEBAR_DRAG_LABEL_HEIGHT = 24;
 
 const scrollRecentSearchIntoView = (node: HTMLElement | null) => {
@@ -1507,6 +1504,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly viewport: Element;
     readonly top: number;
     readonly labelHeight: number;
+    readonly edge: ReturnType<typeof createSidebarEdgeScroll>;
     outside: boolean;
   } | null>(null);
   const [actionSweep, setActionSweep] = useState<{
@@ -2720,6 +2718,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     searchResultDragRef.current = false;
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
+    scroll?.edge.stop();
     endThreadContextDrag();
     showFolderMoveTarget(null);
     if (started) {
@@ -2779,7 +2778,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const bounds = (threadListRef.current ?? searchResultsListRef.current)?.getBoundingClientRect();
     return bounds !== undefined && (point.x < bounds.left || point.x > bounds.right);
   };
-  // The path out of the list often crosses dnd-kit's edge zone, which autoscrolls the sidebar.
+  // The path out of the list often crosses an edge zone, which scrolls the sidebar.
   const restoreDragScroll = () => {
     const scroll = dragScrollRef.current;
     if (!scroll) return;
@@ -2811,6 +2810,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         scroll.outside = false;
         scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
       }
+      scroll?.edge.move(point);
       if (folderMove === null) {
         endThreadContextDrag();
         return false;
@@ -2821,6 +2821,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
       return true;
     }
+    scroll?.edge.stop();
     if (outsideList) restoreDragScroll();
     const threads = contextDragThreads();
     const threadRef = parseScopedThreadKey(dragKey);
@@ -3041,6 +3042,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             top: viewport.scrollTop,
             labelHeight: draggedGroup ? 0 : labelHeight * (activeSection === "pinned" ? 1 : 2),
             outside: false,
+            edge: createSidebarEdgeScroll(
+              viewport,
+              event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : 0,
+              () => dragSensorRef.current?.refresh(),
+            ),
           }
         : null;
     // The lifted row stops under the label of the first section it can drop in.
@@ -5060,7 +5066,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {showThreadList ? (
             <DndContext
               sensors={dndSensors}
-              autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
+              autoScroll={false}
               collisionDetection={dndCollisionDetection}
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}

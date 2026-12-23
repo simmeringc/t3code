@@ -21,6 +21,7 @@ import {
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { edgeScrollNativeDrag } from "./sidebarEdgeScroll";
 
 type Edge = "before" | "after";
 function dropEdge(row: HTMLElement, y: number): Edge {
@@ -121,6 +122,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
           event.dataTransfer.effectAllowed = "move";
           props.onDragProject?.(group.projectKey);
+          edgeScrollNativeDrag(event.currentTarget, event.clientY);
         }}
         onDragEnd={() => props.onDragProject?.(null)}
         onDragOver={(event) => {

@@ -156,6 +156,20 @@ async function over(element: HTMLElement) {
   await userEvent.hover(page.elementLocator(element), { force: true });
 }
 
+const longList = () => [
+  ...["one", "two", "three", "four"].map((id, index) => make(id, `b${index}b`)),
+  ...Array.from({ length: 6 }, (_, index) =>
+    make(`other-${index}`, `c${index}b`, { projectId: second.id }),
+  ),
+];
+function shrinkList(container: Element) {
+  const viewport = container
+    .querySelector("[data-project-folder]")!
+    .closest<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+  viewport.style.height = "200px";
+  return viewport;
+}
+
 it("creates a separate group when a typed name exists only in another project", async () => {
   using stack = new DisposableStack();
   const source = make("one", "b");
@@ -362,6 +376,53 @@ it("shows both project edges and switches to manual even with thread ordering of
   await expect.element(page.elementLocator(a!)).toHaveFocus();
   expect(screen.container.contains(a!)).toBe(true);
 });
+it("scrolls while a project is held past either edge", async () => {
+  using stack = new DisposableStack();
+  setup(stack, longList());
+  await using screen = await render(view());
+  const viewport = shrinkList(screen.container);
+  const bounds = viewport.getBoundingClientRect();
+  const source = headers()[0]!;
+  const transfer = new DataTransfer();
+  const fire = (type: string, clientY: number) =>
+    act(() => {
+      source.dispatchEvent(
+        new DragEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+          clientX: bounds.left + 40,
+          clientY,
+        }),
+      );
+    });
+  await fire("dragstart", bounds.top + 10);
+  await fire("dragover", bounds.bottom + 30);
+  await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(100));
+  await fire("dragover", bounds.top - 30);
+  await vi.waitFor(() => expect(viewport.scrollTop).toBe(0));
+  await fire("dragend", bounds.top - 30);
+});
+
+it("scrolls while a thread is held over another project's header at the edge", async () => {
+  using stack = new DisposableStack();
+  const threads = longList();
+  setup(stack, threads);
+  await using screen = await render(view());
+  const viewport = shrinkList(screen.container);
+  const target = headers()[1]!;
+  viewport.scrollTop +=
+    target.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom + 4;
+  const start = viewport.scrollTop;
+  expect(start).toBeGreaterThan(0);
+  await pickup(row(threads.findLast((thread) => thread.projectId === first.id)!));
+  await over(target);
+  expect(target.hasAttribute("data-thread-move-over")).toBe(true);
+  await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(start + 60));
+  await userEvent.keyboard("{Escape}");
+  await commands.pointerUp();
+});
+
 it("disables the first thread's upward move and returns focus after moving down", async () => {
   using stack = new DisposableStack();
   const a = make("one", "b");
