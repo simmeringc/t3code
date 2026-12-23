@@ -23,12 +23,12 @@ import { useEnvironmentQuery } from "~/state/query";
 import { repoCiEnvironment } from "~/state/repoCi";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatShortTimestamp } from "~/timestampFormat";
-import { GitHubIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
 import { HiddenThreadContext } from "./backgroundThread";
 import { DisclosureIcon, ThreadDetailsControl } from "./ThreadDetailsControl";
+import { RepositoryLinkIcon } from "./ThreadDetailsRepositoryLink";
 import {
   branchGroups,
   canRetry,
@@ -137,15 +137,6 @@ export function ThreadDetailsCiPanel(checkout: Checkout) {
   ) : null;
 }
 
-function GitHubLinkIcon() {
-  return (
-    <span aria-hidden data-github-link-icon="" className="relative inline-flex size-4 shrink-0">
-      <GitHubIcon className="mx-0 size-3.5 self-end" />
-      <ArrowUpRightIcon className="absolute -end-1 -top-0.5 mx-0 size-2.5" />
-    </span>
-  );
-}
-
 function RepoStatus({ checkout }: { checkout: Checkout }) {
   const gt = useGT();
   const router = useRouter();
@@ -179,7 +170,6 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
     ciInterval(status),
     query.refresh,
   );
-  const open = useOpenCiLink();
   if (hiddenRepo) return null;
 
   const toggleExpanded = () => setExpanded(!expanded);
@@ -196,7 +186,6 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
     !status.defaultBranchRuns.length &&
     !(includeDeployments && status.deployments.length);
   const otherLabel = gt`Other repos`;
-  const github = gt`Open in GitHub`;
   const settings = gt`CI & deploys settings`;
   const refreshLabel = gt`Refresh CI status`;
   return (
@@ -212,16 +201,6 @@ function RepoStatus({ checkout }: { checkout: Checkout }) {
           <span className="truncate text-2xs text-muted-foreground">
             {empty ? gt`No runs` : gt`Loading…`}
           </span>
-        )}
-        {repository && isCiLink(repository.repositoryUrl) && (
-          <ThreadDetailsControl
-            part="icon"
-            aria-label={github}
-            title={github}
-            onClick={() => open(repository.repositoryUrl)}
-          >
-            <GitHubLinkIcon />
-          </ThreadDetailsControl>
         )}
         <ThreadDetailsControl
           part="icon"
@@ -330,7 +309,7 @@ function ThisRepo({
               <ThreadDetailsControl key={deployment.id} onClick={() => open(url)} title={url}>
                 {content}
                 {host === repository.host || host === "github.com" ? (
-                  <GitHubLinkIcon />
+                  <RepositoryLinkIcon />
                 ) : (
                   <ArrowUpRightIcon />
                 )}
@@ -396,7 +375,7 @@ function OtherRepos({
             ) : (
               <span className="shrink-0 text-xs text-muted-foreground">{gt`No runs`}</span>
             )}
-            <GitHubLinkIcon />
+            <RepositoryLinkIcon />
           </ThreadDetailsControl>
         );
       })}
@@ -474,7 +453,7 @@ function RunDetails({ checkout, repository, run, refresh, label }: RunProps & { 
       {isCiLink(url) && (
         <Button size="xs" variant="outline" onClick={() => open(url)}>
           {gt`Open run on GitHub`}
-          <GitHubLinkIcon />
+          <RepositoryLinkIcon />
         </Button>
       )}
       {canRerun && canRetry(run.conclusion) && (

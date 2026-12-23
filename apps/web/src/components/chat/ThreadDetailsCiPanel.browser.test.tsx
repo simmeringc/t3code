@@ -263,7 +263,7 @@ function setup(
   };
 }
 
-it("keeps a single header on an empty GitHub repo, with working links and manual refresh", async () => {
+it("keeps a single header on an empty GitHub repo, with manual refresh and no repository link", async () => {
   using f = setup({ ...status, currentBranchRuns: [], defaultBranchRuns: [], deployments: [] });
   await using screen = await render(f.panel());
   const region = screen.getByRole("region", { name: "CI & deploys" });
@@ -271,11 +271,9 @@ it("keeps a single header on an empty GitHub repo, with working links and manual
   await expect
     .element(screen.getByRole("button", { name: "CI & deploys", exact: true }))
     .toHaveAttribute("aria-expanded", "false");
-  expect(region.element().querySelectorAll("[data-github-link-icon]")).toHaveLength(1);
+  expect(region.element().querySelectorAll("[data-repository-link-icon]")).toHaveLength(0);
   expect(region.element().clientHeight).toBeLessThanOrEqual(32);
   await expect.element(screen.getByText("No runs")).toBeVisible();
-  await screen.getByRole("button", { name: "Open in GitHub" }).click();
-  expect(f.open).toHaveBeenCalledWith(repository.repositoryUrl);
   await screen.getByRole("button", { name: "Refresh CI status" }).click();
   expect(f.active.calls).toHaveBeenCalledTimes(2);
   expect(f.other.calls).not.toHaveBeenCalled();
@@ -332,7 +330,6 @@ it.each([
   await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await expect.element(screen.getByText(expected)).toBeVisible();
   expect(screen.container.textContent).not.toContain("Private provider error");
-  await expect.element(screen.getByRole("button", { name: "Open in GitHub" })).toBeVisible();
 });
 
 it("hides the whole block for a non-GitHub checkout", async () => {
@@ -358,13 +355,13 @@ it("distinguishes a GitHub Enterprise deployment from a different port on the sa
     screen
       .getByRole("button", { name: /Private staging/ })
       .element()
-      .querySelector("[data-github-link-icon]"),
+      .querySelector("[data-repository-link-icon]"),
   ).not.toBeNull();
   expect(
     screen
       .getByRole("button", { name: /External/ })
       .element()
-      .querySelector("[data-github-link-icon]"),
+      .querySelector("[data-repository-link-icon]"),
   ).toBeNull();
 });
 
@@ -383,7 +380,7 @@ it("loads jobs only on demand and confirms the exact attempt before rerunning", 
   expect(f.details.calls).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await screen.getByRole("button", { name: /Private workflow/ }).click();
-  expect(screen.container.querySelectorAll("[data-github-link-icon]")).toHaveLength(2);
+  expect(screen.container.querySelectorAll("[data-repository-link-icon]")).toHaveLength(1);
   await expect.element(page.getByText("Private step")).toBeVisible();
   await expect.element(page.getByText("Skipped step")).not.toBeInTheDocument();
   await expect.element(page.getByText("Showing 1 of 2 jobs.")).toBeVisible();
@@ -435,7 +432,7 @@ it("preserves external targets and hides unauthorized reruns", async () => {
   await using screen = await render(f.panel());
   await screen.getByRole("button", { name: "CI & deploys", exact: true }).click();
   await screen.getByRole("button", { name: "Other repos" }).click();
-  expect(screen.container.querySelectorAll("[data-github-link-icon]")).toHaveLength(2);
+  expect(screen.container.querySelectorAll("[data-repository-link-icon]")).toHaveLength(1);
   expect(f.other.calls).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: /Private staging/ }).click();
   expect(f.open).toHaveBeenCalledWith("https://private.example.org");
@@ -445,7 +442,7 @@ it("preserves external targets and hides unauthorized reruns", async () => {
   await page.getByRole("button", { name: "Re-run failed" }).click();
   await expect.element(page.getByText(/abcdef0/)).toBeVisible();
   const runLink = page.getByRole("button", { name: "Open run on GitHub" });
-  expect(runLink.element().querySelector("[data-github-link-icon]")).not.toBeNull();
+  expect(runLink.element().querySelector("[data-repository-link-icon]")).not.toBeNull();
   await runLink.click();
   expect(f.open).toHaveBeenCalledWith(run.htmlUrl);
 });

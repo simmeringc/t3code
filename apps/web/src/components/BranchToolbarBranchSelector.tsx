@@ -48,6 +48,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
 import { cn } from "../lib/utils";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./chat/threadDetailsPanelStyles";
+import { ThreadDetailsRepositoryLink } from "./chat/ThreadDetailsRepositoryLink";
 import { ThreadDetailsThreadPrRows } from "./chat/ThreadDetailsPrRows";
 import { ThreadDetailsThreadIssueRows } from "./chat/ThreadDetailsIssueRows";
 import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
@@ -987,7 +988,7 @@ export function BranchToolbarBranchSelector({
           />
         ) : null}
         <span
-          className="flex min-w-0"
+          className="relative flex min-w-0 has-[[data-repository-link-icon]]:[&_[data-slot=select-label]]:pe-8"
           onMouseDownCapture={(event) => {
             if (event.button !== 0 || event.ctrlKey) {
               event.stopPropagation();
@@ -1023,6 +1024,13 @@ export function BranchToolbarBranchSelector({
               />
             </ComposerContextLabel>
           </ComboboxTrigger>
+          {displayMode === "panel" ? (
+            // Sits over the row, left of its chevron, so the card's chevrons stay in one column.
+            <ThreadDetailsRepositoryLink
+              identity={activeProject?.repositoryIdentity}
+              className="absolute end-8 top-1"
+            />
+          ) : null}
         </span>
         {displayMode === "panel" ? (
           <ThreadDetailsThreadPrRows

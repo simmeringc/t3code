@@ -4,8 +4,10 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentId,
   ProjectId,
+  SourceControlProviderKind,
   ThreadId,
   type AuthSessionState,
+  type RepositoryIdentity,
   type ScopedThreadRef,
   ThreadIssueLink,
   type ThreadPullRequestLink,
@@ -30,6 +32,7 @@ const state = vi.hoisted(() => ({
   hasServerThread: true,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
+  repositoryIdentity: undefined as RepositoryIdentity | undefined,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -98,6 +101,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
             title: state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain",
             workspaceRoot: state.workspaceRoot,
             scripts: [],
+            repositoryIdentity: state.repositoryIdentity,
           }) as never,
     useProjects: (() => []) as never,
     useQuietThreadShell: threadShell as never,
@@ -191,6 +195,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { ensureLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
@@ -445,6 +450,36 @@ it("names the Changes row's line counts in words for screen readers", async () =
 
   const changes = page.getByRole("button", { name: /^Changes/ });
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
+});
+
+it("opens the repository from the branch row without opening the branch picker", async () => {
+  using fixture = setup({
+    workspaceRoot: "/repo",
+    folder: "/repo",
+    repo: { currentBranch: "main", refs: [] },
+  });
+  state.repositoryIdentity = {
+    canonicalKey: "github.com/private/site",
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: "git@github.com:private/site.git",
+    },
+    provider: SourceControlProviderKind.make("github"),
+    displayName: "private/site",
+  };
+  using stack = new DisposableStack();
+  const open = vi.spyOn(ensureLocalApi().shell, "openExternal").mockResolvedValue(undefined);
+  stack.defer(() => {
+    state.repositoryIdentity = undefined;
+    open.mockRestore();
+  });
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  await page.getByRole("button", { name: "Open in GitHub" }).click();
+  expect(open).toHaveBeenCalledWith("https://github.com/private/site");
+  await expect
+    .element(page.getByRole("combobox", { name: /^Branch:/ }))
+    .toHaveAttribute("aria-expanded", "false");
 });
 
 it("lists a linked issue when the project root is not a repository", async () => {
