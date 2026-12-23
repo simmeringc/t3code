@@ -27,6 +27,7 @@ import { startThreadNotifications } from "./components/ThreadNotificationCoordin
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
+import { startSidebarMovementHistory } from "./components/sidebar/sidebarMovementUndo";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
@@ -293,10 +294,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
  * Starts every app-lifetime service once, before the first render, and returns the router.
  * They run for the life of the page, so their disposers are dropped here.
  */
-export function startAppServices(): AppRouter {
+export async function startAppServices(): Promise<AppRouter> {
   // Ahead of the history: the provider auth code must leave the address before anything reads it.
   startProviderAuthDelivery();
-  const restoredConversation = isElectron ? restoreLastConversation() : null;
+  const restoredConversation = isElectron ? await restoreLastConversation() : null;
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
@@ -346,7 +347,10 @@ export function startAppServices(): AppRouter {
     pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
   });
   startMainAppLocationTracking(router);
-  if (isElectron) startLastConversationTracking(router, restoredConversation);
+  if (isElectron) {
+    startLastConversationTracking(router, restoredConversation);
+    startSidebarMovementHistory();
+  }
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();

@@ -29,8 +29,10 @@ import {
   latestMovementSequence,
   recordProjectMovement,
   recordGroupMovement,
+  startSidebarMovementHistory,
   undoSidebarMovement,
 } from "./sidebarMovementUndo";
+import { loadSidebarMovements, saveSidebarMovements } from "./sidebarMovementStorage";
 
 const thread: Thread = makeThreadFixture({ title: "Confidential" });
 const time = "2099-06-01T12:00:00.000Z";
@@ -434,4 +436,75 @@ it("undoes joining a snoozed group by unsnoozing and removing the server-inherit
     expectedGroup: group,
   });
   expect(toastManager.add).not.toHaveBeenCalled();
+});
+
+it("undoes movements saved by the last session, newest first, and forgets stale ones", async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("window", {
+    desktopBridge: { setClientSettings: vi.fn().mockResolvedValue(undefined) },
+    localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    },
+    dispatchEvent: () => true,
+  });
+  const placement = {
+    group: null,
+    activeOrderKey: "a",
+    pinOrderKey: null,
+    pinned: false,
+    settled: false,
+    archived: false,
+    snoozedUntil: null,
+  };
+  const movement = (at: number, from: string) => ({
+    at,
+    profileId: null,
+    action: "Moved" as const,
+    members: [
+      {
+        ref: { environmentId: thread.environmentId, threadId: thread.id },
+        projectId: thread.projectId,
+        before: { ...placement, activeOrderKey: from },
+        after: { ...placement, activeOrderKey: "z" },
+        unsettledAt: null,
+        pinnedAt: null,
+      },
+    ],
+  });
+  const now = Date.parse("2026-01-02T00:00:00.000Z");
+  vi.setSystemTime(now);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    sidebarProjectSortOrder: "manual",
+    sidebarManualProjectOrder: ["b", "a"],
+  });
+  saveSidebarMovements([
+    movement(now - 25 * 60 * 60 * 1000, "stale"),
+    movement(now - 1000, "b"),
+    {
+      at: now,
+      profileId: null,
+      action: "Project",
+      snapshot: {
+        previous: { sidebarProjectSortOrder: "manual", sidebarManualProjectOrder: ["a", "b"] },
+        order: ["b", "a"],
+        generation: 9,
+        previousGeneration: 8,
+      },
+    },
+  ]);
+  startSidebarMovementHistory();
+
+  await undoSidebarMovement();
+  expect(getClientSettings().sidebarManualProjectOrder).toEqual(["a", "b"]);
+  expect(loadSidebarMovements()).toHaveLength(1);
+
+  vi.mocked(entities.readThreadShell).mockReturnValue({ ...thread, activeOrderKey: "z" });
+  const write = vi.spyOn(threadEnvironment.reorderActive, "run").mockImplementation(receipt);
+  await undoSidebarMovement();
+  expect(write.mock.calls[0]![1].input.orderKey).toBe("b");
+  expect(undoSidebarMovement()).toBeUndefined();
+  expect(loadSidebarMovements()).toEqual([]);
 });

@@ -175,6 +175,17 @@ export function invalidateManualProjectOrderUndo() {
   activeGeneration = ++writeGeneration;
 }
 
+/** Renumbers saved moves for this session, so the newest one can be undone first again. */
+export function resumeManualProjectOrderSnapshots(
+  snapshots: readonly ManualProjectOrderSnapshot[],
+): ManualProjectOrderSnapshot[] {
+  return snapshots.map((snapshot) => {
+    const previousGeneration = activeGeneration;
+    activeGeneration = ++writeGeneration;
+    return { ...snapshot, previousGeneration, generation: activeGeneration };
+  });
+}
+
 export async function restoreManualProjectOrderSnapshot(snapshot: ManualProjectOrderSnapshot) {
   const { sidebarProjectSortOrder, sidebarManualProjectOrder } = getClientSettings();
   if (

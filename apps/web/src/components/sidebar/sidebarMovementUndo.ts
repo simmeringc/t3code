@@ -28,7 +28,12 @@ import {
 } from "@t3tools/contracts";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { getMessages, mSource, msg } from "gt-react";
-import { getClientSettings, subscribeClientSettings } from "../../hooks/useSettings";
+import {
+  getClientSettings,
+  isClientSettingsHydrated,
+  subscribeClientSettings,
+  subscribeClientSettingsHydration,
+} from "../../hooks/useSettings";
 import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
@@ -55,10 +60,12 @@ import { waitForAtomValue } from "../../state/waitForAtomValue";
 import { toastManager } from "../ui/toast";
 import {
   restoreManualProjectOrderSnapshot,
+  resumeManualProjectOrderSnapshots,
   type ManualProjectOrderSnapshot,
 } from "./boringProjectOrder";
 import { reservedBoringOrderKeys } from "./boringSidebarDrag";
 import { selectSidebarProfile } from "./SidebarProfileBar";
+import { loadSidebarMovements, saveSidebarMovements } from "./sidebarMovementStorage";
 
 type Placement = {
   group: ThreadGroup | null;
@@ -88,7 +95,7 @@ type Shelf =
   | "Archived"
   | "Unarchived";
 type Action = Shelf | "Moved" | "Grouped" | "Ungrouped" | "Edited";
-type Frame = { sequence: number; profileId: string | null } & (
+type Frame = { sequence: number; at: number; profileId: string | null } & (
   | { action: Action; members: Member[] }
   | { action: "Project"; snapshot: ManualProjectOrderSnapshot }
 );
@@ -130,6 +137,11 @@ let queue = Promise.resolve();
 let listener: ((notice: MovementNotice | null) => void) | undefined;
 let unsubscribe: (() => void) | undefined;
 let expiry: ReturnType<typeof setTimeout> | undefined;
+let keepsAcrossRestarts = false;
+
+function save() {
+  if (keepsAcrossRestarts) saveSidebarMovements(history);
+}
 
 export function onMovementNotice(callback: (notice: MovementNotice | null) => void) {
   listener = callback;
@@ -141,7 +153,52 @@ export function clearSidebarMovements() {
   expiry = undefined;
   unsubscribe?.();
   unsubscribe = undefined;
+  save();
   listener?.(null);
+}
+
+function clearWhenTurnedOff() {
+  unsubscribe ??= subscribeClientSettings(() => {
+    if (!getClientSettings().sidebarPersistentMovementUndo) clearSidebarMovements();
+  });
+}
+
+/** Brings back the last session's undo history. Undo still skips anything that changed since. */
+export function startSidebarMovementHistory(): void {
+  let stopWaiting = () => {};
+  const load = () => {
+    if (keepsAcrossRestarts || !isClientSettingsHydrated()) return;
+    stopWaiting();
+    keepsAcrossRestarts = true;
+    if (!getClientSettings().sidebarPersistentMovementUndo) {
+      save();
+      return;
+    }
+    const saved = loadSidebarMovements();
+    const projectMoves = resumeManualProjectOrderSnapshots(
+      saved.flatMap((movement) => (movement.action === "Project" ? [movement.snapshot] : [])),
+    );
+    for (const movement of saved) {
+      const sequence = nextSequence();
+      if (movement.action === "Project") {
+        history.push({ ...movement, sequence, snapshot: projectMoves.shift()! });
+      } else {
+        history.push({
+          ...movement,
+          sequence,
+          members: movement.members.map((member) => ({
+            ...member,
+            before: { ...member.before },
+            after: { ...member.after },
+            effectiveKey: member.effectiveKey,
+          })),
+        });
+      }
+    }
+    if (history.length > 0) clearWhenTurnedOff();
+  };
+  stopWaiting = subscribeClientSettingsHydration(load);
+  load();
 }
 
 function summary(frame: Frame, confirmation: boolean): MovementNotice {
@@ -158,9 +215,7 @@ function push(frame: Frame) {
   const persistent = getClientSettings().sidebarPersistentMovementUndo;
   if (persistent && !unsubscribe) {
     if (expiry !== undefined) clearSidebarMovements();
-    unsubscribe = subscribeClientSettings(() => {
-      if (!getClientSettings().sidebarPersistentMovementUndo) clearSidebarMovements();
-    });
+    clearWhenTurnedOff();
   }
   if (!persistent) {
     if ((history.at(-1)?.sequence ?? 0) > frame.sequence) return;
@@ -171,6 +226,7 @@ function push(frame: Frame) {
   const newer = history.findIndex((entry) => entry.sequence > frame.sequence);
   history.splice(newer < 0 ? history.length : newer, 0, frame);
   if (history.length > 200) history.shift();
+  if (persistent) save();
   if (history.at(-1) === frame) listener?.(summary(frame, false));
 }
 
@@ -181,6 +237,7 @@ export function recordProjectMovement(
   push({
     action: "Project",
     sequence,
+    at: Date.now(),
     profileId: getActiveSidebarProfile()?.id ?? null,
     snapshot,
   });
@@ -215,7 +272,7 @@ export function createSidebarMovement(action: Action) {
         (member) => !matches(member.before, member.after),
       );
       members.clear();
-      if (changed.length) push({ action, sequence, profileId, members: changed });
+      if (changed.length) push({ action, sequence, at: Date.now(), profileId, members: changed });
     },
   };
 }
@@ -609,6 +666,7 @@ export function undoSidebarMovement(): Promise<void> | undefined {
   clearTimeout(expiry);
   expiry = undefined;
   pending.push(frame);
+  save();
   listener?.(null);
   queue = queue.then(async () => {
     pending.shift();
@@ -622,6 +680,8 @@ export function undoSidebarMovement(): Promise<void> | undefined {
         title: m(msg("Could not undo all changes. Check the sidebar and your connection.")),
       });
     }
+    // Undoing can give older movements the position it materialized.
+    save();
   });
   return queue;
 }
