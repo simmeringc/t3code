@@ -9,6 +9,7 @@ Everything under `docs/custom/discussions/` lives **only on `custom`**. Binary s
 | Discussion                                                                                                                          | Category | Status      | Live URL / Related upstream links                                                                                            | Local assets                        |
 | ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | [[Feature]: Boring Sidebar thread groups, manual ordering, header toggles (+ working implementation)](boring-sidebar-ergonomics.md) | Ideas    | `Published` | [#58978](https://github.com/pingdotgg/t3code/discussions/58978) (`#51232`, `#57328`, `#45667`, `#48073`, `#56171`, `#49117`) | `assets/boring-sidebar-ergonomics/` |
+| [[Feature]: Reopen the last conversation when the desktop app starts (+ working implementation)](reopen-last-conversation.md)       | Ideas    | `Draft`     | (`#57640`, `#10624`, `#34466`, `#38538`)                                                                                     | `assets/reopen-last-conversation/`  |
 
 ## Publishing checklist
 
