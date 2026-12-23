@@ -2,6 +2,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProjectId,
+  RunId,
   ThreadId,
   type SidebarProfile,
   type ClientSettings,
@@ -434,4 +435,37 @@ it("groups, filters and searches projects with activity, memberships and indepen
   expect(getClientSettings().sidebarProfiles[0]?.projectKeys).not.toContain(beta.projectKey);
   expect(fixture.onScope).not.toHaveBeenCalled();
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("ignores unread side chats, which the sidebar shows only under their parent", async () => {
+  using fixture = setup([work, home]);
+  const completedAt = "2026-01-01T00:01:00.000Z";
+  const unread = (title: string, sideChat: boolean) =>
+    makeThreadFixture({
+      id: ThreadId.make(title),
+      environmentId,
+      projectId: ProjectId.make(title),
+      lastVisitedAt: "2026-01-01T00:00:00.000Z",
+      latestRun: {
+        runId: RunId.make(title),
+        status: "completed",
+        requestedAt: null,
+        startedAt: null,
+        completedAt,
+        assistantMessageId: null,
+      },
+      ...(sideChat && {
+        lineage: {
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "fork" as const,
+          rootThreadId: ThreadId.make("parent"),
+          sideChat: true,
+        },
+      }),
+    });
+  await using screen = await render(fixture.bar([unread("Alpha", true), unread("Beta", false)]));
+  const dot = (name: string) =>
+    screen.getByRole("button", { name }).element().querySelector("[aria-hidden]");
+  expect(dot("Home")).not.toBeNull();
+  expect(dot("Work")).toBeNull();
 });

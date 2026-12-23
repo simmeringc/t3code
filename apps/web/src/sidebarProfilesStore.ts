@@ -745,7 +745,6 @@ export function resolveProfileBadges(input: {
     "projectKey" | "memberProjectRefs"
   >[];
   readonly threads: readonly EnvironmentThreadShell[];
-  readonly isListed: (thread: EnvironmentThreadShell) => boolean;
   readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | null | undefined;
   readonly now?: string;
 }): ReadonlyMap<string | null, ProfileBadge> {
@@ -802,7 +801,6 @@ export function resolveProfileBadges(input: {
     if (
       thread.archivedAt !== null ||
       thread.settledOverride === "settled" ||
-      !input.isListed(thread) ||
       effectiveSnoozed(thread, { now })
     ) {
       continue;

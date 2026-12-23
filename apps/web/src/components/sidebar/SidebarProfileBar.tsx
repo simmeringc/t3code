@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import {
   scopedProjectKey,
   scopeThreadRef,
@@ -186,6 +187,7 @@ export function SidebarProfileBar({
     hydrated && editing ? profiles.find((profile) => profile.id === editing.id) : null;
   const rootRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<ProfileHud | null>(null);
+  const listedThreads = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
 
   const showHud = (profile: SidebarProfile | null) => {
     const sidebar = rootRef.current?.closest('[data-slot="sidebar"]');
@@ -346,8 +348,7 @@ export function SidebarProfileBar({
           drag={drag}
           profiles={visibleProfiles}
           projectGroups={projectGroups}
-          threads={threads}
-          delegatedUnderParent={delegatedUnderParent}
+          threads={listedThreads}
           activeProfileId={activeProfileId}
           switchTo={switchTo}
           openEditor={hydrated ? openEditor : undefined}
@@ -382,8 +383,7 @@ export function SidebarProfileBar({
               key={editingProfile.id}
               profiles={profiles}
               projectGroups={projectGroups}
-              threads={threads}
-              delegatedUnderParent={delegatedUnderParent}
+              threads={listedThreads}
               onOpenProjectSettings={onOpenProjectSettings}
               profile={editingProfile}
               isActive={editingProfile.id === activeProfileId}
@@ -580,11 +580,10 @@ function SidebarProfileChipsWithBadges({
   profiles,
   projectGroups,
   threads,
-  delegatedUnderParent,
   activeProfileId,
   switchTo,
   openEditor,
-}: Pick<SidebarProfileBarProps, "projectGroups" | "threads" | "delegatedUnderParent"> & {
+}: Pick<SidebarProfileBarProps, "projectGroups" | "threads"> & {
   drag: ProfileDrag | null;
   profiles: readonly SidebarProfile[];
   activeProfileId: string | null;
@@ -601,8 +600,6 @@ function SidebarProfileChipsWithBadges({
     profiles,
     projectGroups,
     threads,
-    isListed: (thread) =>
-      !delegatedUnderParent.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
     lastVisitedAt: (thread) =>
       resolveThreadLastVisitedAt(
         thread.lastVisitedAt,
@@ -783,14 +780,14 @@ function ProfileChip(props: {
 
 type ProjectListProps = Pick<
   SidebarProfileBarProps,
-  "threads" | "projectGroups" | "delegatedUnderParent" | "scopeGroups"
+  "threads" | "projectGroups" | "scopeGroups"
 > & {
   readonly profiles: readonly SidebarProfile[];
   readonly profile: SidebarProfile;
   readonly onOpenProjectSettings: SidebarProfileBarProps["onOpenProjectSettings"];
 };
 
-function activeProjectCounts({ threads, projectGroups, delegatedUnderParent }: ProjectListProps) {
+function activeProjectCounts({ threads, projectGroups }: ProjectListProps) {
   const groupByMember = new Map<string, string>();
   for (const group of projectGroups) {
     for (const member of group.memberProjectRefs) {
@@ -799,12 +796,7 @@ function activeProjectCounts({ threads, projectGroups, delegatedUnderParent }: P
   }
   const counts = new Map<string, number>();
   for (const thread of threads) {
-    if (
-      thread.archivedAt !== null ||
-      thread.settledOverride === "settled" ||
-      delegatedUnderParent.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))
-    )
-      continue;
+    if (thread.settledOverride === "settled") continue;
     const key = groupByMember.get(scopedProjectKey(thread));
     if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
   }

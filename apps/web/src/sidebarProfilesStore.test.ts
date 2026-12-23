@@ -701,7 +701,6 @@ describe("profile badges", () => {
         memberProjectRefs: [{ environmentId: working.environmentId, projectId: working.projectId }],
       },
     ],
-    isListed: () => true,
     lastVisitedAt: () => before,
     now,
   };
@@ -770,7 +769,7 @@ describe("profile badges", () => {
     expect(badges.get(null)?.attention).toBe(1);
   });
 
-  it("skips archived, settled, unlisted, snoozed, read, offline and host-connecting rows while preserving due snoozes and runtime starting", () => {
+  it("skips archived, settled, snoozed, read, offline and host-connecting rows while preserving due snoozes and runtime starting", () => {
     const hostConnecting = { ...connecting, connectionPhase: "connecting" as const };
     const hostConnectingApproval = {
       ...approval,
@@ -782,13 +781,11 @@ describe("profile badges", () => {
         hostConnecting,
         { ...working, archivedAt: before },
         { ...done, settledOverride: "settled" },
-        approval,
         { ...working, snoozedUntil: later },
         done,
         { ...connecting, connectionPhase: "offline" },
         { ...working, snoozedUntil: now },
       ],
-      isListed: (thread) => thread !== approval,
       lastVisitedAt: () => now,
     });
     expect(badges.get(null)).toEqual({
