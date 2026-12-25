@@ -2371,10 +2371,10 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
-  sidebarProfiles: Schema.optionalKey(Schema.Array(SidebarProfile)),
+  sidebarProfiles: Schema.optionalKey(Schema.NullOr(Schema.Array(SidebarProfile))),
   // Kept only when newer than the saved copy.
-  syncedSidebarProfiles: Schema.optionalKey(SyncedSidebarProfiles),
-  syncedSidebarProjectOrder: Schema.optionalKey(SyncedSidebarProjectOrder),
+  syncedSidebarProfiles: Schema.optionalKey(Schema.NullOr(SyncedSidebarProfiles)),
+  syncedSidebarProjectOrder: Schema.optionalKey(Schema.NullOr(SyncedSidebarProjectOrder)),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({

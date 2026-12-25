@@ -414,7 +414,7 @@ export function setProjectMcpServer(
 /** A computer that was offline can send an old copy late; it must not undo a newer edit. */
 function newestCopy<T extends { readonly updatedAt: number }>(
   current: T | null,
-  incoming: T | undefined,
+  incoming: T | null | undefined,
 ): T | null {
   return incoming && incoming.updatedAt > (current?.updatedAt ?? 0) ? incoming : current;
 }
