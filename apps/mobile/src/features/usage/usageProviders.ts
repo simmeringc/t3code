@@ -7,14 +7,14 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { providerColors } from "./providerColors";
 
 export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
-  "codex",
+  "antigravity",
   "claude",
+  "codex",
   "grok",
   "cursor",
-  "opencode",
-  "antigravity",
-  "pi",
   "muse",
+  "opencode",
+  "pi",
 ];
 
 export function usageProviderKind(driver: string): UsageProviderKind | null {

@@ -596,11 +596,17 @@ export function groupByProvider(options: ReadonlyArray<ModelOption>): ReadonlyAr
     }
   }
 
-  return [...groups.entries()].map(([providerKey, group]) => ({
-    providerKey,
-    providerLabel: group.providerLabel,
-    models: group.models,
-    ...(group.updateRequired ? { updateRequired: group.updateRequired } : {}),
-    ...(group.subProviders ? { subProviders: group.subProviders } : {}),
-  }));
+  return [...groups.entries()]
+    .map(([providerKey, group]) => ({
+      providerKey,
+      providerLabel: group.providerLabel,
+      models: group.models,
+      ...(group.updateRequired ? { updateRequired: group.updateRequired } : {}),
+      ...(group.subProviders ? { subProviders: group.subProviders } : {}),
+    }))
+    .sort(
+      (left, right) =>
+        left.providerLabel.localeCompare(right.providerLabel, undefined, { sensitivity: "base" }) ||
+        left.providerKey.localeCompare(right.providerKey),
+    );
 }

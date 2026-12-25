@@ -69,6 +69,39 @@ export function antigravityWindowFamily(
   return resolve(GEMINI_FAMILY);
 }
 
+const ANTIGRAVITY_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
+  session: 0,
+  weekly: 1,
+  monthly: 2,
+  other: 3,
+};
+
+export function antigravityWindowFamilyRank(
+  window: Pick<ServerProviderUsageWindow, "id" | "label">,
+): number {
+  const family = antigravityWindowFamily(window, mSource).toLowerCase();
+  if (family === "gemini") return 0;
+  if (family.includes("claude") || family.includes("gpt")) return 1;
+  return 2;
+}
+
+export function sortAntigravityLimitWindows<
+  T extends Pick<ServerProviderUsageWindow, "id" | "kind" | "label">,
+>(windows: readonly T[], resolve: M = mSource): readonly T[] {
+  return windows.toSorted((left, right) => {
+    const leftRank = antigravityWindowFamilyRank(left);
+    const rightRank = antigravityWindowFamilyRank(right);
+    const leftFamily = antigravityWindowFamily(left, resolve);
+    const rightFamily = antigravityWindowFamily(right, resolve);
+    return (
+      leftRank - rightRank ||
+      leftFamily.localeCompare(rightFamily, undefined, { sensitivity: "base" }) ||
+      ANTIGRAVITY_KIND_ORDER[left.kind] - ANTIGRAVITY_KIND_ORDER[right.kind] ||
+      left.id.localeCompare(right.id)
+    );
+  });
+}
+
 function filterSidebarWindows(
   driver: ServerProvider["driver"],
   windows: readonly ServerProviderUsageWindow[],
@@ -155,7 +188,11 @@ export function collectAllProviderLimitPools(
     model,
     showSubPools = false,
   } = input;
-  const pools: ProviderLimitPool[] = [];
+  const pools: Array<{
+    readonly pool: ProviderLimitPool;
+    readonly baseLabel: string;
+    readonly familyRank: number;
+  }> = [];
   const activeProvider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const resolvedModel =
     activeProvider && model
@@ -254,20 +291,32 @@ export function collectAllProviderLimitPools(
       }
     }
     for (const [family, windows] of groups) {
+      const familyRank =
+        driver === "antigravity" && family && windows[0]
+          ? antigravityWindowFamilyRank(windows[0])
+          : 0;
       pools.push({
-        poolKey: JSON.stringify([environmentId, instanceId, family]),
-        driver,
-        label: family ? resolve(msg`${{ base: baseLabel }} · ${{ family }}`) : baseLabel,
-        active: instanceId === providerInstanceId && (!family || activeFamily === family),
-        windows,
+        baseLabel,
+        familyRank,
+        pool: {
+          poolKey: JSON.stringify([environmentId, instanceId, family]),
+          driver,
+          label: family ? resolve(msg`${{ base: baseLabel }} · ${{ family }}`) : baseLabel,
+          active: instanceId === providerInstanceId && (!family || activeFamily === family),
+          windows,
+        },
       });
     }
   }
-  return pools.toSorted(
-    (left, right) =>
-      left.label.localeCompare(right.label, undefined, { sensitivity: "base" }) ||
-      left.poolKey.localeCompare(right.poolKey),
-  );
+  return pools
+    .toSorted(
+      (left, right) =>
+        left.baseLabel.localeCompare(right.baseLabel, undefined, { sensitivity: "base" }) ||
+        left.familyRank - right.familyRank ||
+        left.pool.label.localeCompare(right.pool.label, undefined, { sensitivity: "base" }) ||
+        left.pool.poolKey.localeCompare(right.pool.poolKey),
+    )
+    .map((entry) => entry.pool);
 }
 
 export function forecastLimitPools(

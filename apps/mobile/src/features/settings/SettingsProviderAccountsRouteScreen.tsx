@@ -93,7 +93,16 @@ function EnvironmentProviders({
   readonly environment: SettingsTarget;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
-  const accounts = providers.filter(canManageProvider);
+  const accounts = providers
+    .filter(canManageProvider)
+    .sort(
+      (left, right) =>
+        (left.displayName ?? PROVIDER_DISPLAY_NAMES[left.driver] ?? left.driver).localeCompare(
+          right.displayName ?? PROVIDER_DISPLAY_NAMES[right.driver] ?? right.driver,
+          undefined,
+          { sensitivity: "base" },
+        ) || left.instanceId.localeCompare(right.instanceId),
+    );
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = providers.filter(
     (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),

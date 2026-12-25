@@ -53,7 +53,12 @@ export const PROVIDER_PRESENTATION = {
   },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
-export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
+export const PROVIDER_ORDER = (Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[]).toSorted(
+  (left, right) =>
+    PROVIDER_PRESENTATION[left].label.localeCompare(PROVIDER_PRESENTATION[right].label, undefined, {
+      sensitivity: "base",
+    }),
+);
 
 export function providersWithUsage(
   totals: readonly {

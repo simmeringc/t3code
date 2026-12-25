@@ -30,6 +30,7 @@ import {
 } from "../../hooks/useSettings";
 
 import { cn } from "../../lib/utils";
+import { sortByProviderLabel } from "../../providerDisplayOrder";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -72,8 +73,16 @@ const DEFAULT_DRIVER_OPTION = providerClients.definitions[0]!;
 const DRIVER_OPTIONS = providerClients.definitions.filter(
   (option) => option.driverKind !== ACP_REGISTRY_DRIVER_KIND,
 );
-const FEATURED_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured !== false);
-const MORE_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured === false);
+const FEATURED_DRIVER_OPTIONS = sortByProviderLabel(
+  DRIVER_OPTIONS.filter((option) => option.featured !== false),
+  (option) => option.label,
+  (option) => option.driverKind,
+);
+const MORE_DRIVER_OPTIONS = sortByProviderLabel(
+  DRIVER_OPTIONS.filter((option) => option.featured === false),
+  (option) => option.label,
+  (option) => option.driverKind,
+);
 const EMPTY_CONFIG_DRAFT: Record<string, unknown> = {};
 function validateInstanceId(
   id: string,

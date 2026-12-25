@@ -5,14 +5,14 @@ import {
 } from "@t3tools/contracts";
 
 export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
-  "codex",
+  "antigravity",
   "claude",
+  "codex",
   "grok",
   "cursor",
-  "opencode",
-  "antigravity",
-  "pi",
   "muse",
+  "opencode",
+  "pi",
 ];
 
 export function usageProviderKind(driver: string): UsageProviderKind | null {

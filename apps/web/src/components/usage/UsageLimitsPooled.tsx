@@ -37,7 +37,10 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { antigravityWindowFamily } from "../chat/ThreadDetailsAllProvidersUsage.logic";
+import {
+  antigravityWindowFamily,
+  sortAntigravityLimitWindows,
+} from "../chat/ThreadDetailsAllProvidersUsage.logic";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
@@ -185,13 +188,6 @@ function forecastPace(
 function providerDisplayLabel(driver: LimitPool["driver"]): string {
   return providerClients.get(driver)?.label ?? String(driver);
 }
-
-const ANTIGRAVITY_KIND_ORDER: Record<LimitPoolWindow["kind"], number> = {
-  session: 0,
-  weekly: 1,
-  monthly: 2,
-  other: 3,
-};
 
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -939,17 +935,7 @@ function PoolSection({
   const ageMs = Math.max(0, now - checkedAt);
   const rawWindows = displayLimitWindows(pool);
   const windows =
-    pool.driver === "antigravity"
-      ? rawWindows.toSorted((left, right) => {
-          const leftFamily = antigravityWindowFamily(left, m);
-          const rightFamily = antigravityWindowFamily(right, m);
-          return (
-            leftFamily.localeCompare(rightFamily, undefined, { sensitivity: "base" }) ||
-            ANTIGRAVITY_KIND_ORDER[left.kind] - ANTIGRAVITY_KIND_ORDER[right.kind] ||
-            left.id.localeCompare(right.id)
-          );
-        })
-      : rawWindows;
+    pool.driver === "antigravity" ? sortAntigravityLimitWindows(rawWindows, m) : rawWindows;
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-1">

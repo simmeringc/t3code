@@ -171,7 +171,11 @@ export function groupByProvider(options: ReadonlyArray<ModelOption>): ReadonlyAr
         models: [option],
       });
   }
-  return [...groups.values()];
+  return [...groups.values()].sort(
+    (left, right) =>
+      left.providerLabel.localeCompare(right.providerLabel, undefined, { sensitivity: "base" }) ||
+      left.providerKey.localeCompare(right.providerKey),
+  );
 }
 
 /** The model's option descriptors (effort, fast mode, ultracode…) with the selection's values. */

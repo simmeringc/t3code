@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   collectAllProviderLimitPools,
   forecastLimitPools,
+  sortAntigravityLimitWindows,
 } from "./ThreadDetailsAllProvidersUsage.logic";
 
 const checkedAt = "2026-05-01T12:00:00Z";
@@ -176,9 +177,9 @@ describe("all-provider pools", () => {
     expect(codexRow.expandedWindows.map((row) => row.window.id)).toEqual(["primary"]);
   });
 
-  it("splits Antigravity families alphabetically when showSubPools is enabled", () => {
+  it("splits Antigravity families with Gemini first when showSubPools is enabled", () => {
     const pools = collectAllProviderLimitPools({ ...input, showSubPools: true }, now);
-    expect(pools.map((pool) => pool.label)).toEqual(["AGY · Claude & GPT", "AGY · Gemini"]);
+    expect(pools.map((pool) => pool.label)).toEqual(["AGY · Gemini", "AGY · Claude & GPT"]);
     const claude = pools.find((pool) => pool.label === "AGY · Claude & GPT")!;
     const gemini = pools.find((pool) => pool.label === "AGY · Gemini")!;
     expect(gemini.active).toBe(false);
@@ -311,5 +312,20 @@ describe("all-provider pools", () => {
     );
     expect(gemini?.tightest.window.id).toBe("gemini-5h");
     expect(gemini?.tightest.forecast.tone).toBe("red");
+  });
+
+  it("orders Antigravity Gemini session and weekly windows ahead of Claude & GPT", () => {
+    const ordered = sortAntigravityLimitWindows([
+      { id: "3p-weekly", kind: "weekly", label: "Weekly" },
+      { id: "3p-5h", kind: "session", label: "5h" },
+      { id: "gemini-weekly", kind: "weekly", label: "Weekly" },
+      { id: "gemini-5h", kind: "session", label: "5h" },
+    ]);
+    expect(ordered.map((window) => window.id)).toEqual([
+      "gemini-5h",
+      "gemini-weekly",
+      "3p-5h",
+      "3p-weekly",
+    ]);
   });
 });

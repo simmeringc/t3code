@@ -58,6 +58,7 @@ import { ensureLocalApi } from "../../localApi";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { cn } from "../../lib/utils";
 import { resolveAppModelSelectionState } from "../../modelSelection";
+import { sortProviderInstancesAlphabetically } from "../../providerDisplayOrder";
 import {
   useEnvironments,
   usePrimaryEnvironmentId,
@@ -820,14 +821,26 @@ export function EnvironmentProviderSettings({
       });
     }
   }
+  const orderedRows = sortProviderInstancesAlphabetically(
+    rows.map((row) => ({
+      ...row,
+      driverKind: row.driver,
+      displayName:
+        row.explicitInstance?.displayName?.trim() ||
+        serverProviders
+          .find((candidate) => candidate.instanceId === row.instanceId)
+          ?.displayName?.trim() ||
+        providerInstanceName(row.explicitInstance ?? { driver: row.driver }),
+    })),
+  );
 
   const targetInstanceMissing =
     targetInstanceId !== undefined &&
     selectedInstanceId === targetInstanceId &&
-    !rows.some((row) => row.instanceId === targetInstanceId);
+    !orderedRows.some((row) => row.instanceId === targetInstanceId);
   const selectedRow =
-    rows.find((row) => row.instanceId === selectedInstanceId) ??
-    (targetInstanceMissing ? null : (rows[0] ?? null));
+    orderedRows.find((row) => row.instanceId === selectedInstanceId) ??
+    (targetInstanceMissing ? null : (orderedRows[0] ?? null));
 
   const persistInstance = async (
     instanceId: ProviderInstanceId,
@@ -1128,7 +1141,7 @@ export function EnvironmentProviderSettings({
               className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
             >
               <div className="divide-y divide-border/50">
-                {rows.map((row) => renderProviderInstance(row, "list"))}
+                {orderedRows.map((row) => renderProviderInstance(row, "list"))}
                 {canAddProvider ? (
                   <button
                     type="button"

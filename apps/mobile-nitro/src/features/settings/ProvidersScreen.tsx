@@ -67,7 +67,16 @@ function EnvironmentProviders(props: {
 }) {
   const m = useMessages();
   const canManage = useEnvironmentScope(props.target.environmentId, AuthProvidersManageScope);
-  const accounts = props.providers.filter(canManageProvider);
+  const accounts = props.providers
+    .filter(canManageProvider)
+    .sort(
+      (left, right) =>
+        (left.displayName ?? PROVIDER_DISPLAY_NAMES[left.driver] ?? left.driver).localeCompare(
+          right.displayName ?? PROVIDER_DISPLAY_NAMES[right.driver] ?? right.driver,
+          undefined,
+          { sensitivity: "base" },
+        ) || left.instanceId.localeCompare(right.instanceId),
+    );
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = props.providers.filter(
     (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),

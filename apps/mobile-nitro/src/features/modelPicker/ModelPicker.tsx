@@ -665,11 +665,20 @@ function ModelPickerContent() {
       ? "favorites"
       : (current?.providerKey ?? groups[0]?.providerKey ?? "favorites"));
   const searching = query.trim().length > 0;
-  const inRail = options.filter(
+  const groupRank = new Map(groups.map((group, index) => [group.providerKey, index]));
+  const matchedInRail = options.filter(
     (option) =>
       searching ||
       (rail === "favorites" ? favoriteKeys.has(option.key) : option.providerKey === rail),
   );
+  const inRail =
+    !searching && rail === "favorites"
+      ? [...matchedInRail].sort(
+          (left, right) =>
+            (groupRank.get(left.providerKey) ?? Number.POSITIVE_INFINITY) -
+            (groupRank.get(right.providerKey) ?? Number.POSITIVE_INFINITY),
+        )
+      : matchedInRail;
   // As on web, a provider lists its older models last, behind "Show more"; a favorite is never
   // older, the selected model always shows, and search and Favorites stay flat.
   const isOlder = (option: ModelOption) =>
