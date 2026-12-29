@@ -46,6 +46,7 @@ import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
+import * as ConnectedDesktopPresence from "./ConnectedDesktopPresence.ts";
 import * as HostIdleTime from "./HostIdleTime.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -284,6 +285,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
     ),
     getById: () => Ref.get(currentProject).pipe(Effect.asSome),
   };
+  const desktopPresence = yield* ConnectedDesktopPresence.ConnectedDesktopPresence.pipe(
+    Effect.provide(ConnectedDesktopPresence.layer),
+  );
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
   const layerOptionalIdle =
     options.serverSettings === undefined && options.readIdleSeconds === undefined
@@ -307,6 +311,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
         EnvironmentKeys.layer,
         ServerEnvironment.layerIdentity,
         FetchHttpClient.layer,
+        Layer.succeed(ConnectedDesktopPresence.ConnectedDesktopPresence, desktopPresence),
         layerOptionalIdle,
         layerHostPower,
       ).pipe(
@@ -320,6 +325,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
   );
   return {
     relay,
+    desktopPresence,
     secrets,
     secretReads,
     currentShell,
@@ -1387,6 +1393,136 @@ it.effect("catches up after startup without polling after success", () =>
 );
 
 describe("computer-idle gate for mobile push alerts", () => {
+  const activeDesktop = { idleSeconds: 3, locked: false, suspended: false };
+  it.effect.each([Infinity, null, 240] as const)(
+    "silently clears a completed run while a desktop is active and local idle is %s",
+    (localIdle) =>
+      Effect.gen(function* () {
+        const { relay, currentShell, publications, desktopPresence } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 60 },
+          readIdleSeconds: () => Effect.succeed(localIdle),
+        });
+        yield* desktopPresence.report("desktop", activeDesktop);
+        yield* relay.publishThread(THREAD_ID);
+        yield* Ref.set(
+          currentShell,
+          shell({ status: "completed", latestRunId: RunId.make("done") }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((p) => p.state?.phase ?? null),
+          ["running", null],
+        );
+      }),
+  );
+
+  it.effect("keeps a question quiet until the last active computer steps away", () =>
+    Effect.gen(function* () {
+      let localIdle = 5;
+      const { relay, currentShell, publications, desktopPresence } = yield* makeTestRelay({
+        serverSettings: { mobilePushIdleSeconds: 60 },
+        readIdleSeconds: () => Effect.succeed(localIdle),
+      });
+      yield* relay.start();
+      yield* desktopPresence.report("first", activeDesktop);
+      yield* desktopPresence.report("second", { ...activeDesktop, idleSeconds: 10 });
+      yield* Ref.set(
+        currentShell,
+        shell({
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("question"),
+            kind: "user_input",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      localIdle = 75;
+      yield* desktopPresence.report("first", { ...activeDesktop, locked: true });
+      yield* TestClock.adjust(0);
+      yield* relay.drain;
+      assert.equal(publications.length, 0);
+      localIdle = 5;
+      yield* desktopPresence.clear("second");
+      yield* TestClock.adjust(0);
+      yield* relay.drain;
+      assert.equal(publications.length, 0);
+      localIdle = 60;
+      yield* TestClock.adjust("55 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((p) => p.state?.phase),
+        ["waiting_for_input"],
+      );
+    }),
+  );
+
+  it.effect.each(["lock", "suspend", "disconnect", "expire"] as const)(
+    "rechecks a blocked approval on remote %s while the local screen is locked",
+    (event) =>
+      Effect.gen(function* () {
+        const { relay, currentShell, publications, desktopPresence } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 300 },
+          readIdleSeconds: () => Effect.succeed(Infinity),
+        });
+        yield* relay.start();
+        yield* relay.publishThread(THREAD_ID);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const report = yield* ConnectedDesktopPresence.forConnection(true).pipe(
+              Effect.provideService(
+                ConnectedDesktopPresence.ConnectedDesktopPresence,
+                desktopPresence,
+              ),
+            );
+            yield* report(activeDesktop);
+            yield* Ref.set(
+              currentShell,
+              shell({
+                pendingRuntimeRequest: {
+                  id: RuntimeRequestId.make("desktop-request"),
+                  kind: "command",
+                  createdAt: DateTime.makeUnsafe(NOW),
+                },
+              }),
+            );
+            yield* relay.publishThread(THREAD_ID);
+            assert.deepEqual(
+              publications.map((p) => p.state?.phase),
+              ["running"],
+            );
+            if (event === "expire") {
+              yield* TestClock.adjust("30 seconds");
+              yield* report(activeDesktop);
+              yield* TestClock.adjust("44 seconds");
+              yield* relay.drain;
+              assert.equal(publications.length, 1);
+              yield* TestClock.adjust("1 second");
+              yield* relay.drain;
+              assert.equal(publications[1]?.state?.phase, "waiting_for_approval");
+            } else if (event !== "disconnect") {
+              yield* report({
+                ...activeDesktop,
+                locked: event === "lock",
+                suspended: event === "suspend",
+              });
+              yield* TestClock.adjust(0);
+              yield* relay.drain;
+              assert.equal(publications[1]?.state?.phase, "waiting_for_approval");
+            }
+          }),
+        );
+        yield* TestClock.adjust(0);
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((p) => p.state?.phase),
+          ["running", "waiting_for_approval"],
+        );
+      }),
+  );
+
   it.effect(
     "suppresses completed while active, dismisses Live Activity with null, and skips later repeats",
     () =>

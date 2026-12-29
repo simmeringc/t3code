@@ -304,6 +304,8 @@ describe("searchSettings", () => {
       id: "live-ports-tcp-discovery",
       to: "/settings/appearance",
     });
+    expect(searchSettings("phone alerts when away")[0]?.id).toBe("mobile-push-idle-seconds");
+    expect(searchSettings("while at your desk, pause")[0]?.id).toBe("mobile-push-idle-scope");
     expect(searchSettings("mobile alerts when away")[0]).toMatchObject({
       id: "mobile-push-idle-seconds",
       to: "/settings/general",

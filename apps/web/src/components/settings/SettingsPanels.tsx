@@ -596,10 +596,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`In-app notifications`]
       : []),
     ...(primarySettings.mobilePushIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds
-      ? [gt`Mobile alerts when away`]
+      ? [gt`Phone alerts when away`]
       : []),
     ...(primarySettings.mobilePushIdleScope !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope
-      ? [gt`Mobile idle gate scope`]
+      ? [gt`While at your desk, pause`]
       : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt`Project Grouping`]

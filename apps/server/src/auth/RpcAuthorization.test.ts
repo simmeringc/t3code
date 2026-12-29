@@ -22,6 +22,7 @@ import {
   MessageId,
   RunId,
 } from "@t3tools/contracts/baseSchemas";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -86,6 +87,12 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
     }
+  });
+
+  it("allows linked read-only desktops to report presence with the same scope on both sides", () => {
+    const method = WS_METHODS.serverReportDesktopPresence;
+    expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    expect(CLIENT_GUARDED_RPC_SCOPES[method]).toBe(AuthOrchestrationReadScope);
   });
 
   it("lets readers list local TCP ports", () => {

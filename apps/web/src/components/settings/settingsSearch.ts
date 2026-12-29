@@ -1039,23 +1039,23 @@ const SETTINGS_ROWS = [
   },
   {
     id: "mobile-push-idle-seconds",
-    title: msg("Mobile alerts when away"),
+    title: msg("Phone alerts when away"),
     to: "/settings/general",
     primaryEnvironmentOnly: true,
     searchTerms: [
       msg(
-        "mobile push notification idle away computer desk quiet live activity t3 connect phone seconds",
+        "mobile alerts when away push notification idle computer connected desktop desk quiet live activity t3 connect phone seconds lock sleep",
       ),
     ],
   },
   {
     id: "mobile-push-idle-scope",
-    title: msg("Mobile idle gate scope"),
+    title: msg("While at your desk, pause"),
     to: "/settings/general",
     primaryEnvironmentOnly: true,
     searchTerms: [
       msg(
-        "mobile push idle scope blocking approval input failure completed finished turns phone alerts",
+        "mobile idle gate scope push away desk pause blocking approval question input failure completed finished turns phone alerts",
       ),
     ],
   },

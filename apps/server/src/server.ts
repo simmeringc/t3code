@@ -157,6 +157,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as ConnectedDesktopPresence from "./relay/ConnectedDesktopPresence.ts";
 import * as HostIdleTime from "./relay/HostIdleTime.ts";
 import * as PushoverAwarenessNotifier from "./relay/PushoverAwarenessNotifier.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
@@ -822,6 +823,7 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer.pipe(
+    Layer.provideMerge(ConnectedDesktopPresence.layer),
     Layer.provide(HostIdleTime.layer.pipe(Layer.provideMerge(layerHostPowerMonitor))),
   ),
   Layer.effectDiscard(

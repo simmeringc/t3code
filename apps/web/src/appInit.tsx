@@ -57,6 +57,7 @@ import {
   startModelPreferencesMigration,
   subscribeClientSettings,
 } from "./hooks/useSettings";
+import { startDesktopPresenceSync } from "./desktopPresenceSync";
 import { startSidebarSync } from "./sidebarSync";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
@@ -359,6 +360,7 @@ export async function startAppServices(): Promise<AppRouter> {
   startModelPreferencesMigration();
   startFollowingWorkspaceDefaults();
   startSidebarSync();
+  if (isElectron) startDesktopPresenceSync(window.desktopBridge);
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();

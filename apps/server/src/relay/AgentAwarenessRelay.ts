@@ -59,6 +59,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ConnectedDesktopPresence from "./ConnectedDesktopPresence.ts";
 import * as HostIdleTime from "./HostIdleTime.ts";
 import {
   evaluateMobilePushIdleGate,
@@ -479,6 +480,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
   const serverSettingsOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const desktopPresence = yield* ConnectedDesktopPresence.ConnectedDesktopPresence;
   const hostIdleTimeOpt = yield* Effect.serviceOption(HostIdleTime.HostIdleTime);
   const hostPowerMonitorOpt = yield* Effect.serviceOption(HostPowerMonitor.HostPowerMonitor);
   const scope = yield* Effect.scope;
@@ -630,7 +632,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       discard: true,
     }),
   );
+  let wakeRevision = 0;
   const wakeDeferredWaitingRechecks = Effect.suspend(() => {
+    wakeRevision++;
     const threadIds = [...deferredWaitingRechecks.keys()];
     if (threadIds.length === 0) return Effect.void;
     return Effect.forEach(
@@ -651,11 +655,23 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     if (!shouldIdleGateRelayPhase(phase, idleSettings)) {
       return { action: "allow" } as const;
     }
-    const idleSeconds = yield* Option.match(hostIdleTimeOpt, {
+    const localIdle = yield* Option.match(hostIdleTimeOpt, {
       onNone: () => Effect.succeed<number | null>(null),
       onSome: (hostIdleTime) => hostIdleTime.readIdleSeconds(idleSettings.mobilePushIdleSeconds),
     });
-    return evaluateMobilePushIdleGate({ phase, settings: idleSettings, idleSeconds });
+    const nowMs = yield* Clock.currentTimeMillis;
+    const remoteIdle = yield* desktopPresence.readMinIdleSeconds(nowMs);
+    const idleSeconds =
+      remoteIdle === null ? localIdle : Math.min(localIdle ?? Infinity, remoteIdle);
+    const decision = evaluateMobilePushIdleGate({ phase, settings: idleSettings, idleSeconds });
+    if (decision.action !== "suppress-waiting" || remoteIdle === null) return decision;
+    return {
+      ...decision,
+      recheckDelayMs: Math.min(
+        decision.recheckDelayMs,
+        (yield* desktopPresence.nextExpiryMs) - nowMs,
+      ),
+    };
   });
   const resetPublishedConnection = Effect.gen(function* () {
     publishedRelayConfig = undefined;
@@ -997,6 +1013,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       publishedWait !== undefined &&
       publishedWait.identity === waitIdentity(state, snapshot.waitRequestId);
     if (!isExistingPublishedWait) {
+      const revision = wakeRevision;
       const idleDecision = yield* checkIdleGate(state?.phase);
       if (idleDecision.action === "suppress-terminal") {
         // Record suppression before clearing so transient relay errors retry the silent clear
@@ -1032,6 +1049,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         publishConfirmDeadlines.delete(threadId);
         heldCompletions.delete(threadId);
         yield* scheduleDeferredWaitingRecheck(threadId, idleDecision.recheckDelayMs);
+        // A lock can land while probing the host or replacing this thread's timer.
+        if (revision !== wakeRevision) yield* enqueueTopLevelPublish(threadId);
         yield* Effect.logDebug("agent activity waiting alert deferred; host active", {
           environmentId,
           threadId,
@@ -1410,6 +1429,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
             ),
           ),
         ),
+      );
+      yield* forkParked(
+        Stream.runForEach(desktopPresence.streamWakeups, () => wakeDeferredWaitingRechecks),
       );
       if (Option.isSome(hostPowerMonitorOpt)) {
         yield* forkParked(

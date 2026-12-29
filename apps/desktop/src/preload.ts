@@ -1,3 +1,4 @@
+import type { ServerReportDesktopPresenceInput } from "@t3tools/contracts/desktopPresence";
 import type {
   DesktopBridge,
   DesktopPreviewAnnotationVoiceEvent,
@@ -135,6 +136,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
+  },
+  getHostPresence: () => ipcRenderer.invoke(IpcChannels.GET_HOST_PRESENCE_CHANNEL),
+  onHostPowerChange: (listener) => {
+    const handler = (_event: unknown, sample: ServerReportDesktopPresenceInput) => listener(sample);
+    ipcRenderer.on(IpcChannels.HOST_POWER_CHANGE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.HOST_POWER_CHANGE_CHANNEL, handler);
   },
   onSystemResume: (listener) => {
     const handler = () => listener();

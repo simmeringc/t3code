@@ -336,6 +336,7 @@ import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
+import * as ConnectedDesktopPresence from "./relay/ConnectedDesktopPresence.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -3445,6 +3446,7 @@ const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  desktopClient: boolean,
   /** A direct connection can upload files above the usual limit. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
@@ -3466,6 +3468,7 @@ const layerWsRpc = (
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
+        const reportDesktopPresence = yield* ConnectedDesktopPresence.forConnection(desktopClient);
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
@@ -4499,6 +4502,7 @@ const layerWsRpc = (
               maxFiles: config.traceMaxFiles,
             }),
           [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
+          [WS_METHODS.serverReportDesktopPresence]: reportDesktopPresence,
           [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
@@ -5194,6 +5198,7 @@ export const WS_RPC_SERVER_OPTIONS = {
 } as const;
 
 export interface WsConnectionContext {
+  readonly desktopClient: boolean;
   readonly session: EnvironmentAuth.AuthenticatedSession;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
   readonly settingsClient: ServerSettings.SettingsClient;
@@ -5272,6 +5277,10 @@ export const makeWsRoute = <E, R>(
         }),
       );
       const connection: WsConnectionContext = {
+        desktopClient: ConnectedDesktopPresence.isDesktopClient(
+          request.headers["user-agent"],
+          clientAnalyticsProps,
+        ),
         session,
         clientAnalyticsProps,
         settingsClient: readSettingsClient(url.value),
@@ -5360,6 +5369,7 @@ export const layer = Layer.unwrap(
                   serverBrowser,
                   reportProfiles,
                   connection.settingsClient,
+                  connection.desktopClient,
                   connection.directFileAttachments,
                 ),
               ),

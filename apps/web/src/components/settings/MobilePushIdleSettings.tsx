@@ -26,21 +26,21 @@ const MOBILE_PUSH_IDLE_PRESETS = [0, 30, 60, 120, 300, 600] as const;
 function formatIdleThresholdLabel(seconds: number, gt: ReturnType<typeof useGT>): string {
   switch (seconds) {
     case 0:
-      return gt`Always notify (off)`;
+      return gt`Always send (off)`;
     case 30:
-      return gt`30 seconds`;
+      return gt`After 30 sec away`;
     case 60:
-      return gt`1 minute`;
+      return gt`After 1 min away`;
     case 120:
-      return gt`2 minutes`;
+      return gt`After 2 min away`;
     case 300:
-      return gt`5 minutes`;
+      return gt`After 5 min away`;
     case 600:
-      return gt`10 minutes`;
+      return gt`After 10 min away`;
     default:
       return seconds % 60 === 0
-        ? gt`${{ minutes: seconds / 60 }} minutes`
-        : gt`${{ seconds }} seconds`;
+        ? gt`After ${{ minutes: seconds / 60 }} min away`
+        : gt`After ${{ seconds }} sec away`;
   }
 }
 
@@ -81,7 +81,7 @@ export function MobilePushIdleSettings() {
     : MOBILE_PUSH_IDLE_PRESETS;
 
   const scopeLabel = (scope: MobilePushIdleScope) =>
-    scope === "completed-only" ? gt`Finished turns only` : gt`All alerts`;
+    scope === "completed-only" ? gt`Finished turns only` : gt`All phone alerts`;
 
   return (
     <>
@@ -90,15 +90,14 @@ export function MobilePushIdleSettings() {
         managed={idleSecondsLock}
         description={
           <T>
-            Wait until this computer is idle before sending T3 Connect mobile alerts. Live
-            Activities stay active and dismiss silently when runs finish at your desk. Screen lock
-            notifies right away.
+            Keep your phone quiet while you're active on this computer or any connected T3 desktop
+            app. Screen lock and sleep notify right away.
           </T>
         }
         resetAction={
           idleSecondsLock === undefined && idleSeconds !== DEFAULT_MOBILE_PUSH_IDLE_SECONDS ? (
             <SettingResetButton
-              ariaLabel={gt`Reset mobile alerts when away to default`}
+              ariaLabel={gt`Reset phone alerts when away to default`}
               onClick={() =>
                 updatePrimarySettings({
                   mobilePushIdleSeconds: DEFAULT_MOBILE_PUSH_IDLE_SECONDS,
@@ -125,7 +124,7 @@ export function MobilePushIdleSettings() {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-56"
-              aria-label={gt`Mobile alerts when away`}
+              aria-label={gt`Phone alerts when away`}
             >
               <SelectValue>{formatIdleThresholdLabel(idleSeconds, gt)}</SelectValue>
             </SelectTrigger>
@@ -142,16 +141,18 @@ export function MobilePushIdleSettings() {
       <SettingsRow
         {...setting("mobile-push-idle-scope")}
         managed={idleScopeLock}
+        aria-disabled={idleSeconds === 0 || idleScopeLock !== undefined}
         description={
           <T>
-            Choose whether approvals, questions, and failures also wait while you are active at this
-            computer (re-checking automatically if you step away) or always break through.
+            Paused approvals and questions automatically buzz your phone if you lock your screen or
+            step away.
           </T>
         }
         resetAction={
           idleScopeLock === undefined && idleScope !== DEFAULT_MOBILE_PUSH_IDLE_SCOPE ? (
             <SettingResetButton
-              ariaLabel={gt`Reset mobile idle gate scope to default`}
+              disabled={idleSeconds === 0}
+              ariaLabel={gt`Reset which phone alerts pause at your desk to default`}
               onClick={() =>
                 updatePrimarySettings({
                   mobilePushIdleScope: DEFAULT_MOBILE_PUSH_IDLE_SCOPE,
@@ -173,7 +174,7 @@ export function MobilePushIdleSettings() {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-56"
-              aria-label={gt`Mobile idle gate scope`}
+              aria-label={gt`While at your desk, pause`}
             >
               <SelectValue>{scopeLabel(idleScope)}</SelectValue>
             </SelectTrigger>

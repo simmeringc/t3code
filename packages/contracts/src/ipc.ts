@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { ServerReportDesktopPresenceInput } from "./desktopPresence.ts";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
@@ -1133,6 +1134,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
+  getHostPresence?: () => Promise<ServerReportDesktopPresenceInput>;
+  onHostPowerChange?: (listener: (sample: ServerReportDesktopPresenceInput) => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;

@@ -2370,6 +2370,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:set-telemetry-tier",
       tag: WS_METHODS.serverSetTelemetryTier,
     }),
+    reportDesktopPresence: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:report-desktop-presence",
+      tag: WS_METHODS.serverReportDesktopPresence,
+    }),
     reportClientError: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:report-client-error",
       tag: WS_METHODS.serverReportClientError,
