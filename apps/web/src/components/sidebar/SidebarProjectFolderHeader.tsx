@@ -1,3 +1,4 @@
+import { useDroppable } from "@dnd-kit/core";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -12,10 +13,21 @@ import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
-import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import {
+  resolveSidebarFolderDot,
+  resolveThreadLastVisitedAt,
+  synchronizeStatusPulse,
+} from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { edgeScrollNativeDrag } from "./sidebarEdgeScroll";
+
+type Edge = "before" | "after";
+function dropEdge(row: HTMLElement, y: number): Edge {
+  const { top, height } = row.getBoundingClientRect();
+  return y < top + height / 2 ? "before" : "after";
+}
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -23,13 +35,15 @@ const FOLDER_DOT_CLASS_NAME = {
   attention: "bg-warning",
   failed: "bg-error",
   unread: "bg-success",
-  working: "bg-info",
+  waiting: "bg-orange-500 dark:bg-orange-400",
+  working: "bg-working",
 } as const;
 
 const FOLDER_DOT_LABEL = {
   attention: msg({ context: "project folder status, read after its name" })`, needs you`,
   failed: msg({ context: "project folder status, read after its name" })`, failed`,
   unread: msg({ context: "project folder status, read after its name" })`, done`,
+  waiting: msg({ context: "project folder status, read after its name" })`, waiting`,
   working: msg({ context: "project folder status, read after its name" })`, working`,
 } as const;
 
@@ -53,7 +67,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
-  onDropProject: (group: SidebarProjectSnapshot) => void;
+  onDropProject: (group: SidebarProjectSnapshot, edge: Edge) => void;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -65,15 +79,17 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const [dragOver, setDragOver] = useState(false);
+  const displayName = group.displayName;
+  const [dragOver, setDragOver] = useState<Edge | null>(null);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =
     props.onDragProject &&
     props.draggedProject &&
     props.draggedProject !== group &&
     folderSection(props.draggedProject) === folderSection(group);
-  if (dragOver && !canDrop) setDragOver(false);
+  if (dragOver && !canDrop) setDragOver(null);
   const rowId = sidebarFolderRowId(group.projectKey);
+  const { setNodeRef, isOver } = useDroppable({ id: rowId });
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
   const dot = hasHiddenThreads
@@ -97,6 +113,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     >
       <button
         type="button"
+        ref={setNodeRef}
         data-sidebar-row={rowId}
         data-project-folder={group.projectKey}
         aria-expanded={!collapsed}
@@ -105,13 +122,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
           event.dataTransfer.effectAllowed = "move";
           props.onDragProject?.(group.projectKey);
+          edgeScrollNativeDrag(event.currentTarget, event.clientY);
         }}
         onDragEnd={() => props.onDragProject?.(null)}
         onDragOver={(event) => {
           if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
-          setDragOver(true);
+          setDragOver(dropEdge(event.currentTarget, event.clientY));
         }}
         onDragLeave={(event) => {
           if (
@@ -119,15 +137,15 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             event.currentTarget.contains(event.relatedTarget)
           )
             return;
-          setDragOver(false);
+          setDragOver(null);
         }}
         onDrop={(event) => {
           if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
           event.preventDefault();
-          setDragOver(false);
-          props.onDropProject(group);
+          setDragOver(null);
+          props.onDropProject(group, dropEdge(event.currentTarget, event.clientY));
         }}
-        data-thread-move-over={dragOver ? "" : undefined}
+        data-drop-edge={isOver ? "after" : (dragOver ?? undefined)}
         onClick={() => props.onToggle(group)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -137,7 +155,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className="relative after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 after:rounded-full data-[drop-edge]:after:bg-primary data-[drop-edge=before]:after:top-0 data-[drop-edge=after]:after:bottom-0 flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
         <ProjectFavicon
           project={group}
@@ -150,18 +168,18 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               ref={(name) => {
                 if (name === null) return;
                 return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
+                  setCutOffName(name.scrollWidth > name.clientWidth ? displayName : null),
                 );
               }}
               className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-              dir={textDirection(group.displayName)}
+              dir={textDirection(displayName)}
             />
           }
-          label={group.displayName}
+          label={displayName}
           align="start"
-          disabled={cutOffName !== group.displayName}
+          disabled={cutOffName !== displayName}
         >
-          {group.displayName}
+          {displayName}
         </SharedTooltipTrigger>
         {group.pinned ? (
           <PinIcon
@@ -171,7 +189,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         ) : null}
         {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+          <span
+            onAnimationStart={dot === "working" ? synchronizeStatusPulse : undefined}
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              FOLDER_DOT_CLASS_NAME[dot],
+              dot === "working" && "motion-safe:animate-status-pulse",
+            )}
+          >
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
@@ -205,14 +230,14 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               data-sidebar-action-for={rowId}
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt`New thread in ${{ project: group.displayName }}`}
+              aria-label={gt`New thread in ${{ project: displayName }}`}
               onClick={() => props.onNewThread(group)}
             />
           }
           label={
             <>
               <T>
-                New thread in <Var>{group.displayName}</Var>
+                New thread in <Var>{displayName}</Var>
               </T>
             </>
           }

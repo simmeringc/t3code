@@ -28,6 +28,7 @@ export type SettingsPath =
   | "/settings/appearance"
   | "/settings/chat"
   | "/settings/diffs"
+  | "/settings/usage"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -111,6 +112,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
+  "/settings/usage": msg("Usage"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
@@ -156,6 +158,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/appearance",
       "/settings/chat",
       "/settings/diffs",
+      "/settings/usage",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
@@ -408,10 +411,40 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "zen-mode",
+    title: msg("Zen mode"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus mode distraction free session hide panels")],
+  },
+  {
+    id: "zen-mode-scope",
+    title: msg("Zen mode scope"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus sidebars thread details right panel terminal drawer")],
+  },
+  {
+    id: "zen-mode-full-screen",
+    title: msg("Enter full screen in Zen mode"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus fullscreen desktop main window")],
+  },
+  {
+    id: "zen-mode-expand-chat",
+    title: msg("Expand chat width in Zen mode"),
+    to: "/settings/appearance",
+    searchTerms: [msg("focus comfortable wide messages composer")],
+  },
+  {
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",
     searchTerms: [msg("wide full width column layout messages composer monitor")],
+  },
+  {
+    id: "chat-alignment",
+    title: msg("Chat alignment"),
+    to: "/settings/appearance",
+    searchTerms: [msg("center sidebar transcript window lane layout off-center canvas")],
   },
   {
     id: "html-preview-width",
@@ -425,9 +458,31 @@ const SETTINGS_ROWS = [
     to: "/settings/appearance",
     searchTerms: [
       msg(
-        "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
+        "customize show hide panel card environment editor scripts branch pull request git changes ci deploys servers automations lineage usage limits 5 hour weekly quota tokens context window",
       ),
     ],
+  },
+  {
+    id: "live-ports-other-local-ports",
+    title: msg("Show other local ports in Servers"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("servers live ports other local ports cross project checkouts thread details"),
+    ],
+  },
+  {
+    id: "live-ports-tcp-discovery",
+    title: msg("API & DB TCP port discovery"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("servers live ports local tcp lsof postgres redis database api discovery thread details"),
+    ],
+  },
+  {
+    id: "live-ports-favorites",
+    title: msg("Pinned local ports"),
+    to: "/settings/appearance",
+    searchTerms: [msg("servers live ports favorite star pinned ports thread details")],
   },
   {
     id: "sidebar-row-layout",
@@ -535,7 +590,11 @@ const SETTINGS_ROWS = [
     id: "project-order",
     title: msg("Project order"),
     to: "/settings/general",
-    searchTerms: [msg("sort projects sidebar manual created recent")],
+    searchTerms: [
+      msg(
+        "sort projects sidebar manual created recent boring folders drag reorder move up down reset",
+      ),
+    ],
   },
   {
     id: "snooze-options",
@@ -556,6 +615,18 @@ const SETTINGS_ROWS = [
     title: msg("Resume after usage limits"),
     to: "/settings/threads",
     searchTerms: [msg("usage quota rate limit reset recover continue")],
+  },
+  {
+    id: "sidebar-persistent-movement-undo",
+    title: msg("Persistent sidebar undo (Cmd+Z)"),
+    to: "/settings/general",
+    searchTerms: [msg("undo movement reorder groups projects threads session history cmd z")],
+  },
+  {
+    id: "sidebar-profiles",
+    title: msg("Sidebar profiles"),
+    to: "/settings/general",
+    searchTerms: [msg("profiles spaces workspaces switcher chips swipe project filter sidebar")],
   },
   {
     id: "working-shelf",
@@ -584,7 +655,37 @@ const SETTINGS_ROWS = [
     id: "thread-group-tint",
     title: msg("Group color background"),
     to: "/settings/labs",
-    searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
+    searchTerms: [
+      msg("beta thread group tint colour background highlight boring sidebar project folders"),
+    ],
+  },
+  {
+    id: "boring-sidebar-thread-groups",
+    title: msg("Thread groups in project folders"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar group threads color icon tint")],
+  },
+  {
+    id: "boring-sidebar-manual-order",
+    title: msg("Manual thread and group order"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar project folders drag drop reorder move up down")],
+  },
+  {
+    id: "boring-sidebar-float-on-state-change",
+    title: msg("Float project threads on state change"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar project folders float status manual order ungrouped")],
+  },
+  {
+    id: "boring-sidebar-float-grouped-on-state-change",
+    title: msg("Float grouped threads on state change"),
+    to: "/settings/labs",
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar folders float status manual order groups")],
   },
   {
     id: "boring-sidebar-multiline",
@@ -961,8 +1062,45 @@ const SETTINGS_ROWS = [
   {
     id: "usage-limits-show-used",
     title: msg("Show usage consumed"),
-    to: "/settings/general",
+    to: "/settings/usage",
     searchTerms: [msg("usage limits bars direction used remaining quota percent")],
+  },
+  {
+    id: "thread-details-usage-all-providers",
+    title: msg("Show all providers in thread details"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage limits sidebar right panel all providers quota")],
+  },
+  {
+    id: "thread-details-usage-sub-pools",
+    title: msg("Show model pools in thread details"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage limits sidebar submodels sub-pools antigravity gemini claude gpt")],
+  },
+  {
+    id: "usage-active-hours",
+    title: msg("Active pace hours"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage forecast pace working hours schedule run out active hours")],
+  },
+  {
+    id: "usage-heatmap-range",
+    title: msg("Activity heatmap range"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage activity calendar heatmap 13 weeks 53 weeks range")],
+  },
+  {
+    id: "usage-history-retention",
+    title: msg("Usage history retention"),
+    to: "/settings/usage",
+    scope: "environment-defaults",
+    searchTerms: [msg("usage history retention days cache unlimited server settings")],
+  },
+  {
+    id: "usage-external-sources",
+    title: msg("External quota sources"),
+    to: "/settings/usage",
+    searchTerms: [msg("usage limit sources cli proxy http quota providers")],
   },
   {
     id: "time-format",
@@ -999,6 +1137,24 @@ const SETTINGS_ROWS = [
     title: msg("Diff layout"),
     to: "/settings/diffs",
     searchTerms: [msg("stacked split side by side unified inline view")],
+  },
+  {
+    id: "ci-status-polling",
+    title: msg("Refresh CI status automatically"),
+    to: "/settings/diffs",
+    searchTerms: [msg("CI & deploys GitHub Actions background polling workflow runs")],
+  },
+  {
+    id: "ci-status-deployments",
+    title: msg("Show GitHub deployments"),
+    to: "/settings/diffs",
+    searchTerms: [msg("CI & deploys environment URL logs")],
+  },
+  {
+    id: "ci-status-other-repos",
+    title: msg("Show other repos"),
+    to: "/settings/diffs",
+    searchTerms: [msg("CI & deploys tracked projects GitHub Actions workflows")],
   },
   {
     id: "proactive-panels",
@@ -2071,6 +2227,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/appearance": null,
   "/settings/chat": null,
   "/settings/diffs": null,
+  "/settings/usage": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,

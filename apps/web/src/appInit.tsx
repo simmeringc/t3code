@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import { getMessages, msg, onLocaleChange } from "gt-react";
 
+import { effectiveChatWidth, useZenModeStore } from "./zenModeStore";
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
@@ -30,6 +31,7 @@ import { startThreadNotifications } from "./components/ThreadNotificationCoordin
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
+import { startSidebarMovementHistory } from "./components/sidebar/sidebarMovementUndo";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
@@ -46,15 +48,16 @@ import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
+import { restoreLastConversation, startLastConversationTracking } from "./lastConversation";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   ensureClientSettingsHydrated,
   getClientSettings,
   isClientSettingsHydrated,
-  subscribeClientSettingsHydration,
   startModelPreferencesMigration,
   subscribeClientSettings,
 } from "./hooks/useSettings";
+import { startSidebarSync } from "./sidebarSync";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
@@ -87,6 +90,7 @@ function startClientAppearance(): void {
   const root = document.documentElement;
   let applied: ClientSettings | null = null;
   let appliedSeparateFonts: boolean | null = null;
+  let zenFullscreen: boolean | undefined;
   const apply = () => {
     const settings = getClientSettings();
     const previous = applied;
@@ -101,9 +105,18 @@ function startClientAppearance(): void {
     if (previous?.diffColorScheme !== settings.diffColorScheme) {
       root.dataset.diffColorScheme = settings.diffColorScheme;
     }
-    if (previous?.chatWidth !== settings.chatWidth) {
-      root.dataset.chatWidth = settings.chatWidth;
+    const zenActive = useZenModeStore.getState().active;
+    const fullscreen = zenActive && settings.zenModeFullScreen;
+    // The initial false releases a previous document's request after a reload.
+    if (isElectron && zenFullscreen !== fullscreen) {
+      zenFullscreen = fullscreen;
+      void window.desktopBridge
+        ?.syncZenFullscreen?.(fullscreen)
+        .catch((error) => console.warn("Could not synchronize Zen full screen", error));
     }
+    const width = effectiveChatWidth(zenActive, settings);
+    if (root.dataset.chatWidth !== width) root.dataset.chatWidth = width;
+    if (previous?.chatWidth !== settings.chatWidth) root.dataset.baseChatWidth = settings.chatWidth;
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
       root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
     }
@@ -142,6 +155,9 @@ function startClientAppearance(): void {
       });
     }
   };
+  useZenModeStore.subscribe((state, previous) => {
+    if (state.active !== previous.active) apply();
+  });
   subscribeClientSettings(apply);
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
   apply();
@@ -160,7 +176,8 @@ function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
  * Names the open thread and its project in the window title, or the app when none is open.
  * Screen readers read it on Alt+Tab, so it can lead with the thread and what it's doing.
  */
-function startDocumentTitle(router: AppRouter): void {
+export function startDocumentTitle(router: AppRouter): () => void {
+  let stopped = false;
   const readOnGuestPage = () => router.state.matches.some((match) => match.routeId === "/guest");
   let openThreadRef = readOpenThreadRef(router);
   let onGuestPage = readOnGuestPage();
@@ -171,7 +188,7 @@ function startDocumentTitle(router: AppRouter): void {
     }
     const m = await getMessages();
     // GuestPage titles the tab after the shared thread.
-    if (onGuestPage || getClientSettings().broadcastMode) return;
+    if (stopped || onGuestPage || getClientSettings().broadcastMode) return;
     const thread =
       openThreadRef === null
         ? null
@@ -232,13 +249,19 @@ function startDocumentTitle(router: AppRouter): void {
     write();
   };
   watchOpenThread();
-  appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
-  appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
-  subscribeClientSettings(write);
-  subscribeClientSettingsHydration(write);
-  onLocaleChange(write);
-  router.subscribe("onResolved", updateOpenThread);
-  useComposerDraftStore.subscribe(updateOpenThread);
+  const unsubscribe = [
+    appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true }),
+    appAtomRegistry.subscribe(environmentProjects.projectsAtom, write),
+    subscribeClientSettings(write),
+    onLocaleChange(write),
+    router.subscribe("onResolved", updateOpenThread),
+    useComposerDraftStore.subscribe(updateOpenThread),
+  ];
+  return () => {
+    stopped = true;
+    unsubscribeOpenThread();
+    for (const stop of unsubscribe) stop();
+  };
 }
 
 /**
@@ -285,9 +308,10 @@ function startThreadOverlayRetention(router: AppRouter): void {
  * Starts every app-lifetime service once, before the first render, and returns the router.
  * They run for the life of the page, so their disposers are dropped here.
  */
-export function startAppServices(): AppRouter {
+export async function startAppServices(): Promise<AppRouter> {
   // Ahead of the history: the provider auth code must leave the address before anything reads it.
   startProviderAuthDelivery();
+  const restoredConversation = isElectron ? await restoreLastConversation() : null;
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(
@@ -334,6 +358,7 @@ export function startAppServices(): AppRouter {
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
   startFollowingWorkspaceDefaults();
+  startSidebarSync();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
@@ -362,6 +387,10 @@ export function startAppServices(): AppRouter {
   });
   installIdleThreadPages();
   startMainAppLocationTracking(router);
+  if (isElectron) {
+    startLastConversationTracking(router, restoredConversation);
+    startSidebarMovementHistory();
+  }
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();

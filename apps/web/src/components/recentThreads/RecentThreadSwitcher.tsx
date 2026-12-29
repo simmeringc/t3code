@@ -30,6 +30,7 @@ import { composerDraftPreview } from "../../lib/terminalContext";
 import { readPagePanelRef } from "../../state/pagePanel";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { onNavigationBlocked } from "../../lib/navigationBlockers";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
@@ -42,6 +43,12 @@ import {
 } from "../../threadRoutes";
 import { textDirection } from "~/textDirection";
 import { useUiStateStore } from "../../uiStateStore";
+import {
+  clearPendingDraftProfileRestore,
+  clearPendingThreadProfileRestore,
+  getPendingThreadProfileRestoreKey,
+  requestThreadProfileRestore,
+} from "../../sidebarProfilesStore";
 import { useProjectLookups } from "../CommandPaletteLookups";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
@@ -154,6 +161,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     }
     const ref = parseScopedThreadKey(key);
     if (ref === null) return;
+    requestThreadProfileRestore(key);
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
@@ -242,9 +250,23 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     recordVisit(visitKeyOf(router.state.matches.at(-1)?.params ?? {}));
     const disposers = [
       // onBeforeLoad counts a visit before its route resolves and still fires after redirects like /settings.
-      router.subscribe("onBeforeLoad", ({ toLocation }) =>
-        recordVisit(locationVisitKey(toLocation)),
-      ),
+      router.subscribe("onBeforeLoad", ({ toLocation }) => {
+        const targetRef = resolveThreadRouteRef(
+          router.matchRoutes(toLocation).at(-1)?.params ?? {},
+        );
+        const targetKey = targetRef === null ? null : scopedThreadKey(targetRef);
+        if (targetKey !== getPendingThreadProfileRestoreKey()) {
+          clearPendingThreadProfileRestore();
+        }
+        if (!toLocation.pathname.startsWith("/draft/")) {
+          clearPendingDraftProfileRestore();
+        }
+        recordVisit(locationVisitKey(toLocation));
+      }),
+      onNavigationBlocked(router.history, () => {
+        clearPendingThreadProfileRestore();
+        clearPendingDraftProfileRestore();
+      }),
       registerCommands(
         {
           "thread.recent.next": (event) => open(event, false),

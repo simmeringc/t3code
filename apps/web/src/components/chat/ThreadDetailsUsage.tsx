@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageWindow,
@@ -16,7 +17,11 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatCreditBalanceSummary,
+  formatDuration,
+  limitsNotice,
+} from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
@@ -29,6 +34,7 @@ import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
@@ -44,6 +50,7 @@ import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ThreadDetailsAllProvidersUsage, UsageScopeToggle } from "./ThreadDetailsAllProvidersUsage";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -70,8 +77,12 @@ const PACE_LABEL: Record<LimitPace, string> = {
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
+  readonly modelSelection?: ModelSelection | null | undefined;
+  readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly contextWindow: ContextWindowSnapshot | null;
+  readonly pendingHandoff?: HandoffEndpoints | null | undefined;
+  readonly freshSessionPending?: boolean | undefined;
 }
 
 export type UsageTone = "error" | "warning" | null;
@@ -86,16 +97,35 @@ function openUsageLimits() {
   saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
 }
 
-export function ThreadDetailsUsage({
-  environmentId,
-  providerInstanceId,
-  model,
-  sources,
-  cwd,
-}: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
+type UsageProps = Omit<ThreadDetailsUsageInput, "contextWindow"> & {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
-}) {
+};
+
+export function ThreadDetailsUsage(props: UsageProps) {
+  const showAllProviders = useClientSettings(
+    (settings) => settings.threadDetailsUsageShowAllProviders,
+  );
+  if (!showAllProviders) return <ThreadOnlyUsage {...props} />;
+  const { environmentId, providers, providerInstanceId } = props;
+  const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
+  return (
+    <ThreadDetailsAllProvidersUsage
+      {...props}
+      access={
+        provider?.usageLimits?.needsUsageAccess ? (
+          <UsageAccessRow
+            environmentId={environmentId}
+            instanceId={provider.instanceId}
+            providers={providers}
+          />
+        ) : null
+      }
+    />
+  );
+}
+
+function ThreadOnlyUsage({ environmentId, providerInstanceId, model, sources, cwd }: UsageProps) {
   const gt = useGT();
   const m = useMessages();
   const providers = resolveProvidersForCwd(
@@ -155,7 +185,13 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  if (
+    !resolved &&
+    quotas.length === 0 &&
+    !providers.some((entry) => entry.usageLimits) &&
+    !sources.length
+  )
+    return null;
 
   return (
     <ThreadDetailsSection
@@ -292,6 +328,9 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
+      </div>
+      <div className="flex justify-end pe-1">
+        <UsageScopeToggle showAll={false} />
       </div>
     </ThreadDetailsSection>
   );
@@ -452,15 +491,16 @@ function limitReading(
     pool?.kind === "weekly" && pool.columns.length > 1
       ? pool.columns.filter((column) => column.window !== null)
       : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
+  let left = "members" in window ? window.remainingPercent : remainingPercent(window);
   if (weeklyMembers) {
     // The Usage page weights some plans by capacity. Here each reporting account counts once.
     const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
     left = Math.round(100 - used / weeklyMembers.length);
   }
   const displayed = usageLimitDisplayPercent(left, showUsed);
-  const pace = pool ? pool.pace : paceOf(window, now);
-  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
+  const pace = "members" in window ? window.pace : paceOf(window, now);
+  const timeLeft =
+    "members" in window ? window.paceRemainingPercent : paceRemainingPercent(window, now);
   const next = pool && nextPoolReset(pool, now);
   // A pooled limit can be ahead on average but refill before it runs out.
   const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
@@ -515,7 +555,11 @@ function LimitRow({
           time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
         }
       : null;
+  const locale = useFormattingLocale();
   const timing = [
+    window.creditBalance
+      ? formatCreditBalanceSummary(window.creditBalance, showUsed, m, locale)
+      : null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,

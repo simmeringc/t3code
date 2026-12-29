@@ -13,7 +13,7 @@ type UsageProviderPresentation = {
 export const PROVIDER_PRESENTATION = {
   codex: {
     label: "Codex",
-    color: "var(--contrast-foreground)",
+    color: "#22d3ee",
     driverKind: ProviderDriverKind.make("codex"),
   },
   claude: {
@@ -23,12 +23,12 @@ export const PROVIDER_PRESENTATION = {
   },
   grok: {
     label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("grok")] ?? "Grok",
-    color: "color-mix(in oklab, var(--contrast-foreground) 72%, var(--background))",
+    color: "var(--contrast-foreground)",
     driverKind: ProviderDriverKind.make("grok"),
   },
   cursor: {
     label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("cursor")] ?? "Grok Build",
-    color: "#8b8b8b",
+    color: "color-mix(in oklab, var(--contrast-foreground) 78%, var(--background))",
     driverKind: ProviderDriverKind.make("cursor"),
   },
   opencode: {
@@ -43,7 +43,7 @@ export const PROVIDER_PRESENTATION = {
   },
   pi: {
     label: "Pi",
-    color: "#4d9f8a",
+    color: "#84a955",
     driverKind: ProviderDriverKind.make("pi"),
   },
   githubCopilot: {
@@ -58,7 +58,12 @@ export const PROVIDER_PRESENTATION = {
   },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
-export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
+export const PROVIDER_ORDER = (Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[]).toSorted(
+  (left, right) =>
+    PROVIDER_PRESENTATION[left].label.localeCompare(PROVIDER_PRESENTATION[right].label, undefined, {
+      sensitivity: "base",
+    }),
+);
 
 export function providersWithUsage(
   totals: readonly {

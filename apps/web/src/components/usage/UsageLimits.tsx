@@ -19,6 +19,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import { forecastUsage } from "@t3tools/shared/usageForecast";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
@@ -40,8 +41,15 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageForecastFill } from "./UsageForecastFill";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
+import {
+  formatCreditBalanceSummary,
+  formatCreditUsd,
+  formatResetsIn,
+  resetCreditChoices,
+} from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -134,17 +142,35 @@ function WindowBar({
   const gt = useGT();
   const m = useMessages();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const activeHoursStart = useClientSettings((settings) => settings.usageActiveHoursStart);
+  const activeHoursEnd = useClientSettings((settings) => settings.usageActiveHoursEnd);
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
-  const timeLeft = paceRemainingPercent(window, now);
-  const [barRef, paceMark] = usePaceMark(
-    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
-  );
+  const forecast = forecastUsage(window, now, undefined, [], {
+    startHour: activeHoursStart,
+    endHour: activeHoursEnd,
+  });
+  const fallbackTimeLeft = paceRemainingPercent(window, now);
+  const timeLeft =
+    forecast.elapsedPercent !== null ? Math.round(100 - forecast.elapsedPercent) : fallbackTimeLeft;
+  const paceTarget =
+    forecast.elapsedPercent !== null
+      ? showUsed
+        ? forecast.elapsedPercent
+        : 100 - forecast.elapsedPercent
+      : fallbackTimeLeft === null
+        ? null
+        : usageLimitDisplayPercent(fallbackTimeLeft, showUsed);
+  const [barRef, paceMark] = usePaceMark(paceTarget);
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
   const label = window.label;
+  const locale = useFormattingLocale();
+  const credits = window.creditBalance
+    ? formatCreditBalanceSummary(window.creditBalance, showUsed, m, locale)
+    : null;
   const summary = showUsed
     ? timeLeft === null
       ? resetsIn
@@ -167,7 +193,7 @@ function WindowBar({
         <div
           ref={barRef}
           role="img"
-          aria-label={summary}
+          aria-label={credits ? `${summary} · ${credits}` : summary}
           tabIndex={0}
           className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
@@ -184,6 +210,7 @@ function WindowBar({
                   ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
                   : gt`${{ remaining }}% left`}
             </span>
+            {credits ? <span className="tabular-nums">{credits}</span> : null}
             {timeLeft !== null ? (
               <span className="text-muted-foreground">
                 <T>The line is where even spending would be.</T>
@@ -202,13 +229,14 @@ function WindowBar({
     >
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
       <div className="absolute inset-0" style={paceMark?.gap}>
-        <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {displayed > 0 ? (
-          <div
-            className="absolute inset-y-1.5 left-0 rounded-full"
-            style={{ width: `${displayed}%`, backgroundColor: color }}
+        <div className="absolute inset-x-0 inset-y-1.5 overflow-hidden rounded-full bg-muted">
+          <UsageForecastFill
+            forecast={forecast}
+            showUsed={showUsed}
+            providerColor={color}
+            surface="bar"
           />
-        ) : null}
+        </div>
       </div>
       {paceMark ? (
         <span
@@ -238,12 +266,13 @@ export function LimitWindows({
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
   return (
     <div
       className={
         compact
           ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
-          : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
+          : "grid grid-cols-[11rem_minmax(0,1fr)_minmax(7rem,auto)] gap-x-4 gap-y-1"
       }
     >
       {windows.map((window) => {
@@ -262,7 +291,12 @@ export function LimitWindows({
             <WindowBar color={color} window={window} now={now} />
             <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {pace ? <PaceIcon pace={pace} /> : null}
-              <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
+              <span className="ms-auto shrink-0">
+                {resetsIn ??
+                  (window.creditBalance
+                    ? `${formatCreditUsd(showUsed ? window.creditBalance.usedUsd : window.creditBalance.remainingUsd, locale)} / ${formatCreditUsd(window.creditBalance.limitUsd, locale)}`
+                    : "")}
+              </span>
             </span>
           </Fragment>
         );

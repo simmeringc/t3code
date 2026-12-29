@@ -6,6 +6,7 @@ import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlertIcon, XIcon } from "lucide-react";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts/settings";
@@ -117,10 +118,79 @@ function BoringSidebarRow() {
       {settings.boringSidebarEnabled ? (
         <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
           <BoringSidebarMultilineRow />
+          <BoringSidebarOrderingRows />
         </div>
       ) : null}
     </SettingsRow>
   );
+}
+
+function BoringSidebarOrderingRows() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { targets } = useSettingsScope();
+  const gt = useGT();
+  const disabledCount = targets.filter((target) => !target.settings.threadGroupsEnabled).length;
+  const rows = [
+    {
+      ...setting("boring-sidebar-thread-groups"),
+      field: "boringSidebarThreadGroups",
+      description:
+        disabledCount === 0
+          ? gt`Show groups in folders on machines with Thread groups enabled.`
+          : disabledCount === targets.length
+            ? targets.length === 1
+              ? gt`This machine has Thread groups turned off. Enable it below to show groups in folders.`
+              : gt`The selected machines have Thread groups turned off. Enable it below to show groups in folders.`
+            : gt`Some selected machines have Thread groups turned off. Their folders show individual threads.`,
+      disabled: false,
+    },
+    {
+      ...setting("boring-sidebar-manual-order"),
+      field: "boringSidebarManualOrder",
+      description: gt`Drag threads and groups or use Move up and Move down inside a folder. You can always reorder project folders.`,
+      disabled: false,
+    },
+    {
+      ...setting("boring-sidebar-float-on-state-change"),
+      field: "boringSidebarFloatOnStateChange",
+      description: gt`Move an ungrouped thread to the top of its folder when its state changes.`,
+      disabled: !settings.boringSidebarManualOrder,
+    },
+    {
+      ...setting("boring-sidebar-float-grouped-on-state-change"),
+      field: "boringSidebarFloatGroupedOnStateChange",
+      description: gt`Move a thread to the top of its group when its state changes. The group stays in place.`,
+      disabled: !settings.boringSidebarManualOrder || !settings.boringSidebarThreadGroups,
+    },
+  ] as const;
+  return rows.map(({ id, title, field, description, disabled }) => (
+    <SettingsRow
+      key={id}
+      id={id}
+      title={title}
+      devicePreference
+      className="px-0 py-2 sm:px-0"
+      description={description}
+      resetAction={
+        settings[field] !== DEFAULT_CLIENT_SETTINGS[field] ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset ${{ title }} to default`}
+            onClick={() => updateSettings({ [field]: DEFAULT_CLIENT_SETTINGS[field] })}
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings[field]}
+          disabled={disabled}
+          onCheckedChange={(checked) => updateSettings({ [field]: checked })}
+          aria-label={title}
+        />
+      }
+    />
+  ));
 }
 
 function ThreadGroupsRow() {
@@ -133,7 +203,7 @@ function ThreadGroupsRow() {
       serverScoped
       {...searchableSetting("thread-groups")}
       settingKeys={["threadGroupsEnabled"]}
-      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.`}
+      description={gt`In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads stay separate until you group them.`}
       control={
         <ScopedSwitch
           settingKeys={["threadGroupsEnabled"]}
@@ -155,7 +225,7 @@ function ThreadGroupTintRow() {
     <SettingsRow
       {...searchableSetting("thread-group-tint")}
       devicePreference
-      description={gt`Tint a thread group and its threads with the group's icon color.`}
+      description={gt`Use the group's icon color to tint its header and threads in both the normal and Boring sidebars.`}
       control={
         <Switch
           checked={settings.sidebarThreadGroupTint}

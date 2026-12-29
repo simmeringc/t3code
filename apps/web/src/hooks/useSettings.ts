@@ -53,6 +53,7 @@ import { useTheme } from "./useTheme";
 import { type M, useMessages, msg } from "gt-react";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { stampSidebarEdit } from "~/sidebarSync.logic";
 
 const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
 
@@ -198,9 +199,10 @@ function enqueueClientSettingsPersistence<A>(work: () => Promise<A>): Promise<A>
 }
 
 export function persistClientSettingsPatch(
-  patch: ClientSettingsPatch,
+  requestedPatch: ClientSettingsPatch,
   persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
 ): Promise<void> {
+  const patch = stampSidebarEdit(requestedPatch, getClientSettingsSnapshot());
   // Patches queued before hydration must publish before newer optimistic patches.
   const deferPatch =
     clientSettingsHydrationStatus !== "ready" || deferredClientSettingsPatchCount > 0;
@@ -331,6 +333,7 @@ export function mergeEnvironmentSettings(
     ...clientSettings,
     ...serverSettings,
     ...resolveModelPreferences(serverSettings, clientSettings),
+    sidebarProfiles: serverSettings.sidebarProfiles ?? clientSettings.sidebarProfiles,
   };
 }
 

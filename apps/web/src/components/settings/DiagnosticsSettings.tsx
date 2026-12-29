@@ -38,6 +38,7 @@ import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { useOpenInPreferredEditor } from "../../editorPreferences";
+import { useDocumentVisible } from "../../hooks/useDocumentVisible";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -778,6 +779,7 @@ function DiagnosticsSettingsBody() {
     m,
   );
   const canReadDiagnostics = diagnosticsAccess.canReadDiagnostics;
+  const documentVisible = useDocumentVisible();
   const signalServerProcess = useAtomCommand(serverEnvironment.signalProcess, {
     reportFailure: false,
   });
@@ -809,7 +811,7 @@ function DiagnosticsSettingsBody() {
     isPending: isResourcePending,
     refresh: refreshResources,
   } = useEnvironmentQuery(
-    environmentId === null || !canReadDiagnostics
+    environmentId === null || !canReadDiagnostics || !documentVisible
       ? null
       : serverEnvironment.processResourceHistory({
           environmentId,
@@ -861,6 +863,7 @@ function DiagnosticsSettingsBody() {
   if (
     exportFormEnvironmentId !== environmentId &&
     canReadDiagnostics &&
+    documentVisible &&
     !isInitialLoading &&
     !isProcessInitialLoading &&
     !isResourceInitialLoading

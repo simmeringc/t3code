@@ -1,9 +1,16 @@
+import { useAtomValue } from "@effect/atom-react";
+import { shortcutLabelForCommand } from "../../keybindings";
+import { primaryServerKeybindingsAtom } from "../../state/server";
+import { useZenModeStore } from "../../zenModeStore";
+import { Kbd } from "../ui/kbd";
 import type { CSSProperties } from "react";
 import { useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
+  type ZenModeScope,
+  type ChatAlignment,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
@@ -24,6 +31,8 @@ import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { XIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ThemeLibrary } from "./ThemeSettings";
@@ -76,10 +85,22 @@ function environmentIdentificationOptions(
   ];
 }
 
+const ZEN_SCOPE_LABELS: Record<ZenModeScope, string | Msg> = {
+  sidebars: msg("Sidebars"),
+  "sidebars-and-right-panel": msg("Sidebars and right panel"),
+  all: msg("Sidebars, right panel and terminal"),
+};
+
 const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
   wide: msg("Wide"),
   full: msg({ context: "chat width" })`Full`,
+};
+
+const CHAT_ALIGNMENT_LABELS: Record<ChatAlignment, string | Msg> = {
+  window: msg("Window"),
+  lane: msg("Open lane"),
+  canvas: msg("Canvas"),
 };
 
 const HTML_PREVIEW_WIDTH_LABELS: Record<HtmlPreviewWidth, string | Msg> = {
@@ -95,6 +116,11 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
 
 export function AppearanceSettingsPanel() {
   const subsection = useSettingsSubsection();
+  const zenActive = useZenModeStore((state) => state.active);
+  const zenShortcut = shortcutLabelForCommand(
+    useAtomValue(primaryServerKeybindingsAtom),
+    "workspace.toggleZen",
+  );
   const searchableSetting = useSearchableSetting();
   const {
     appearanceMode,
@@ -294,6 +320,97 @@ export function AppearanceSettingsPanel() {
         />
 
         <SettingsRow
+          {...searchableSetting("zen-mode")}
+          description={gt`Hide panels to focus on the conversation. Zen mode lasts for this session only.`}
+          control={
+            <div className="flex items-center gap-2">
+              {zenShortcut ? <Kbd>{zenShortcut}</Kbd> : null}
+              <Switch
+                checked={zenActive}
+                onCheckedChange={() => useZenModeStore.getState().toggle()}
+                aria-label={gt`Zen mode`}
+              />
+            </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("zen-mode-scope")}
+          description={gt`Choose what to hide. Sidebars include the thread list and inline thread details.`}
+          resetAction={
+            settings.zenModeScope !== DEFAULT_UNIFIED_SETTINGS.zenModeScope ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Zen mode scope to default`}
+                onClick={() =>
+                  updateSettings({ zenModeScope: DEFAULT_UNIFIED_SETTINGS.zenModeScope })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.zenModeScope}
+              onValueChange={(value) => {
+                if (value === "sidebars" || value === "sidebars-and-right-panel" || value === "all")
+                  updateSettings({ zenModeScope: value });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Zen mode scope`}>
+                <SelectValue>{m(ZEN_SCOPE_LABELS[settings.zenModeScope])}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {(["sidebars", "sidebars-and-right-panel", "all"] as const).map((scope) => (
+                  <SelectItem key={scope} value={scope}>
+                    {m(ZEN_SCOPE_LABELS[scope])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("zen-mode-full-screen")}
+          description={gt`On desktop, take the main window full screen while Zen mode is on. Pop-out windows stay unchanged.`}
+          resetAction={
+            settings.zenModeFullScreen !== DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset full screen in Zen mode to default`}
+                onClick={() =>
+                  updateSettings({ zenModeFullScreen: DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.zenModeFullScreen}
+              onCheckedChange={(checked) => updateSettings({ zenModeFullScreen: checked })}
+              aria-label={gt`Enter full screen in Zen mode`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("zen-mode-expand-chat")}
+          description={gt`Use Wide instead of Comfortable while Zen mode is on. Full width stays unchanged.`}
+          resetAction={
+            settings.zenModeExpandChat !== DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset chat expansion in Zen mode to default`}
+                onClick={() =>
+                  updateSettings({ zenModeExpandChat: DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.zenModeExpandChat}
+              onCheckedChange={(checked) => updateSettings({ zenModeExpandChat: checked })}
+              aria-label={gt`Expand chat width in Zen mode`}
+            />
+          }
+        />
+
+        <SettingsRow
           {...searchableSetting("chat-width")}
           description={gt`Set how wide messages and the composer can grow on large screens.`}
           resetAction={
@@ -320,6 +437,40 @@ export function AppearanceSettingsPanel() {
                   <SelectItem value="comfortable">{gt`Comfortable (default)`}</SelectItem>
                   <SelectItem value="wide">{m(CHAT_WIDTH_LABELS.wide)}</SelectItem>
                   <SelectItem value="full">{m(CHAT_WIDTH_LABELS.full)}</SelectItem>
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("chat-alignment")}
+          description={gt`Choose what the chat transcript centers on as you expand, collapse, or resize the sidebar.`}
+          resetAction={
+            settings.chatAlignment !== DEFAULT_UNIFIED_SETTINGS.chatAlignment ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset chat alignment to default`}
+                onClick={() =>
+                  updateSettings({ chatAlignment: DEFAULT_UNIFIED_SETTINGS.chatAlignment })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.chatAlignment}
+                onValueChange={(value) => {
+                  if (value === "window" || value === "lane" || value === "canvas")
+                    updateSettings({ chatAlignment: value });
+                }}
+              >
+                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Chat alignment`}>
+                  <SelectValue>{m(CHAT_ALIGNMENT_LABELS[settings.chatAlignment])}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="window">{gt`Window (default)`}</SelectItem>
+                  <SelectItem value="lane">{m(CHAT_ALIGNMENT_LABELS.lane)}</SelectItem>
+                  <SelectItem value="canvas">{m(CHAT_ALIGNMENT_LABELS.canvas)}</SelectItem>
                 </SelectPopup>
               </Select>
             </div>
@@ -366,6 +517,103 @@ export function AppearanceSettingsPanel() {
           }
         />
         <ThreadDetailsItemsRow />
+        <SettingsRow
+          {...searchableSetting("live-ports-other-local-ports")}
+          description={gt`Show dev servers and listeners from other threads, checkouts, and processes under Servers in thread details. When off, Servers stays scoped to this thread and hides when none are running.`}
+          resetAction={
+            settings.livePortsShowOtherLocalPorts !==
+            DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset show other local ports to default`}
+                onClick={() =>
+                  updateSettings({
+                    livePortsShowOtherLocalPorts:
+                      DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.livePortsShowOtherLocalPorts}
+              onCheckedChange={(checked) =>
+                updateSettings({ livePortsShowOtherLocalPorts: Boolean(checked) })
+              }
+              aria-label={gt`Show other local ports in Servers`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("live-ports-tcp-discovery")}
+          description={gt`Also scan local macOS TCP listeners (databases, APIs, and external servers) when Other local ports is expanded in thread details.`}
+          resetAction={
+            settings.livePortsTcpDiscoveryEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset API and DB TCP port discovery to default`}
+                onClick={() =>
+                  updateSettings({
+                    livePortsTcpDiscoveryEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.livePortsTcpDiscoveryEnabled}
+              disabled={!settings.livePortsShowOtherLocalPorts}
+              onCheckedChange={(checked) =>
+                updateSettings({ livePortsTcpDiscoveryEnabled: Boolean(checked) })
+              }
+              aria-label={gt`API & DB TCP port discovery`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("live-ports-favorites")}
+          description={gt`Starred ports float to the top of Other local ports in thread details.`}
+          resetAction={
+            settings.livePortsFavoritePorts.length > 0 ? (
+              <SettingResetButton
+                ariaLabel={gt`Clear pinned local ports`}
+                onClick={() =>
+                  updateSettings({
+                    livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            settings.livePortsFavoritePorts.length > 0 ? (
+              <div className="flex flex-wrap justify-end gap-1.5">
+                {settings.livePortsFavoritePorts.map((port) => (
+                  <Button
+                    key={port}
+                    size="xs-pill"
+                    variant="secondary"
+                    aria-label={gt`Unpin port ${{ port }}`}
+                    onClick={() =>
+                      updateSettings({
+                        livePortsFavoritePorts: settings.livePortsFavoritePorts.filter(
+                          (candidate) => candidate !== port,
+                        ),
+                      })
+                    }
+                  >
+                    <span className="tabular-nums">:{port}</span>
+                    <XIcon aria-hidden />
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-muted-foreground">{gt`None`}</span>
+            )
+          }
+        />
         <SidebarRowLayoutRow />
         <SettingsRow
           {...searchableSetting("effort-display")}

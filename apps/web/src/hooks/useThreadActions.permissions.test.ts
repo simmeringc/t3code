@@ -1,6 +1,8 @@
 import {
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -79,8 +81,14 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("../state/session", () => ({
   environmentSession: { sessionStateAtom: "session" },
-  readEnvironmentScope: (environmentId: string, scope: string) =>
-    state.scopes.get(environmentId)?.has(scope) === true,
+  readEnvironmentScope: (environmentId: string, scope: AuthEnvironmentScope) =>
+    sessionGrantsScope(
+      {
+        authenticated: true,
+        permissions: [...(state.scopes.get(environmentId) ?? [])] as AuthEnvironmentScope[],
+      },
+      scope,
+    ),
   readEnvironmentScopeDenied: (environmentId: string, scope: string) =>
     state.scopes.get(environmentId)?.has(scope) !== true,
 }));
@@ -231,6 +239,7 @@ vi.mock("../components/ui/toast", () => ({
 }));
 vi.mock("./useHandleNewThread", () => ({ useNewThreadHandler: () => async () => {} }));
 vi.mock("./useSettings", () => ({
+  getClientSettings: () => ({ sidebarPersistentMovementUndo: false }),
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       sidebarThreadSortOrder: "createdAt",

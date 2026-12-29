@@ -39,7 +39,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
 import { settleAndAdvance } from "../../settleAndAdvance";
-import type { ChatShortcutCommands } from "./useChatShortcuts";
+import { isSideChatCommandTarget, type ChatShortcutCommands } from "./useChatShortcuts";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
@@ -48,14 +48,23 @@ import { type SetStateAction, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
+  settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { readLocalApi } from "../../localApi";
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { AlarmClockIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
+import {
+  claimThreadShortcutEvent,
+  isThreadShortcutEventClaimed,
+  releaseThreadArchiveLock,
+  runSidebarThreadAction,
+  tryAcquireThreadArchiveLock,
+} from "../../shortcuts/sidebarThreadShortcutBridge";
 import { newMessageId } from "~/lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { getClientSettings } from "../../hooks/useSettings";
@@ -81,6 +90,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
+  threadPinPermitted,
   threadTriagePermitted,
   useOrchestrationCommand,
 } from "../../state/use-orchestration-command";
@@ -156,6 +166,7 @@ interface ThreadLifecycleInput {
   readonly beginLocalDispatch: LocalDispatchState["beginLocalDispatch"];
   readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
   readonly scrollToEnd: (animated?: boolean) => void;
+  readonly onStartRename?: (() => void) | undefined;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: ThreadId;
     createdAt: string;
@@ -206,6 +217,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     beginLocalDispatch,
     resetLocalDispatch,
     scrollToEnd,
+    onStartRename,
     persistThreadSettingsForNextTurn,
   } = input;
   const gt = useGT();
@@ -214,7 +226,57 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const router = useRouter();
-  const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
+  const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread, archiveThread } =
+    useThreadActions();
+  const archiveActiveThreadStable = useStableCallback(() => {
+    if (!activeThreadShell || !activeThreadRef) return;
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+    if (!threadRuntimeCanArchive(activeThreadShell.runtime)) return;
+    if (!tryAcquireThreadArchiveLock()) return;
+    const threadRef = activeThreadRef;
+    const threadTitle = activeThreadShell.title;
+    void (async () => {
+      if (getClientSettings().confirmThreadArchive) {
+        const api = readLocalApi();
+        if (api) {
+          const confirmed = await settlePromise(() =>
+            api.dialogs.confirm(messages(msg`Archive thread "${{ title: threadTitle }}"?`)),
+          );
+          if (confirmed._tag === "Failure" || !confirmed.value) return;
+        }
+      }
+      let didArchive = false;
+      const result = await archiveThread(threadRef, {
+        onArchived: () => {
+          didArchive = true;
+        },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: didArchive
+              ? messages(msg("Thread archived, but navigation failed"))
+              : messages(msg("Failed to archive thread")),
+            description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+          }),
+        );
+      }
+    })()
+      .catch((error: unknown) => {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: messages(msg("Failed to archive thread")),
+            description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+          }),
+        );
+      })
+      .finally(() => {
+        releaseThreadArchiveLock();
+      });
+  });
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
@@ -757,38 +819,50 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         }),
       );
     };
+  const toggleActiveThreadReadStable = useStableCallback((): boolean => {
+    if (activeThreadRef === null) return false;
+    const thread = readThreadShell(activeThreadRef);
+    if (
+      !thread ||
+      (thread.lastVisitedAt !== undefined &&
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) ||
+      !canMarkLatestRunUnread(thread.latestRun) ||
+      !threadRuntimeCanArchive(thread.runtime) ||
+      thread.source.latestRunQuiet === true
+    ) {
+      return false;
+    }
+    const lastVisitedAt = resolveThreadLastVisitedAt(
+      thread.lastVisitedAt,
+      useUiStateStore.getState().threadLastVisitedAtById[scopedThreadKey(activeThreadRef)],
+    );
+    if (hasUnseenCompletion({ ...thread, lastVisitedAt })) {
+      const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
+      const visitedAt =
+        Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt;
+      markThreadVisited(activeThreadRef, visitedAt);
+    } else {
+      markThreadUnread(activeThreadRef);
+    }
+    return true;
+  });
   const shortcuts = {
     "thread.toggleRead": ({ event }) => {
+      if (event.repeat || isThreadShortcutEventClaimed(event)) return;
+      if (
+        !isSideChatCommandTarget(event.target) &&
+        runSidebarThreadAction("thread.toggleRead", event)
+      ) {
+        return;
+      }
       if (
         activeThreadRef === null ||
         eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null
       ) {
         return false;
       }
-      const thread = readThreadShell(activeThreadRef);
-      if (
-        !thread ||
-        (thread.lastVisitedAt !== undefined &&
-          !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) ||
-        !canMarkLatestRunUnread(thread.latestRun) ||
-        !threadRuntimeCanArchive(thread.runtime) ||
-        thread.source.latestRunQuiet === true
-      ) {
-        return false;
-      }
-      if (event.repeat) return;
-      const lastVisitedAt = resolveThreadLastVisitedAt(
-        thread.lastVisitedAt,
-        useUiStateStore.getState().threadLastVisitedAtById[scopedThreadKey(activeThreadRef)],
-      );
-      if (hasUnseenCompletion({ ...thread, lastVisitedAt })) {
-        const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
-        const visitedAt =
-          Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt;
-        markThreadVisited(activeThreadRef, visitedAt);
-      } else {
-        markThreadUnread(activeThreadRef);
-      }
+      if (!toggleActiveThreadReadStable()) return false;
+      claimThreadShortcutEvent(event);
     },
     "thread.settle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
@@ -815,7 +889,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ) {
         return false;
       }
-      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!threadPinPermitted(environmentId)) return false;
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
       void (
         activeThreadPinned ? confirmAndUnpinThread(activeThreadRef) : pinThread(activeThreadRef)
@@ -838,6 +912,27 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (event.repeat) return;
       if (returnToMainWindow) returnToMainWindow();
       else popOutThread(activeThreadRef, messages);
+    },
+    "thread.rename": ({ event }) => {
+      if (event.repeat || isThreadShortcutEventClaimed(event)) return;
+      if (runSidebarThreadAction("thread.rename", event)) return;
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!activeThreadShell || !activeThreadRef) return false;
+      claimThreadShortcutEvent(event);
+      onStartRename?.();
+    },
+    "thread.archive": ({ event }) => {
+      if (event.repeat || isThreadShortcutEventClaimed(event)) return;
+      if (runSidebarThreadAction("thread.archive", event)) return;
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!activeThreadShell || !activeThreadRef) return false;
+      if (!threadRuntimeCanArchive(activeThreadShell.runtime)) return false;
+      claimThreadShortcutEvent(event);
+      archiveActiveThreadStable();
     },
     "thread.regenerateTitle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
@@ -869,6 +964,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     handleSwitchCheckoutToThread,
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
+    archiveActiveThreadStable,
+    toggleActiveThreadReadStable,
     onOpenRelatedThread,
     onOpenRelatedThreadStable,
     sendStandaloneCommand,

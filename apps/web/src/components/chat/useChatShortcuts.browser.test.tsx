@@ -654,6 +654,7 @@ it("runs a custom Cmd+E binding while conversation text is selected", async () =
 });
 
 it("steps an open find before the branch picker even after focus leaves the input", async () => {
+  // Find steps with Cmd+G on a Mac.
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
   const branchOpens: string[] = [];
   const steps: number[] = [];

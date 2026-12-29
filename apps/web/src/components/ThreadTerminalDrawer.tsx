@@ -68,6 +68,9 @@ import { type GhosttyColor, type GhosttyTheme } from "@t3tools/terminal-ghostty/
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
 import {
+  isZenModeToggleShortcut,
+  isBoringSidebarMultilineToggleShortcut,
+  isBoringSidebarToggleShortcut,
   isDiffToggleShortcut,
   isTerminalClearShortcut,
   isTerminalFindShortcut,
@@ -1202,6 +1205,9 @@ function TerminalSessionViewport({
           isTerminalNewShortcut(event, currentKeybindings, options) ||
           isTerminalCycleShortcut(event, currentKeybindings, options) ||
           isDiffToggleShortcut(event, currentKeybindings, options) ||
+          isZenModeToggleShortcut(event, currentKeybindings, options) ||
+          isBoringSidebarToggleShortcut(event, currentKeybindings, options) ||
+          isBoringSidebarMultilineToggleShortcut(event, currentKeybindings, options) ||
           // Match Sidebar's context, or a key it will reject skips the shell.
           isThreadNavigationShortcut(event, currentKeybindings, options) ||
           hasCommandForKeyDown(event)

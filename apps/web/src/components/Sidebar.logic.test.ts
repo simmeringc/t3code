@@ -20,6 +20,8 @@ import {
   getFallbackThreadIdAfterDelete,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
+  resolveCyclicThreadId,
+  resolveDoneThreadKeys,
   resolveThreadStatusPill,
   resolveSidebarDropTarget,
   sidebarMarkerId,
@@ -34,6 +36,7 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
+  synchronizeStatusPulse,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -52,6 +55,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
+import { clearPendingSidebarRouteReveal } from "../sidebarProfilesStore";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
 
@@ -148,6 +152,12 @@ describe("resolveThreadStatusPill", () => {
       expect(resolveThreadStatusPill({ thread })).toMatchObject({
         label,
         pulse: status === "working",
+        ...(status === "working"
+          ? {
+              colorClass: "text-working-foreground",
+              dotClass: "bg-working",
+            }
+          : {}),
       });
       expect(thread.runtime.status).toBe("running");
     },
@@ -247,7 +257,11 @@ describe("resolveThreadStatusPill", () => {
       blockedOnThreadWait: true,
     };
     expect(resolveThreadListStatus(blocked)).toBe("waiting");
-    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
+    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
+      label: "Waiting",
+      colorClass: "text-orange-600 dark:text-orange-400",
+      dotClass: "bg-orange-500 dark:bg-orange-400",
+    });
     // Opening the thread clears a failure, but a usage limit still holds, as its sidebar row says.
     const opened = { ...failed, lastVisitedAt: "2026-03-09T10:06:00.000Z" };
     expect(resolveThreadStatusPill({ thread: opened })).toBeNull();
@@ -965,6 +979,48 @@ describe("resolveSidebarRouteReveal", () => {
       }),
     ).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden });
   });
+
+  it("stops widening after a draft or manual profile switch settles pendingKey while keeping observedKey", () => {
+    const reveal = { observedKey: "environment-test:other", pendingKey: null };
+    const draftKey = "draft:draft-1";
+    expect(
+      resolveSidebarRouteReveal({
+        reveal,
+        routeKey: draftKey,
+        routeKeyInPlace: false,
+        isSearching: false,
+        scopedProjectKeys,
+        delegatedUnderParent: new Set(),
+        findThread: () => undefined,
+      }),
+    ).toEqual({ pendingKey: draftKey, hiddenThread: null });
+
+    clearPendingSidebarRouteReveal(reveal);
+    expect(
+      resolveSidebarRouteReveal({
+        reveal,
+        routeKey: draftKey,
+        routeKeyInPlace: false,
+        isSearching: false,
+        scopedProjectKeys: new Set(["environment-test:other-profile-project"]),
+        delegatedUnderParent: new Set(),
+        findThread: () => undefined,
+      }),
+    ).toEqual({ pendingKey: null, hiddenThread: null });
+
+    // Promoting the draft to a real thread changes routeKey and widens when outside the active profile.
+    expect(
+      resolveSidebarRouteReveal({
+        reveal,
+        routeKey: hiddenKey,
+        routeKeyInPlace: true,
+        isSearching: false,
+        scopedProjectKeys,
+        delegatedUnderParent: new Set(),
+        findThread,
+      }),
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden });
+  });
 });
 
 describe("groupSidebarThreadsByProject", () => {
@@ -1106,5 +1162,115 @@ describe("applySidebarThreadDrop", () => {
         (thread) => thread.id,
       ),
     ).toEqual(["b1", "a2"]);
+  });
+});
+
+describe("Done thread cycling", () => {
+  const now = "2026-03-09T10:10:00.000Z";
+  const visited = "2026-03-09T10:01:00.000Z";
+  const woke = "2026-03-09T10:03:00.000Z";
+  const done = (id: string, overrides: ThreadFixtureOverrides = {}) =>
+    makeThread({
+      id: ThreadId.make(id),
+      latestRun: makeLatestRun(),
+      lastVisitedAt: visited,
+      ...overrides,
+    });
+  const keyOf = (id: string) =>
+    scopedThreadKey(scopeThreadRef(localEnvironmentId, ThreadId.make(id)));
+
+  it("orders unread Done rows by completion, retaining sidebar order for ties", () => {
+    const runtime = {
+      status: "running" as const,
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("provider-1"),
+      providerName: null,
+      lastError: null,
+      updatedAt: now,
+    };
+    const threads = [
+      done("older"),
+      done("newer", { latestRun: makeLatestRun({ completedAt: now }) }),
+      done("read", { lastVisitedAt: now }),
+      done("no-visit", { lastVisitedAt: null }),
+      done("woke", { snoozedUntil: woke }),
+      done("wake-seen", { snoozedUntil: woke, lastVisitedAt: woke }),
+      done("interrupted", { latestRun: { ...makeLatestRun(), status: "interrupted" } }),
+      done("approval", { hasPendingApprovals: true }),
+      done("input", { hasPendingUserInput: true }),
+      done("request", { pendingGuestMessageCount: 1 }),
+      done("working", { remoteWorking: true }),
+      done("waiting", { runtime, blockedOnThreadWait: true }),
+      done("offline", { runtime, connectionPhase: "offline" }),
+      done("plan", { interactionMode: "plan", hasActionableProposedPlan: true }),
+      done("background", {
+        pendingBackgroundTasks: [{ taskId: "job", kind: "command", awaited: true }],
+      }),
+      done("failed", {
+        latestRun: { ...makeLatestRun(), status: "failed" },
+        runtime: { ...runtime, status: "failed", lastError: "boom" },
+      }),
+      done("failed-without-runtime", { latestRun: { ...makeLatestRun(), status: "failed" } }),
+      done("archived", { archivedAt: now }),
+    ];
+    expect(resolveDoneThreadKeys(threads, { [keyOf("older")]: now }, now)).toEqual([
+      keyOf("newer"),
+      keyOf("older"),
+      keyOf("wake-seen"),
+      keyOf("plan"),
+    ]);
+  });
+
+  it("uses local visits only when the server omits the visit watermark", () => {
+    const { lastVisitedAt: _visit, ...legacy } = done("legacy");
+    const key = keyOf("legacy");
+    expect(resolveDoneThreadKeys([legacy], { [key]: visited }, now)).toEqual([key]);
+    expect(resolveDoneThreadKeys([legacy], { [key]: now }, now)).toEqual([]);
+    expect(resolveDoneThreadKeys([legacy], {}, now)).toEqual([]);
+  });
+
+  it.each(["previous", "next"] as const)(
+    "handles empty and single-item lists going %s",
+    (direction) => {
+      expect(resolveCyclicThreadId({ threadIds: [], currentThreadId: null, direction })).toBeNull();
+      expect(
+        resolveCyclicThreadId({ threadIds: ["only"], currentThreadId: "other", direction }),
+      ).toBe("only");
+      expect(
+        resolveCyclicThreadId({ threadIds: ["only"], currentThreadId: "only", direction }),
+      ).toBeNull();
+    },
+  );
+
+  it("enters from the requested end and wraps in both directions", () => {
+    const cycle = (currentThreadId: string | null, direction: "previous" | "next") =>
+      resolveCyclicThreadId({ threadIds: ["a", "b", "c"], currentThreadId, direction });
+    expect(cycle("other", "next")).toBe("a");
+    expect(cycle("other", "previous")).toBe("c");
+    expect(cycle(null, "previous")).toBe("c");
+    expect(cycle("a", "next")).toBe("b");
+    expect(cycle("b", "previous")).toBe("a");
+    expect(cycle("c", "next")).toBe("a");
+    expect(cycle("a", "previous")).toBe("c");
+  });
+});
+
+describe("synchronizeStatusPulse", () => {
+  it("locks only status-pulse animations to startTime 0", () => {
+    const pulse = { animationName: "status-pulse", startTime: 4321 };
+    const other = { animationName: "step-in", startTime: 9876 };
+    const event = (animationName: string) =>
+      ({
+        animationName,
+        currentTarget: { getAnimations: () => [pulse, other] },
+      }) as unknown as React.AnimationEvent<Element>;
+
+    synchronizeStatusPulse(event("step-in"));
+    expect(pulse.startTime).toBe(4321);
+    expect(other.startTime).toBe(9876);
+
+    synchronizeStatusPulse(event("status-pulse"));
+    expect(pulse.startTime).toBe(0);
+    expect(other.startTime).toBe(9876);
   });
 });

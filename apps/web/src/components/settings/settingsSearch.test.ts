@@ -5,7 +5,9 @@ import {
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
+  movedSettingsPath,
   searchSettings,
+  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
@@ -43,6 +45,52 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds chat alignment in Appearance by the transcript or its anchor", () => {
+    for (const query of [
+      "off-center transcript",
+      "sidebar center",
+      "window",
+      "lane layout",
+      "canvas",
+    ]) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ id: "chat-alignment", to: "/settings/appearance" }),
+      );
+    }
+  });
+
+  it("finds folder controls through their always-visible parent and sidebar actions in General", () => {
+    for (const [query, id] of [
+      ["boring thread groups", "boring-sidebar-thread-groups"],
+      ["boring manual thread order", "boring-sidebar-manual-order"],
+      ["float grouped threads", "boring-sidebar-float-grouped-on-state-change"],
+      ["float project threads", "boring-sidebar-float-on-state-change"],
+    ] as const) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ id, to: "/settings/labs", targetId: "boring-sidebar" }),
+      );
+    }
+    expect(searchSettings("sidebar undo")).toContainEqual(
+      expect.objectContaining({ id: "sidebar-persistent-movement-undo", to: "/settings/general" }),
+    );
+    expect(searchSettings("workspace switcher")).toContainEqual(
+      expect.objectContaining({ id: "sidebar-profiles", to: "/settings/general" }),
+    );
+    expect(searchSettings("drag projects")).toContainEqual(
+      expect.objectContaining({ id: "project-order", to: "/settings/general" }),
+    );
+    expect(searchSettings("boring tint")).toContainEqual(
+      expect.objectContaining({ id: "thread-group-tint", to: "/settings/labs" }),
+    );
+  });
+
+  it("finds all CI controls under Diffs & pull requests", () => {
+    const results = searchSettings("CI & deploys");
+    for (const id of ["ci-status-polling", "ci-status-deployments", "ci-status-other-repos"]) {
+      expect(results).toContainEqual(expect.objectContaining({ id, to: "/settings/diffs" }));
+    }
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
@@ -221,5 +269,40 @@ describe("searchSettings", () => {
       expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
       expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
     }
+  });
+
+  it("finds the session switch and all Zen preferences in Appearance", () => {
+    for (const [query, id] of [
+      ["focus mode", "zen-mode"],
+      ["zen mode scope", "zen-mode-scope"],
+      ["enter full screen in zen mode", "zen-mode-full-screen"],
+      ["expand chat width in zen mode", "zen-mode-expand-chat"],
+    ] as const) {
+      expect(searchSettings(query)[0]).toMatchObject({ id, to: "/settings/appearance" });
+    }
+  });
+
+  it("exposes dedicated Usage settings and Live Ports appearance settings in nav, search, and redirects", () => {
+    const navPaths = settingsNavGroups(false).flatMap((group) => group.paths);
+    expect(navPaths).toContain("/settings/usage");
+    expect(movedSettingsPath("/settings/general", "usage-limits-show-used")).toBe(
+      "/settings/usage",
+    );
+    expect(movedSettingsPath("/settings/general", "thread-details-usage-all-providers")).toBe(
+      "/settings/usage",
+    );
+    expect(searchSettings("active pace hours")[0]).toMatchObject({
+      id: "usage-active-hours",
+      to: "/settings/usage",
+    });
+    expect(searchSettings("usage history retention")[0]).toMatchObject({
+      id: "usage-history-retention",
+      to: "/settings/usage",
+      scope: "environment-defaults",
+    });
+    expect(searchSettings("tcp port discovery")[0]).toMatchObject({
+      id: "live-ports-tcp-discovery",
+      to: "/settings/appearance",
+    });
   });
 });

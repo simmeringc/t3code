@@ -84,6 +84,12 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
+import {
+  clearManualProjectOrder,
+  invalidateManualProjectOrderUndo,
+  useProjectOrderDirty,
+} from "../sidebar/boringProjectOrder";
+import type { ScopedSettingsPatch } from "./scopedSettings";
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import {
   isDefaultThreadDetailsOrder,
@@ -483,6 +489,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
 
+  const projectOrderDirty = useProjectOrderDirty();
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
@@ -501,7 +508,28 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
       ? [gt`Diff colors`]
       : []),
+    ...(settings.ciStatusPollingEnabled !== DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled
+      ? [gt`Refresh CI status automatically`]
+      : []),
+    ...(settings.ciStatusShowDeployments !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments
+      ? [gt`Show GitHub deployments`]
+      : []),
+    ...(settings.ciStatusShowOtherRepos !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos
+      ? [gt`Show other repos`]
+      : []),
+    ...(settings.zenModeScope !== DEFAULT_UNIFIED_SETTINGS.zenModeScope
+      ? [gt`Zen mode scope`]
+      : []),
+    ...(settings.zenModeFullScreen !== DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen
+      ? [gt`Enter full screen in Zen mode`]
+      : []),
+    ...(settings.zenModeExpandChat !== DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat
+      ? [gt`Expand chat width in Zen mode`]
+      : []),
     ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? [gt`Chat width`] : []),
+    ...(settings.chatAlignment !== DEFAULT_UNIFIED_SETTINGS.chatAlignment
+      ? [gt`Chat alignment`]
+      : []),
     ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
       ? [gt`HTML preview width`]
       : []),
@@ -520,6 +548,30 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
+    ...(settings.threadDetailsUsageShowAllProviders !==
+    DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders
+      ? [gt`Show all providers in thread details`]
+      : []),
+    ...(settings.threadDetailsUsageShowSubPools !==
+    DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools
+      ? [gt`Show model pools in thread details`]
+      : []),
+    ...(settings.usageActiveHoursStart !== DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart ||
+    settings.usageActiveHoursEnd !== DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd
+      ? [gt`Active pace hours`]
+      : []),
+    ...(settings.usageHeatmapRange !== DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange
+      ? [gt`Activity heatmap range`]
+      : []),
+    ...(settings.livePortsShowOtherLocalPorts !==
+    DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts
+      ? [gt`Show other local ports in Servers`]
+      : []),
+    ...(settings.livePortsTcpDiscoveryEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled
+      ? [gt`API & DB TCP port discovery`]
+      : []),
+    ...(settings.livePortsFavoritePorts.length > 0 ? [gt`Pinned local ports`] : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
@@ -539,8 +591,27 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt`Project Grouping`]
       : []),
-    ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
-      ? [gt`Project order`]
+    ...(projectOrderDirty ? [gt`Project order`] : []),
+    ...(settings.boringSidebarThreadGroups !== DEFAULT_UNIFIED_SETTINGS.boringSidebarThreadGroups
+      ? [gt`Thread groups in project folders`]
+      : []),
+    ...(settings.boringSidebarManualOrder !== DEFAULT_UNIFIED_SETTINGS.boringSidebarManualOrder
+      ? [gt`Manual thread and group order`]
+      : []),
+    ...(settings.boringSidebarFloatOnStateChange !==
+    DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatOnStateChange
+      ? [gt`Float project threads on state change`]
+      : []),
+    ...(settings.boringSidebarFloatGroupedOnStateChange !==
+    DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatGroupedOnStateChange
+      ? [gt`Float grouped threads on state change`]
+      : []),
+    ...(settings.sidebarPersistentMovementUndo !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo
+      ? [gt`Persistent sidebar undo (Cmd+Z)`]
+      : []),
+    ...(settings.sidebarProfilesEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled
+      ? [gt`Sidebar profiles`]
       : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
@@ -724,15 +795,31 @@ export function useSettingsRestore(onRestored?: () => void) {
       notifyThemeRestoreFailure();
       return;
     }
-    updateSettings({
+    const defaults = {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
+      ciStatusPollingEnabled: DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled,
+      ciStatusShowDeployments: DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments,
+      ciStatusShowOtherRepos: DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos,
+      zenModeScope: DEFAULT_UNIFIED_SETTINGS.zenModeScope,
+      zenModeFullScreen: DEFAULT_UNIFIED_SETTINGS.zenModeFullScreen,
+      zenModeExpandChat: DEFAULT_UNIFIED_SETTINGS.zenModeExpandChat,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      chatAlignment: DEFAULT_UNIFIED_SETTINGS.chatAlignment,
       htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       language: DEFAULT_UNIFIED_SETTINGS.language,
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
+      threadDetailsUsageShowAllProviders:
+        DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowAllProviders,
+      threadDetailsUsageShowSubPools: DEFAULT_UNIFIED_SETTINGS.threadDetailsUsageShowSubPools,
+      usageActiveHoursStart: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursStart,
+      usageActiveHoursEnd: DEFAULT_UNIFIED_SETTINGS.usageActiveHoursEnd,
+      usageHeatmapRange: DEFAULT_UNIFIED_SETTINGS.usageHeatmapRange,
+      livePortsShowOtherLocalPorts: DEFAULT_UNIFIED_SETTINGS.livePortsShowOtherLocalPorts,
+      livePortsTcpDiscoveryEnabled: DEFAULT_UNIFIED_SETTINGS.livePortsTcpDiscoveryEnabled,
+      livePortsFavoritePorts: DEFAULT_UNIFIED_SETTINGS.livePortsFavoritePorts,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
@@ -759,7 +846,13 @@ export function useSettingsRestore(onRestored?: () => void) {
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
-      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      boringSidebarThreadGroups: DEFAULT_UNIFIED_SETTINGS.boringSidebarThreadGroups,
+      boringSidebarManualOrder: DEFAULT_UNIFIED_SETTINGS.boringSidebarManualOrder,
+      boringSidebarFloatGroupedOnStateChange:
+        DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatGroupedOnStateChange,
+      boringSidebarFloatOnStateChange: DEFAULT_UNIFIED_SETTINGS.boringSidebarFloatOnStateChange,
+      sidebarPersistentMovementUndo: DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo,
+      sidebarProfilesEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -810,7 +903,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       browserAutoShowFloatingPreview: DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
-    });
+    } satisfies ScopedSettingsPatch;
+    clearManualProjectOrder((order) => updateSettings({ ...defaults, ...order }));
     setHiddenNavigationEntries([]);
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();
@@ -882,6 +976,7 @@ export function GeneralSettingsPanel() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const projectOrderDirty = useProjectOrderDirty();
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
     readLastEnabledProjectGroupingMode(),
   );
@@ -984,17 +1079,18 @@ export function GeneralSettingsPanel() {
         />
         <SettingsRow
           {...setting("project-order")}
-          description={<T>Order of projects in the sidebar project picker and command palette.</T>}
+          devicePreference
+          description={
+            <T>
+              Order projects in the sidebar and command palette. Reset clears the saved manual order
+              on this device.
+            </T>
+          }
           resetAction={
-            settings.sidebarProjectSortOrder !==
-            DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
+            projectOrderDirty ? (
               <SettingResetButton
                 ariaLabel={gt`Reset project order to default`}
-                onClick={() =>
-                  updateSettings({
-                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                  })
-                }
+                onClick={() => clearManualProjectOrder(updateSettings)}
               />
             ) : null
           }
@@ -1003,6 +1099,7 @@ export function GeneralSettingsPanel() {
               value={settings.sidebarProjectSortOrder}
               onValueChange={(value) => {
                 if (isSidebarProjectSortOrder(value)) {
+                  invalidateManualProjectOrderUndo();
                   updateSettings({ sidebarProjectSortOrder: value });
                 }
               }}
@@ -1024,6 +1121,58 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-persistent-movement-undo")}
+          devicePreference
+          description={gt`Use Cmd+Z outside text fields to undo up to 200 sidebar moves and grouping changes this session. Turn this off to return to the five-second undo window.`}
+          resetAction={
+            settings.sidebarPersistentMovementUndo !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset persistent sidebar undo to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarPersistentMovementUndo:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarPersistentMovementUndo,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarPersistentMovementUndo}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarPersistentMovementUndo: checked })
+              }
+              aria-label={gt`Persistent sidebar undo (Cmd+Z)`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-profiles")}
+          devicePreference
+          description={gt`Show profile chips above the sidebar footer to switch between saved sets of projects.`}
+          resetAction={
+            settings.sidebarProfilesEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset sidebar profiles to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProfilesEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarProfilesEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarProfilesEnabled}
+              onCheckedChange={(checked) => updateSettings({ sidebarProfilesEnabled: checked })}
+              aria-label={gt`Sidebar profiles`}
+            />
           }
         />
         <SettingsRow
@@ -1208,36 +1357,6 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection {...subsection("display")}>
-        <SettingsRow
-          {...setting("usage-limits-show-used")}
-          description={
-            <T>
-              Fill usage limit bars from 0% to 100% used instead of draining the remaining
-              allowance.
-            </T>
-          }
-          resetAction={
-            settings.usageLimitsShowUsed !== DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset usage limit bar direction to default`}
-                onClick={() =>
-                  updateSettings({
-                    usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.usageLimitsShowUsed}
-              onCheckedChange={(checked) =>
-                updateSettings({ usageLimitsShowUsed: Boolean(checked) })
-              }
-              aria-label={gt`Show usage consumed`}
-            />
-          }
-        />
         <SettingsRow
           {...setting("language")}
           description={<T>System default follows your browser or OS language.</T>}
@@ -2016,6 +2135,93 @@ export function DiffsSettingsPanel() {
           }
         />
         <PullRequestLinksOpenInAppSetting />
+      </SettingsSection>
+      <SettingsSection
+        id="ci-status"
+        title={gt`CI & deploys`}
+        headerAction={
+          <Button
+            size="xs"
+            variant="outline"
+            render={<Link to="/settings/appearance" hash="thread-details-items" />}
+          >
+            {gt`Customize thread details`}
+          </Button>
+        }
+      >
+        <SettingsRow
+          devicePreference
+          {...setting("ci-status-polling")}
+          description={gt`Refresh every 60 seconds, or every 20 seconds while a workflow is active. You can always refresh manually.`}
+          resetAction={
+            settings.ciStatusPollingEnabled !== DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset automatic CI refresh to default`}
+                onClick={() =>
+                  updateSettings({
+                    ciStatusPollingEnabled: DEFAULT_UNIFIED_SETTINGS.ciStatusPollingEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.ciStatusPollingEnabled}
+              onCheckedChange={(checked) => updateSettings({ ciStatusPollingEnabled: checked })}
+              aria-label={gt`Refresh CI status automatically`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("ci-status-deployments")}
+          description={gt`Show deployments recorded on GitHub, with links to environments or logs when available.`}
+          resetAction={
+            settings.ciStatusShowDeployments !==
+            DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset GitHub deployment visibility to default`}
+                onClick={() =>
+                  updateSettings({
+                    ciStatusShowDeployments: DEFAULT_UNIFIED_SETTINGS.ciStatusShowDeployments,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.ciStatusShowDeployments}
+              onCheckedChange={(checked) => updateSettings({ ciStatusShowDeployments: checked })}
+              aria-label={gt`Show GitHub deployments`}
+            />
+          }
+        />
+        <SettingsRow
+          devicePreference
+          {...setting("ci-status-other-repos")}
+          description={gt`Add an expandable list of the latest workflow runs in other tracked GitHub repositories.`}
+          resetAction={
+            settings.ciStatusShowOtherRepos !== DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset other repo visibility to default`}
+                onClick={() =>
+                  updateSettings({
+                    ciStatusShowOtherRepos: DEFAULT_UNIFIED_SETTINGS.ciStatusShowOtherRepos,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.ciStatusShowOtherRepos}
+              onCheckedChange={(checked) => updateSettings({ ciStatusShowOtherRepos: checked })}
+              aria-label={gt`Show other repos`}
+            />
+          }
+        />
       </SettingsSection>
     </SettingsPageContainer>
   );

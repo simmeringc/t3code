@@ -86,6 +86,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { ensureLocalApi } from "../../localApi";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { cn } from "../../lib/utils";
+import { sortProviderInstancesAlphabetically } from "../../providerDisplayOrder";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import {
   EMPTY_SERVER_PROVIDERS,
@@ -525,7 +526,18 @@ export function EnvironmentProviderSettings({
     },
   );
 
-  const rows = deriveProviderInstanceRows(settings, serverProviders, openInstanceId);
+  const rows = sortProviderInstancesAlphabetically(
+    deriveProviderInstanceRows(settings, serverProviders, openInstanceId).map((row) => ({
+      ...row,
+      driverKind: row.driver,
+      displayName:
+        row.explicitInstance?.displayName?.trim() ||
+        serverProviders
+          .find((candidate) => candidate.instanceId === row.instanceId)
+          ?.displayName?.trim() ||
+        providerInstanceName(row.explicitInstance ?? { driver: row.driver }),
+    })),
+  );
   // A provider that was asked for but is gone is not swapped for another account.
   const openRow = rows.find(
     (row) => openInstanceId === undefined || row.instanceId === openInstanceId,

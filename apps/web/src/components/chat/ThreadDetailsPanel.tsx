@@ -16,16 +16,14 @@ import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadDetailsCiPanel } from "./ThreadDetailsCiPanel";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
-import {
-  ThreadDetailsContext,
-  ThreadDetailsUsage,
-  type ThreadDetailsUsageInput,
-} from "./ThreadDetailsUsage";
+import { ThreadDetailsContextSection } from "./ThreadDetailsContextSection";
+import { ThreadDetailsUsage, type ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -305,6 +303,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
               />
             ) : null,
+          ciStatus:
+            offersGit && folderIsRepo && density === "full" && visible.ciStatus ? (
+              <ThreadDetailsCiPanel
+                environmentId={props.environmentId}
+                projectId={props.projectId}
+                worktreePath={props.worktreePath}
+              />
+            ) : null,
           repositories: show.repositories ? (
             <ThreadRepositorySections
               environmentId={props.environmentId}
@@ -337,6 +343,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 showLineage={visible.lineage}
                 showSideChats={visible.sideChats}
+                hideSubagents={visible.context}
               />
             ) : null,
           tasks:
@@ -350,10 +357,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               cwd={props.gitCwd}
             />
           ) : null,
-          context:
-            visible.context && props.usage.contextWindow ? (
-              <ThreadDetailsContext usage={props.usage.contextWindow} />
-            ) : null,
+          context: visible.context ? (
+            <ThreadDetailsContextSection
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              usage={props.usage}
+            />
+          ) : null,
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,

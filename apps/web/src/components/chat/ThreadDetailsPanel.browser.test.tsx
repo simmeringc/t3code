@@ -4,9 +4,10 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { AuthSourceControlWriteScope, type AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { RepositoryIdentity, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VcsRef } from "@t3tools/contracts/git";
 import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -29,6 +30,7 @@ const state = vi.hoisted(() => ({
   statusAtom: null as unknown,
   refsAtom: null as unknown,
   commitHook: Promise.withResolvers<{ createdBranch?: string }>(),
+  repositoryIdentity: undefined as RepositoryIdentity | undefined,
 }));
 
 // The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
@@ -97,6 +99,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
             title: state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain",
             workspaceRoot: state.workspaceRoot,
             scripts: [],
+            repositoryIdentity: state.repositoryIdentity,
           }) as never,
     useProjects: (() => []) as never,
     useQuietThreadShell: threadShell as never,
@@ -215,8 +218,10 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { ensureLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { GitActionsControl } from "../GitActionsControl";
@@ -234,6 +239,21 @@ const threadRef: ScopedThreadRef = {
 const container = { width: 1200, height: 800 };
 const placement = { x: 908, y: 0, right: 12, width: 280, height: 400 } as const;
 
+function setConfigLoaded(loaded: boolean) {
+  state.configLoaded = loaded;
+  state.configAtom ??= Atom.make<unknown>(undefined);
+  appAtomRegistry.set(
+    state.configAtom as Atom.Writable<unknown>,
+    loaded
+      ? {
+          scratchWorkspaceRoot: SCRATCH_ROOT,
+          environment: { capabilities: { pullRequests: true } },
+          settings: {},
+        }
+      : undefined,
+  );
+}
+
 function setup(input: {
   workspaceRoot: string;
   folder: string;
@@ -245,20 +265,7 @@ function setup(input: {
   workingTree?: { insertions: number; deletions: number; files?: readonly string[] };
   draftId?: DraftId;
 }) {
-  state.configLoaded = input.configLoaded ?? true;
-  if (state.configAtom === null) {
-    state.configAtom = Atom.make<unknown>(undefined);
-  }
-  appAtomRegistry.set(
-    state.configAtom as Atom.Writable<unknown>,
-    state.configLoaded
-      ? {
-          scratchWorkspaceRoot: SCRATCH_ROOT,
-          environment: { capabilities: { pullRequests: true } },
-          settings: {},
-        }
-      : undefined,
-  );
+  setConfigLoaded(input.configLoaded ?? true);
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
   state.pullRequests = input.pullRequests ?? [];
@@ -529,6 +536,36 @@ it("keeps the message and left-out files of a commit that fails after you left t
   await expect.element(message).toHaveValue("");
 });
 
+it("opens the repository from the branch row without opening the branch picker", async () => {
+  using fixture = setup({
+    workspaceRoot: "/repo",
+    folder: "/repo",
+    repo: { currentBranch: "main", refs: [] },
+  });
+  state.repositoryIdentity = {
+    canonicalKey: "github.com/private/site",
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: "git@github.com:private/site.git",
+    },
+    provider: SourceControlProviderKind.make("github"),
+    displayName: "private/site",
+  };
+  using stack = new DisposableStack();
+  const open = vi.spyOn(ensureLocalApi().shell, "openExternal").mockResolvedValue(undefined);
+  stack.defer(() => {
+    state.repositoryIdentity = undefined;
+    open.mockRestore();
+  });
+  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  await page.getByRole("button", { name: "Open in GitHub" }).click();
+  expect(open).toHaveBeenCalledWith("https://github.com/private/site");
+  await expect
+    .element(page.getByRole("combobox", { name: /^Branch:/ }))
+    .toHaveAttribute("aria-expanded", "false");
+});
+
 it("lists a linked issue when the project root is not a repository", async () => {
   using fixture = setup({
     workspaceRoot: "/work/plain",
@@ -578,4 +615,28 @@ it("gives screen readers the context row's details in its name, on an element wi
   // NVDA browse mode ignores the name of an element without a role.
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
+});
+
+it("only offers CI in full Git checkouts with a loaded, non-scratch project and a visible item", async () => {
+  using stack = new DisposableStack();
+  const initial = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(initial));
+  __setClientSettingsForTests({ ...initial, threadDetailsItems: {} });
+  using fixture = setup({ workspaceRoot: "/repo", folder: "/repo" });
+  await using screen = await render(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
+  const block = () => screen.container.querySelector('[data-thread-details-block-id="ciStatus"]');
+  expect(block()).not.toBeNull();
+  await screen.rerender(<Panel fixture={fixture} worktreePath={null} />);
+  expect(block()).toBeNull();
+  setConfigLoaded(false);
+  await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
+  expect(block()).toBeNull();
+  setConfigLoaded(true);
+  state.workspaceRoot = SCRATCH_ROOT;
+  await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath="/scratch" />);
+  expect(block()).toBeNull();
+  state.workspaceRoot = "/repo";
+  __setClientSettingsForTests({ ...initial, threadDetailsItems: { ciStatus: false } });
+  await screen.rerender(<Panel fixture={fixture} isGitRepo worktreePath={null} />);
+  expect(block()).toBeNull();
 });

@@ -1,3 +1,7 @@
+import {
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type SidebarProfileJumpKeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -11,6 +15,13 @@ import {
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+import {
+  effectiveSidebarOpen,
+  effectiveRightPanelOpen,
+  effectiveTerminalOpen,
+  useZenModeStore,
+} from "../zenModeStore";
+import { registerZenShellCommands } from "./zenShortcuts";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import {
@@ -20,6 +31,8 @@ import {
 } from "../hooks/showThreadUndoNotice";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
+  isBoringSidebarMultilineToggleShortcut,
+  isBoringSidebarToggleShortcut,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   resolveShortcutCommand,
@@ -34,8 +47,14 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { readPagePanelRef } from "../state/pagePanel";
+import { getSidebarProfiles } from "../sidebarProfilesStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
+import {
+  getClientSettings,
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentIdentificationMode,
+} from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
@@ -67,7 +86,7 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+import { dispatchMenuAction, registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -144,15 +163,27 @@ function readRoutePanelsOpen(router: AnyRouter) {
     const rightPanelOpen = isRightPanelOpen(readPagePanelRef(router.state.location.pathname));
     return { terminalOpen: false, previewOpen: false, rightPanelOpen };
   }
+  const zen = useZenModeStore.getState();
+  const { zenModeScope } = getClientSettings();
+  const rightPanelOpen = effectiveRightPanelOpen(
+    zen,
+    zenModeScope,
+    isRightPanelOpen(routeThreadRef),
+  );
   return {
-    terminalOpen: selectThreadTerminalUiState(
-      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
-      routeThreadRef,
-    ).terminalOpen,
+    terminalOpen: effectiveTerminalOpen(
+      zen,
+      zenModeScope,
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        routeThreadRef,
+      ).terminalOpen,
+    ),
     previewOpen:
+      rightPanelOpen &&
       selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, routeThreadRef) ===
-      "preview",
-    rightPanelOpen: isRightPanelOpen(routeThreadRef),
+        "preview",
+    rightPanelOpen,
   };
 }
 
@@ -281,7 +312,20 @@ function registerThreadUndoCommands(
           if (!MODIFIER_KEYS.has(event.key)) releaseThreadUndoShortcut();
           return false;
         }
-        if (isCommandPaletteOpen() || isModelPickerOpen()) return false;
+        if (
+          !readSidebarVisible() ||
+          isTerminalFocused() ||
+          isPreviewFocused() ||
+          isCommandPaletteOpen() ||
+          isModelPickerOpen() ||
+          event.isComposing ||
+          document.activeElement?.closest(
+            '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]',
+          ) ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([aria-hidden="true"])') ||
+          (isEditableFocused(event.target) && !threadUndoClaimsShortcut())
+        )
+          return false;
         if (!undoLatestThreadAction()) return false;
         heldUndoKey = event.code;
         event.preventDefault();
@@ -301,14 +345,67 @@ function registerThreadUndoCommands(
   };
 }
 
+function toggleBoringMultiline() {
+  void updateClientSettings({
+    boringSidebarMultilineRows: !getClientSettings().boringSidebarMultilineRows,
+  });
+}
+
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
   // committed state is readable when a key arrives.
-  const readSidebarVisible = () =>
-    shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
-    "expanded";
+  const readSidebarVisible = () => {
+    const wrapper = shellElement.closest('[data-slot="sidebar-wrapper"]');
+    return (
+      wrapper?.getAttribute("data-sidebar-state") === "expanded" &&
+      wrapper.querySelector("[data-app-sidebar]") !== null
+    );
+  };
+  const switchProfile =
+    (
+      command:
+        | "sidebar.previousProfile"
+        | "sidebar.nextProfile"
+        | SidebarProfileJumpKeybindingCommand,
+      index = 0,
+    ) =>
+    (event: KeyboardEvent) => {
+      const settings = getClientSettings();
+      const profileCount = getSidebarProfiles().length;
+      if (
+        event.isComposing ||
+        !settings.sidebarProfilesEnabled ||
+        !profileCount ||
+        index > profileCount
+      )
+        return false;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) dispatchMenuAction(command);
+    };
   const disposers = [
+    registerCommands(
+      {
+        "sidebar.previousProfile": switchProfile("sidebar.previousProfile"),
+        "sidebar.nextProfile": switchProfile("sidebar.nextProfile"),
+        ...Object.fromEntries(
+          SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) => [
+            command,
+            switchProfile(command, index),
+          ]),
+        ),
+      },
+      {
+        capture: true,
+        when: (event) => !isKeybindingCaptureTarget(event),
+        context: () => ({
+          ...readRoutePanelsOpen(router),
+          usagePageOpen: readUsagePageOpen(router),
+        }),
+      },
+    ),
+    registerZenShellCommands(),
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
@@ -316,6 +413,12 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
+    }),
+    registerMenuAction("sidebar.toggleBoringMultiline", toggleBoringMultiline),
+    registerMenuAction("sidebar.toggleBoring", () => {
+      void updateClientSettings({
+        boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+      });
     }),
   ];
   return () => {
@@ -343,12 +446,43 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   useEffect(() => {
     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
     if (!showSidebar) return;
+    const toggleBoringSidebar = () => {
+      void updateClientSettings({
+        boringSidebarEnabled: !getClientSettings().boringSidebarEnabled,
+      });
+    };
+    const readShortcutContext = () => ({
+      terminalFocus: isTerminalFocused(),
+      previewFocus: isPreviewFocused(),
+      ...readRoutePanelsOpen(router),
+      usagePageOpen,
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
       ) {
+        return;
+      }
+      if (
+        isBoringSidebarMultilineToggleShortcut(event, keybindings, {
+          readContext: readShortcutContext,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBoringMultiline();
+        return;
+      }
+      if (
+        isBoringSidebarToggleShortcut(event, keybindings, {
+          readContext: readShortcutContext,
+        })
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleBoringSidebar();
         return;
       }
       if (
@@ -362,12 +496,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       }
       if (
         !isSidebarToggleShortcut(event, keybindings, {
-          readContext: () => ({
-            terminalFocus: isTerminalFocused(),
-            previewFocus: isPreviewFocused(),
-            ...readRoutePanelsOpen(router),
-            usagePageOpen,
-          }),
+          readContext: readShortcutContext,
         })
       )
         return;
@@ -454,6 +583,9 @@ export function AppSidebarLayout({
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
+  const zenSidebar = useZenModeStore((state) =>
+    state.active ? effectiveSidebarOpen(state, false) : undefined,
+  );
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
@@ -489,6 +621,14 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
+        desktopPresentation={
+          zenSidebar === undefined
+            ? undefined
+            : {
+                open: zenSidebar,
+                setOpen: (open) => useZenModeStore.getState().setVisible("sidebar", open),
+              }
+        }
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >

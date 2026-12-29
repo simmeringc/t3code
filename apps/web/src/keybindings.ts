@@ -4,6 +4,8 @@ import {
   type KeybindingWhenNode,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type SidebarProfileJumpKeybindingCommand,
   type ModelPickerJumpKeybindingCommand,
   type ThreadJumpKeybindingCommand,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
@@ -458,6 +460,25 @@ export function threadTraversalDirectionFromCommand(
   return null;
 }
 
+export function doneThreadDirectionFromCommand(command: string | null): "previous" | "next" | null {
+  if (command === "thread.previousDone") return "previous";
+  if (command === "thread.nextDone") return "next";
+  return null;
+}
+
+export function sidebarProfileJumpIndexFromCommand(command: string): number | null {
+  const index = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.indexOf(
+    command as SidebarProfileJumpKeybindingCommand,
+  );
+  return index === -1 ? null : index;
+}
+
+export function profileCycleDirectionFromCommand(command: KeybindingCommand | null): -1 | 1 | null {
+  if (command === "sidebar.previousProfile") return -1;
+  if (command === "sidebar.nextProfile") return 1;
+  return null;
+}
+
 export function isThreadNavigationShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
@@ -466,6 +487,9 @@ export function isThreadNavigationShortcut(
   const command = resolveShortcutCommand(event, keybindings, options);
   return (
     threadTraversalDirectionFromCommand(command) !== null ||
+    profileCycleDirectionFromCommand(command) !== null ||
+    sidebarProfileJumpIndexFromCommand(command ?? "") !== null ||
+    doneThreadDirectionFromCommand(command) !== null ||
     threadJumpIndexFromCommand(command ?? "") !== null
   );
 }
@@ -574,6 +598,46 @@ export function isSidebarToggleShortcut(
     event.ctrlKey &&
     (options?.readContext?.().terminalFocus ?? options?.context?.terminalFocus)
   );
+}
+
+export function isZenModeToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "workspace.toggleZen", options);
+}
+
+export function isBoringSidebarToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.toggleBoring", options);
+}
+
+export function isBoringSidebarMultilineToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.toggleBoringMultiline", options);
+}
+
+export function isSidebarPreviousProfileShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.previousProfile", options);
+}
+
+export function isSidebarNextProfileShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebar.nextProfile", options);
 }
 
 export function isOpenFavoriteEditorShortcut(

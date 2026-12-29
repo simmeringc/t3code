@@ -30,18 +30,6 @@ export function breakdownHourLabel(
     : label(hourStart);
 }
 
-export function sortModelsByTokens(models: readonly ModelTotals[]) {
-  return models.toSorted(
-    (left, right) => right.totalTokens - left.totalTokens || right.costUsd - left.costUsd,
-  );
-}
-
-/** Unknown cost yields null cost share; unpriced models still have token shares. */
-export function modelShare(model: ModelTotals, metric: "cost" | "tokens"): number | null {
-  if (metric === "tokens") return model.tokenShare;
-  return isModelCostUnknown(model) ? null : model.costShare;
-}
-
 /** Returns null without input; cache writes count as misses because input was fully processed. */
 export function cacheHitRate({ tokens }: ModelTotals): number | null {
   const input = tokens.uncachedInputTokens + tokens.cachedInputTokens + tokens.cacheCreationTokens;
@@ -59,28 +47,29 @@ export function costPerMillionTokens(model: ModelTotals): number | null {
 const ink = (percent: number) =>
   `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
 
-const TYPE_COLORS = {
-  input: ink(60),
-  cacheRead: ink(30),
-  cacheWrite: ink(72),
-  output: ink(100),
+export const TOKEN_TYPE_COLORS = {
+  input: "#5b8def",
+  cacheRead: "#76b947",
+  cacheWrite: "#c06cc9",
+  thinking: "#e3a03b",
+  output: "#e06c9f",
   other: ink(44),
-};
+} as const;
 
 export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {
   return [
     {
       label: msg({ context: "input tokens" })`Input`,
       value: cost.input,
-      color: TYPE_COLORS.input,
+      color: TOKEN_TYPE_COLORS.input,
     },
-    { label: msg("Cache read"), value: cost.cacheRead, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: cost.cacheWrite, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Output"), value: cost.output, color: TYPE_COLORS.output },
+    { label: msg("Cache read"), value: cost.cacheRead, color: TOKEN_TYPE_COLORS.cacheRead },
+    { label: msg("Cache write"), value: cost.cacheWrite, color: TOKEN_TYPE_COLORS.cacheWrite },
+    { label: msg("Output"), value: cost.output, color: TOKEN_TYPE_COLORS.output },
     {
       label: msg("Other"),
       value: cost.unsplit >= 0.005 ? cost.unsplit : 0,
-      color: TYPE_COLORS.other,
+      color: TOKEN_TYPE_COLORS.other,
     },
   ];
 }
@@ -91,15 +80,23 @@ export function tokenTypeSegments(tokens: UsageTokenTotals): readonly ShareSegme
     {
       label: msg({ context: "input tokens" })`Input`,
       value: tokens.uncachedInputTokens,
-      color: TYPE_COLORS.input,
+      color: TOKEN_TYPE_COLORS.input,
     },
-    { label: msg("Cache read"), value: tokens.cachedInputTokens, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: tokens.cacheCreationTokens, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Thinking"), value: thinking, color: TYPE_COLORS.other },
+    {
+      label: msg("Cache read"),
+      value: tokens.cachedInputTokens,
+      color: TOKEN_TYPE_COLORS.cacheRead,
+    },
+    {
+      label: msg("Cache write"),
+      value: tokens.cacheCreationTokens,
+      color: TOKEN_TYPE_COLORS.cacheWrite,
+    },
+    { label: msg("Thinking"), value: thinking, color: TOKEN_TYPE_COLORS.thinking },
     {
       label: thinking > 0 ? msg("Other output") : msg("Output"),
       value: otherOutput,
-      color: TYPE_COLORS.output,
+      color: TOKEN_TYPE_COLORS.output,
     },
   ];
 }

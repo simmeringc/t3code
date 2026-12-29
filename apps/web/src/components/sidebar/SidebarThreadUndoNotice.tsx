@@ -4,6 +4,7 @@ import { Undo2Icon } from "lucide-react";
 import { useState } from "react";
 
 import {
+  movementSummary,
   threadUndoLabel,
   undoLatestThreadAction,
   useThreadUndoNotice,
@@ -59,16 +60,22 @@ const SHORT_SUMMARY = {
 /** Fills the free space in the sidebar footer's utility row, so it never moves or covers the list. */
 export function SidebarThreadUndoNotice() {
   const notice = useThreadUndoNotice((state) => state.notice);
+  const movement = useThreadUndoNotice((state) => state.movement);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const m = useMessages();
   // Short enough to fit beside the utility icons; screen readers hear the full summary.
-  const summary = notice ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
+  const summary = movement
+    ? movementSummary(movement, m)
+    : notice
+      ? m(SHORT_SUMMARY[notice.action]({ count: notice.count }))
+      : null;
 
   // Keeps the last text on screen while it fades out, then unmounts on transitionend.
-  const [shownSummary, setShownSummary] = useState(summary);
-  if (summary && summary !== shownSummary) setShownSummary(summary);
-  const text = summary ?? shownSummary;
-  if (!text) return null;
+  const confirmation = movement?.confirmation === true;
+  const [shown, setShown] = useState<{ text: string; confirmation: boolean } | null>(null);
+  if (summary && (shown?.text !== summary || shown.confirmation !== confirmation))
+    setShown({ text: summary, confirmation });
+  if (!shown) return null;
 
   return (
     <SidebarMenuItem
@@ -78,7 +85,7 @@ export function SidebarThreadUndoNotice() {
     >
       <div
         onTransitionEnd={(event) => {
-          if (!summary && event.target === event.currentTarget) setShownSummary(null);
+          if (!summary && event.target === event.currentTarget) setShown(null);
         }}
         // Reversed wrap: a summary that does not fit beside the undo button drops to a
         // second line that overflow hides, instead of truncating mid-word. Browse mode
@@ -88,15 +95,17 @@ export function SidebarThreadUndoNotice() {
           !summary && "opacity-0",
         )}
       >
-        <InlineButton className="min-w-0 shrink" onClick={undoLatestThreadAction}>
-          {/* The icon's negative margin cancels its width, so beside the label it sits in
+        {!shown.confirmation && (
+          <InlineButton className="min-w-0 shrink" onClick={undoLatestThreadAction}>
+            {/* The icon's negative margin cancels its width, so beside the label it sits in
               clipped space; once the label is too wide it wraps away and the icon shows. */}
-          <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden">
-            <Undo2Icon className="-ml-4 h-6 w-4 @max-[1rem]:invisible" />
-            <span>{threadUndoLabel(keybindings, m)}</span>
-          </span>
-        </InlineButton>
-        <span>{text}</span>
+            <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden">
+              <Undo2Icon className="-ml-4 h-6 w-4 @max-[1rem]:invisible" />
+              <span>{threadUndoLabel(keybindings, m)}</span>
+            </span>
+          </InlineButton>
+        )}
+        <span className="truncate">{shown.text}</span>
       </div>
     </SidebarMenuItem>
   );

@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import type { OrchestrationV2ThreadFamily } from "@t3tools/contracts/orchestrationV2";
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
+import { requestDraftProfileRestore, requestThreadProfileRestore } from "../sidebarProfilesStore";
 import {
   planNextReopen,
   issuesSearchForRestore,
@@ -69,11 +71,23 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",
+  "workspace.toggleZen",
+  "sidebar.toggleBoring",
+  "sidebar.toggleBoringMultiline",
+  "sidebar.previousProfile",
+  "sidebar.nextProfile",
+  ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  "project.addLocal",
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",
   "rightPanel.new",
   "rightPanel.close",
+  "thread.previousDone",
+  "thread.nextDone",
   "thread.copyReference",
+  "thread.rename",
+  "thread.toggleRead",
+  "thread.archive",
   "preview.focusUrl",
   "preview.zoomIn",
   "preview.zoomOut",
@@ -317,8 +331,20 @@ export function ReopenClosedViewShortcut() {
         useClosedViewStore.getState().remove(restore.id);
       }
     };
+    const restoreProfileForDestination = (fromDraftId: string | null) => {
+      if (workflowRun || globalPullRequests || globalIssues) return;
+      if (destination.to === "/$environmentId/$threadId") {
+        requestThreadProfileRestore(scopedThreadKey(ref));
+      } else if (destination.to === "/draft/$draftId") {
+        requestDraftProfileRestore(fromDraftId);
+      }
+    };
+    const currentDraftMatch = /^\/draft\/([^/?#]+)/.exec(router.latestLocation.pathname);
+    const currentDraftId = currentDraftMatch?.[1] ?? null;
+
     if (router.buildLocation(destination).publicHref === history.location.href) {
       const { reopenedViewId } = history.location.state;
+      restoreProfileForDestination(null);
       await navigate({ ...destination, state: reopenedViewId ? { reopenedViewId } : {} });
       consumeWorkflowRun();
       return;
@@ -344,6 +370,7 @@ export function ReopenClosedViewShortcut() {
       unsubscribe();
     };
     try {
+      restoreProfileForDestination(currentDraftId);
       await Promise.race([
         navigate({ ...destination, state: { reopenedViewId: restore.id } }),
         canceled.promise,

@@ -1,6 +1,9 @@
 import { mSource } from "gt-react";
 import { assert, describe, expect, it } from "vite-plus/test";
-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import {
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type ResolvedKeybindingsConfig,
+} from "@t3tools/contracts/keybindings";
 import {
   compileResolvedKeybindingsConfig,
   parseKeybindingShortcut,
@@ -10,6 +13,7 @@ import type { MessageResolver } from "../../i18n/messages";
 
 import {
   buildKeybindingRows,
+  commandLabel,
   buildWhenVariableOptions,
   filterKeybindingRows,
   keybindingConflictLabels,
@@ -21,6 +25,23 @@ import {
 } from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
+  it("lists profile commands by label even before binding them", () => {
+    const rows = buildKeybindingRows([], "MacIntel");
+    const commands = filterKeybindingRows(rows, "profile", undefined, "MacIntel").map(
+      (row) => row.command,
+    );
+    for (const [i, command] of SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.entries()) {
+      expect(commands).toContain(command);
+      expect(commandLabel(command)).toBe(
+        i === 0 ? "Sidebar: All Projects Profile" : `Sidebar: Profile ${i}`,
+      );
+    }
+    expect(commands).toContain("sidebar.previousProfile");
+    expect(commands).toContain("sidebar.nextProfile");
+    expect(commandLabel("sidebar.previousProfile")).toBe("Sidebar: Previous Profile");
+    expect(commandLabel("sidebar.nextProfile")).toBe("Sidebar: Next Profile");
+  });
+
   it("finds a shortcut by the label its row shows", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([

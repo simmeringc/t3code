@@ -2,6 +2,8 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
 import { promptLinkRepositoryOf } from "@t3tools/client-runtime/prompt-links";
+import { dispatchMenuAction } from "../shortcuts/dispatcher";
+import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -59,6 +61,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
 import { type DesktopWslState, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
+import { SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import type { Project } from "@t3tools/contracts/project";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
@@ -73,11 +76,16 @@ import {
   GiftIcon,
   CheckIcon,
   ChevronRightIcon,
+  CircleCheckIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  FocusIcon,
+  FolderTreeIcon,
+  LayersIcon,
+  Rows2Icon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -127,6 +135,15 @@ import {
 } from "../lib/workspaceFocus";
 import { composerPromptLink, copyPromptLink } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  clearPendingDraftProfileRestore,
+  requestDraftProfileRestore,
+  requestThreadProfileRestore,
+  useActiveSidebarProfileId,
+  useSidebarProfilesEnabled,
+  useSidebarProfiles,
+} from "../sidebarProfilesStore";
+import { selectSidebarProfile } from "./sidebar/SidebarProfileBar";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -495,6 +512,10 @@ function OpenCommandPaletteDialog(props: {
     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const multilineRows = useClientSettings((s) => s.boringSidebarMultilineRows);
+  const sidebarProfilesEnabled = useSidebarProfilesEnabled();
+  const sidebarProfiles = useSidebarProfiles();
+  const activeProfileId = useActiveSidebarProfileId();
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
@@ -689,12 +710,34 @@ function OpenCommandPaletteDialog(props: {
     }
     return true;
   };
+  const runNewDraftWithProfileRestore = async <T,>(action: () => Promise<T>): Promise<T> => {
+    const fromDraftId = paletteRouteTarget?.kind === "draft" ? paletteRouteTarget.draftId : null;
+    const beforePathname = router.latestLocation.pathname;
+    requestDraftProfileRestore(fromDraftId);
+    try {
+      return await action();
+    } finally {
+      if (router.latestLocation.pathname === beforePathname) {
+        if (fromDraftId !== null) requestDraftProfileRestore(null);
+        else clearPendingDraftProfileRestore();
+      }
+    }
+  };
+  const openThreadWithProfileRestore = (threadRef: ReturnType<typeof scopeThreadRef>) => {
+    requestThreadProfileRestore(scopedThreadKey(threadRef));
+    return navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    });
+  };
   const openProjectNewThread = (projectRef: ScopedProjectRef) => {
     const group =
       addProjectDraftId === null
         ? undefined
         : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)?.group;
-    return group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef);
+    return runNewDraftWithProfileRestore(() =>
+      group ? handleNewThread(projectRef, { group }) : handleNewThread(projectRef),
+    );
   };
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
@@ -1051,14 +1094,15 @@ function OpenCommandPaletteDialog(props: {
           clientSettings.sidebarThreadSortOrder,
         );
     if (latestThread) {
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
-      });
+      await openThreadWithProfileRestore(
+        scopeThreadRef(latestThread.environmentId, latestThread.id),
+      );
       return;
     }
 
-    await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+    await runNewDraftWithProfileRestore(() =>
+      handleNewThread(scopeProjectRef(project.environmentId, project.id)),
+    );
   };
 
   // Pinning from a row keeps rows in place while the palette is open.
@@ -1092,7 +1136,9 @@ function OpenCommandPaletteDialog(props: {
       locationByEnvironmentId: projectEnvironmentLocationById,
       pin: projectPin,
       runProject: async (project) => {
-        await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+        await runNewDraftWithProfileRestore(() =>
+          handleNewThread(scopeProjectRef(project.environmentId, project.id)),
+        );
       },
       noProject:
         scratchTargetEnvironmentId === null
@@ -1100,7 +1146,10 @@ function OpenCommandPaletteDialog(props: {
           : {
               title: gt`No project`,
               shortcutCommand: "chat.newWithoutProject",
-              run: () => startScratchThread(scratchTargetEnvironmentId),
+              run: () =>
+                runNewDraftWithProfileRestore(() =>
+                  startScratchThread(scratchTargetEnvironmentId),
+                ),
             },
     }),
     rowOrderKey("new-thread-in"),
@@ -1540,7 +1589,7 @@ function OpenCommandPaletteDialog(props: {
 
   if (projects.length > 0) {
     const activeProjectTitle =
-      projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
+      pickerProjects.find((_, index) => projectPickerEntries[index]?.isPreferred)?.displayName ??
       currentProject?.title ??
       null;
 
@@ -1590,7 +1639,8 @@ function OpenCommandPaletteDialog(props: {
       title: gt`New thread without a project`,
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
-      run: () => startScratchThread(scratchTargetEnvironmentId),
+      run: () =>
+        runNewDraftWithProfileRestore(() => startScratchThread(scratchTargetEnvironmentId)),
     });
   }
 
@@ -1931,6 +1981,45 @@ function OpenCommandPaletteDialog(props: {
   };
   actionItems.push(addProjectAction);
 
+  if (typeof window !== "undefined" && window.desktopBridge?.pickFolder !== undefined) {
+    actionItems.push({
+      kind: "action",
+      value: "action:add-local-project",
+      searchTerms: ["add local project", "open local project", "finder", "folder", "directory"],
+      title: gt`Add local project`,
+      icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "project.addLocal",
+      run: async () => {
+        dispatchMenuAction("project.addLocal");
+      },
+    });
+  }
+
+  actionItems.push(
+    {
+      kind: "action",
+      value: "action:next-done-thread",
+      searchTerms: ["next done thread", "last done", "completed", "finished"],
+      title: gt`Next done thread`,
+      icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.nextDone",
+      run: async () => {
+        dispatchMenuAction("thread.nextDone");
+      },
+    },
+    {
+      kind: "action",
+      value: "action:previous-done-thread",
+      searchTerms: ["previous done thread", "last done", "completed", "finished"],
+      title: gt`Previous done thread`,
+      icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.previousDone",
+      run: async () => {
+        dispatchMenuAction("thread.previousDone");
+      },
+    },
+  );
+
   if (wslAddProjectEnvironmentOption) {
     actionItems.push({
       kind: "action",
@@ -1952,7 +2041,56 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
 
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-zen",
+    title: gt`Toggle Zen mode`,
+    searchTerms: ["zen", "focus mode", "hide panels", "distraction free"],
+    icon: <FocusIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "workspace.toggleZen",
+    run: async () => {
+      dispatchMenuAction("workspace.toggleZen");
+    },
+  });
+
   actionItems.push(themeEditorItem);
+
+  if (sidebarProfilesEnabled && sidebarProfiles.length > 0) {
+    for (const command of ["sidebar.previousProfile", "sidebar.nextProfile"] as const) {
+      actionItems.push({
+        kind: "action",
+        value: `action:${command}`,
+        title:
+          command === "sidebar.previousProfile"
+            ? gt`Switch to previous sidebar profile`
+            : gt`Switch to next sidebar profile`,
+        searchTerms: ["cycle", "switch profile"],
+        icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: command,
+        run: async () => {
+          dispatchMenuAction(command);
+        },
+      });
+    }
+    for (const [index, profile] of [null, ...sidebarProfiles].entries()) {
+      const shortcutCommand = SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS[index];
+      const id = profile?.id ?? null;
+      if (id === activeProfileId) continue;
+      actionItems.push({
+        kind: "action",
+        ...(shortcutCommand ? { shortcutCommand } : {}),
+        value: `action:sidebar-profile:${JSON.stringify(id)}`,
+        title: profile
+          ? gt`Sidebar profile: ${{ name: profile.name }}`
+          : gt`Sidebar profile: All projects`,
+        searchTerms: ["switch profile", profile?.name ?? gt`All projects`],
+        icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          selectSidebarProfile(id);
+        },
+      });
+    }
+  }
 
   actionItems.push({
     kind: "action",
@@ -1964,8 +2102,18 @@ function OpenCommandPaletteDialog(props: {
       "project folders",
       gt`Boring sidebar (group by project)`,
     ],
-    icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+    icon: <FolderTreeIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "sidebar.toggleBoring",
     run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
+  });
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-boring-sidebar-multiline",
+    title: multilineRows ? gt`Turn off two-line folder rows` : gt`Turn on two-line folder rows`,
+    searchTerms: ["boring sidebar", "multiline", "two line folder rows"],
+    icon: <Rows2Icon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "sidebar.toggleBoringMultiline",
+    run: () => updateClientSettings({ boringSidebarMultilineRows: !multilineRows }),
   });
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
@@ -2224,10 +2372,9 @@ function OpenCommandPaletteDialog(props: {
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
                 runThread: async (thread) => {
-                  await navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-                  });
+                  await openThreadWithProfileRestore(
+                    scopeThreadRef(thread.environmentId, thread.id),
+                  );
                 },
               },
               messages,
@@ -2408,12 +2555,9 @@ function OpenCommandPaletteDialog(props: {
         clientSettings.sidebarThreadSortOrder,
       );
       if (latestThread && latestThread.settledOverride !== "settled") {
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(
-            scopeThreadRef(latestThread.environmentId, latestThread.id),
-          ),
-        });
+        await openThreadWithProfileRestore(
+          scopeThreadRef(latestThread.environmentId, latestThread.id),
+        );
       } else {
         const navigationResult = await settlePromise(() =>
           openProjectNewThread(scopeProjectRef(existing.environmentId, existing.id)),
@@ -3663,6 +3807,7 @@ function OpenCommandPaletteDialog(props: {
                     hasHighlightedBrowseItem,
                   })
                 : undefined,
+        ...(isBrowsing && !isRemoteProjectRepositoryStep && newProjectFlow === null ? {} : {}),
         placeholder: inputPlaceholder,
         "aria-describedby": inputAccessory ? submitButtonId : undefined,
         ...(isBrowsing ? { dir: "ltr" } : {}),

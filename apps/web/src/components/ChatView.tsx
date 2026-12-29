@@ -231,6 +231,8 @@ import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
+import { runSidebarThreadAction } from "../shortcuts/sidebarThreadShortcutBridge";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./chat/composerFocusRedirect";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
@@ -398,6 +400,17 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
+import { ZenModeExitControl } from "./ZenModeExitControl";
+import {
+  effectiveInlineThreadDetailsVisible,
+  effectiveRightPanelMaximized,
+  effectiveRightPanelOpen,
+  effectiveTerminalOpen,
+  effectiveThreadDetailsPopoverOpen,
+  inactiveZen,
+  useZenModeStore,
+  wasOpenedFromClosed,
+} from "../zenModeStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -1028,6 +1041,10 @@ export default function ChatView(props: ChatViewProps) {
     selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef),
   );
 
+  const zen = useZenModeStore((state) => (embedded || poppedOut ? inactiveZen : state));
+  const { zenModeScope } = settings;
+  const terminalOpen = effectiveTerminalOpen(zen, zenModeScope, terminalUiState.terminalOpen);
+
   const fallbackDraftProjectRef = draftThread
     ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
     : null;
@@ -1323,10 +1340,11 @@ export default function ChatView(props: ChatViewProps) {
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
-  const activeRightPanelSurface = rightPanelState.isOpen
-    ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
-      null)
-    : null;
+  const rightPanelOpen = effectiveRightPanelOpen(zen, zenModeScope, rightPanelState.isOpen);
+  const selectedSurface = rightPanelState.surfaces.find(
+    (surface) => surface.id === rightPanelState.activeSurfaceId,
+  );
+  const activeRightPanelSurface = rightPanelOpen ? (selectedSurface ?? null) : null;
   const diffOpen = activeRightPanelSurface?.kind === "diff";
   const activePreviewMiniPlayer = usePreviewMiniPlayerStore((state) =>
     selectThreadPreviewMiniPlayer(state.byThreadKey, activeThreadRef),
@@ -1338,7 +1356,6 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
@@ -1351,9 +1368,6 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationDurationMs,
   );
   const rightPanelPresent = rightPanelPresence.present;
-  const rightPanelControlsInPanel =
-    shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
-  const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
   const renderedRightPanelState =
     rightPanelPresence.value !== null && poppedOut
@@ -1371,7 +1385,10 @@ export default function ChatView(props: ChatViewProps) {
   const canMaximizeRightPanel = rightPanelOpen;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
   const rightPanelMaximized =
-    !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
+    !embedded && effectiveRightPanelMaximized(zen, zenModeScope, rightPanelState);
+  const controlsInPanel = shouldUsePlanSidebarSheet || (zen.active && rightPanelMaximized);
+  const rightPanelControlsInPanel = controlsInPanel && rightPanelPresent && rightPanelOpen;
+  const rightPanelControlsAtRoot = rightPanelPresent && !controlsInPanel;
   const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
@@ -2186,7 +2203,7 @@ export default function ChatView(props: ChatViewProps) {
   const terminalShortcutLabelOptions = {
     context: {
       terminalFocus: true,
-      terminalOpen: Boolean(terminalUiState.terminalOpen),
+      terminalOpen,
     },
   };
   const toggleTerminalShortcutLabel = shortcutLabelForCommand(
@@ -2319,12 +2336,12 @@ export default function ChatView(props: ChatViewProps) {
     addTerminalSurfaceStable,
     closePanelTerminalStable,
     lastInvokedScriptByProjectId,
-    runProjectScriptStable,
-    runShellCommandStable,
+    runProjectScriptStable: runStoredProjectScript,
+    runShellCommandStable: runStoredShellCommand,
     setTerminalOpenStable,
     splitPanelTerminalStable,
     splitPanelTerminalVerticalStable,
-    toggleTerminalVisibilityStable,
+    toggleTerminalVisibilityStable: toggleStoredTerminal,
     shortcuts: terminalShortcuts,
   } = useChatTerminalActions({
     environmentId,
@@ -2343,6 +2360,55 @@ export default function ChatView(props: ChatViewProps) {
     gitCwd,
     setTerminalUiLaunchContext,
     setThreadError,
+  });
+  const revealTerminalAfterLaunch = (wasStoredOpen: boolean) => {
+    if (!zen.active || zenModeScope !== "all" || !activeThreadRef) return;
+    const isNowStoredOpen = selectThreadTerminalUiState(
+      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+      activeThreadRef,
+    ).terminalOpen;
+    if (!isNowStoredOpen) return;
+    const zenStore = useZenModeStore.getState();
+    if (!wasStoredOpen && activeThreadKey) {
+      zenStore.markOpenedFromClosed("terminal", activeThreadKey);
+    }
+    zenStore.setVisible("terminal", true);
+  };
+  const runProjectScriptStable = useStableCallback(
+    (...args: Parameters<typeof runStoredProjectScript>) => {
+      const wasStoredOpen = terminalUiState.terminalOpen;
+      const result = runStoredProjectScript(...args);
+      if (canOperateTerminal) revealTerminalAfterLaunch(wasStoredOpen);
+      return result;
+    },
+  );
+  const runShellCommandStable = useStableCallback(
+    (...args: Parameters<typeof runStoredShellCommand>) => {
+      const wasStoredOpen = terminalUiState.terminalOpen;
+      runStoredShellCommand(...args);
+      if (canOperateTerminal) revealTerminalAfterLaunch(wasStoredOpen);
+    },
+  );
+  const toggleTerminalVisibilityStable = useStableCallback(() => {
+    if (zen.active && zenModeScope === "all") {
+      const zenStore = useZenModeStore.getState();
+      if (terminalOpen) {
+        if (activeThreadKey && wasOpenedFromClosed(zenStore, "terminal", activeThreadKey)) {
+          zenStore.clearOpenedFromClosed("terminal", activeThreadKey);
+          zenStore.setVisible("terminal", false);
+          toggleStoredTerminal();
+          return;
+        }
+        zenStore.setVisible("terminal", false);
+        return;
+      }
+      if (!terminalUiState.terminalOpen && activeThreadKey) {
+        zenStore.markOpenedFromClosed("terminal", activeThreadKey);
+      }
+      zenStore.setVisible("terminal", true);
+      if (terminalUiState.terminalOpen) return;
+    }
+    toggleStoredTerminal();
   });
   const {
     saveProjectScript: saveProjectScriptStable,
@@ -2366,29 +2432,39 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const detailsCardThread = embedded ? null : activeThreadRef;
-  const threadPanelInlineOpen = useRightPanelStore((state) =>
+  const storedInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
+  const threadPanelInlineOpen =
+    detailsCardThread !== null && effectiveInlineThreadDetailsVisible(zen, storedInlineOpen);
+  const effectiveChatAlignment = embedded ? "canvas" : settings.chatAlignment;
+  const effectiveCanvasRightPanelOpen = !embedded && rightPanelOpen;
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const threadPanelPresentation = useStore(
     chatCanvasStore,
     (state) =>
       resolveChatCanvasModel({
-        measurements: selectCanvasMeasurements(state, rightPanelOpen),
+        measurements: selectCanvasMeasurements(state, effectiveCanvasRightPanelOpen),
+        chatAlignment: effectiveChatAlignment,
+        rightPanelOpen: effectiveCanvasRightPanelOpen,
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: detailsCardThread,
         preview: canvasPreview,
         detailsCardInlineOpen: threadPanelInlineOpen,
       }).detailsCardMode,
   );
-  const threadPanelOpen = useRightPanelStore((state) =>
+  const storedThreadPanelOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(
       state.threadPanelVisibilityByThreadKey,
       activeThreadRef,
       threadPanelPresentation,
     ),
   );
+  const threadPanelOpen =
+    threadPanelPresentation === "inline"
+      ? effectiveInlineThreadDetailsVisible(zen, storedThreadPanelOpen)
+      : effectiveThreadDetailsPopoverOpen(zen, activeThreadKey, storedThreadPanelOpen);
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
     (activeThreadShell ?? activeThread)?.pullRequests ?? [],
@@ -2630,19 +2706,13 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef,
     workspaceLayoutElement,
     !embedded,
-    terminalUiState.terminalOpen,
+    terminalOpen,
     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
   useEffect(() => {
-    if (
-      embedded ||
-      !activeThread?.id ||
-      terminalUiState.terminalOpen ||
-      isMobileViewport ||
-      isCoarsePointer
-    ) {
+    if (embedded || !activeThread?.id || terminalOpen || isMobileViewport || isCoarsePointer) {
       return;
     }
     let frame: number | null = null;
@@ -2685,7 +2755,7 @@ export default function ChatView(props: ChatViewProps) {
     focusComposerStable,
     isCoarsePointer,
     isMobileViewport,
-    terminalUiState.terminalOpen,
+    terminalOpen,
     view,
   ]);
 
@@ -2902,6 +2972,31 @@ export default function ChatView(props: ChatViewProps) {
         branchPullRequest: activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
       })
     : null;
+  const zenControlsPanel = zen.active && zenModeScope !== "sidebars";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Explicit tab opens (including file links) bypass the panel toggle. Automatic offers leave the user revision unchanged.
+  useEffect(() => {
+    if (!zenControlsPanel || !activeThreadKey || backgroundThread) return;
+    return useRightPanelStore.subscribe((next, previous) => {
+      if (
+        next.userActionRevisionByThreadKey[activeThreadKey] ===
+        previous.userActionRevisionByThreadKey[activeThreadKey]
+      )
+        return;
+      const prevOpen = previous.byThreadKey[activeThreadKey]?.isOpen === true;
+      const nextPanel = next.byThreadKey[activeThreadKey];
+      const nextOpen = nextPanel?.isOpen === true;
+      const zenStore = useZenModeStore.getState();
+      if (!prevOpen && nextOpen) {
+        zenStore.markOpenedFromClosed("rightPanel", activeThreadKey);
+        zenStore.setVisible("rightPanel", true);
+      } else if (prevOpen && !nextOpen) {
+        zenStore.clearOpenedFromClosed("rightPanel", activeThreadKey);
+        zenStore.setVisible("rightPanel", false);
+      } else if (nextOpen || nextPanel !== previous.byThreadKey[activeThreadKey]) {
+        zenStore.setVisible("rightPanel", nextOpen);
+      }
+    });
+  }, [activeThreadKey, backgroundThread, zenControlsPanel]);
   const {
     activateRightPanelSurfaceStable,
     addDeviceSurfaceStable,
@@ -2925,6 +3020,52 @@ export default function ChatView(props: ChatViewProps) {
     toggleThreadPanelStable,
     shortcuts: rightPanelShortcuts,
   } = useRightPanelActions({
+    ...(zen.active
+      ? {
+          toggleDetailsPresentation: () => {
+            const zenStore = useZenModeStore.getState();
+            if (threadPanelPresentation === "popover") {
+              if (activeThreadKey) {
+                zenStore.setThreadDetailsPopoverOpen(activeThreadKey, !threadPanelOpen);
+              }
+              return;
+            }
+            if (threadPanelOpen) {
+              if (
+                activeThreadRef &&
+                activeThreadKey &&
+                wasOpenedFromClosed(zenStore, "threadDetails", activeThreadKey)
+              ) {
+                zenStore.clearOpenedFromClosed("threadDetails", activeThreadKey);
+                zenStore.setVisible("threadDetails", false);
+                useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "inline", false);
+                return;
+              }
+              zenStore.setVisible("threadDetails", false);
+              return;
+            }
+            if (!storedInlineOpen && activeThreadRef && activeThreadKey) {
+              zenStore.markOpenedFromClosed("threadDetails", activeThreadKey);
+              useRightPanelStore.getState().setThreadPanelOpen(activeThreadRef, "inline", true);
+            }
+            zenStore.setVisible("threadDetails", true);
+          },
+          togglePanelPresentation: (kind) => {
+            if (!zenControlsPanel || !rightPanelState.isOpen) return false;
+            if (kind && selectedSurface?.kind !== kind) return false;
+            const zenStore = useZenModeStore.getState();
+            if (
+              rightPanelOpen &&
+              activeThreadKey &&
+              wasOpenedFromClosed(zenStore, "rightPanel", activeThreadKey)
+            ) {
+              return false;
+            }
+            zenStore.setVisible("rightPanel", !rightPanelOpen);
+            return true;
+          },
+        }
+      : {}),
     activeThreadRef,
     activeProject,
     activeRightPanelSurface,
@@ -2949,6 +3090,10 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
+  const startHeaderRenameRef = useRef<(() => void) | null>(null);
+  const startHeaderRenameStable = useStableCallback(() => {
+    startHeaderRenameRef.current?.();
+  });
   const {
     acknowledgeActiveThreadWoke,
     activeBranchMismatchKey,
@@ -2959,6 +3104,8 @@ export default function ChatView(props: ChatViewProps) {
     handleSwitchCheckoutToThread,
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
+    archiveActiveThreadStable,
+    toggleActiveThreadReadStable,
     onOpenRelatedThreadStable,
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
@@ -3001,6 +3148,7 @@ export default function ChatView(props: ChatViewProps) {
     beginLocalDispatch,
     resetLocalDispatch,
     scrollToEnd,
+    onStartRename: startHeaderRenameStable,
     persistThreadSettingsForNextTurn,
   });
   const originLink = (() => {
@@ -3076,18 +3224,7 @@ export default function ChatView(props: ChatViewProps) {
       entry.enabled &&
       entry.isAvailable,
   );
-  // The active provider thread stays the previous provider's until the new one's run starts, which
-  // is after the pending handoff is committed.
-  const contextWindowIsSelectedProviders =
-    activeProviderThread === undefined ||
-    !pendingHandoffSelectionUsable ||
-    pendingHandoffSelection == null ||
-    canContinueConversation(
-      activeProviderThread.providerInstanceId,
-      pendingHandoffSelection.instanceId,
-      providerStatuses,
-    );
-  const pendingHandoff = usePendingHandoffRow(
+  const { endpoints: pendingHandoff, row: pendingHandoffRow } = usePendingHandoffRow(
     environmentId,
     providerEnvironmentId,
     gitCwd,
@@ -3366,7 +3503,7 @@ export default function ChatView(props: ChatViewProps) {
     const eventTarget = target === undefined ? activeElement : target;
     return {
       terminalFocus: getTerminalFocusOwner(ownerDocument) !== null,
-      terminalOpen: Boolean(terminalUiState.terminalOpen),
+      terminalOpen,
       previewFocus: isPreviewFocused(ownerDocument),
       previewOpen: previewPanelOpen,
       rightPanelOpen,
@@ -3430,6 +3567,35 @@ export default function ChatView(props: ChatViewProps) {
     },
     commands: {
       ...terminalShortcuts,
+      ...(zen.active && zenModeScope === "all"
+        ? {
+            "terminal.toggle": toggleTerminalVisibilityStable,
+            "terminal.new": (context) => {
+              const wasStoredOpen = terminalUiState.terminalOpen;
+              const result = terminalShortcuts["terminal.new"](context);
+              if (context.terminalFocusOwner !== "right-panel" && result !== false) {
+                revealTerminalAfterLaunch(wasStoredOpen);
+              }
+              return result;
+            },
+            "terminal.split": (context) => {
+              const wasStoredOpen = terminalUiState.terminalOpen;
+              const result = terminalShortcuts["terminal.split"](context);
+              if (context.terminalFocusOwner !== "right-panel" && result !== false) {
+                revealTerminalAfterLaunch(wasStoredOpen);
+              }
+              return result;
+            },
+            "terminal.splitVertical": (context) => {
+              const wasStoredOpen = terminalUiState.terminalOpen;
+              const result = terminalShortcuts["terminal.splitVertical"](context);
+              if (context.terminalFocusOwner !== "right-panel" && result !== false) {
+                revealTerminalAfterLaunch(wasStoredOpen);
+              }
+              return result;
+            },
+          }
+        : {}),
       ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
@@ -3515,6 +3681,24 @@ export default function ChatView(props: ChatViewProps) {
       else if (action === "rightPanel.close") closeActiveRightPanelSurfaceStable();
       else if (action === "thread.copyReference" && !isCommandPaletteOpen()) {
         copyActiveThreadReferenceStable();
+      } else if (
+        action === "thread.rename" &&
+        !isCommandPaletteOpen() &&
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
+      ) {
+        if (!runSidebarThreadAction("thread.rename", null)) startHeaderRenameStable();
+      } else if (
+        action === "thread.toggleRead" &&
+        !isCommandPaletteOpen() &&
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
+      ) {
+        if (!runSidebarThreadAction("thread.toggleRead", null)) toggleActiveThreadReadStable();
+      } else if (
+        action === "thread.archive" &&
+        !isCommandPaletteOpen() &&
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) === null
+      ) {
+        if (!runSidebarThreadAction("thread.archive", null)) archiveActiveThreadStable();
       }
     });
   }, [
@@ -3525,6 +3709,9 @@ export default function ChatView(props: ChatViewProps) {
     toggleRightPanelMaximizedStable,
     closeActiveRightPanelSurfaceStable,
     copyActiveThreadReferenceStable,
+    startHeaderRenameStable,
+    toggleActiveThreadReadStable,
+    archiveActiveThreadStable,
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
@@ -4005,10 +4192,10 @@ export default function ChatView(props: ChatViewProps) {
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
     missingWorkspace === null ? (
-      pendingHandoff
+      pendingHandoffRow
     ) : (
       <>
-        {pendingHandoff}
+        {pendingHandoffRow}
         {mergeBackPending ? (
           <div className="chat-content-lane">
             <PendingMergeBackRow />
@@ -4157,7 +4344,7 @@ export default function ChatView(props: ChatViewProps) {
   ) : null;
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
-    terminalOpen: terminalUiState.terminalOpen,
+    terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
     threadPanelPresentation,
@@ -4253,11 +4440,14 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-36 [-webkit-app-region:no-drag]"
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+            {zen.active && !rightPanelControlsInPanel ? (
+              <ZenModeExitControl keybindings={keybindings} />
+            ) : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
@@ -4281,6 +4471,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              startRenameRef={startHeaderRenameRef}
             />
           </header>
         )}
@@ -4296,8 +4487,10 @@ export default function ChatView(props: ChatViewProps) {
               enabled: threadFindEnabled,
             }}
             store={chatCanvasStore}
-            rightPanelOpen={rightPanelOpen}
+            chatAlignment={effectiveChatAlignment}
+            rightPanelOpen={effectiveCanvasRightPanelOpen}
             threadRef={detailsCardThread}
+            detailsCardInlineOpen={threadPanelInlineOpen}
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
@@ -4666,7 +4859,7 @@ export default function ChatView(props: ChatViewProps) {
                                 settings={settings}
                                 keybindings={keybindings}
                                 getShortcutContext={getShortcutContextStable}
-                                terminalOpen={Boolean(terminalUiState.terminalOpen)}
+                                terminalOpen={terminalOpen}
                                 gitCwd={gitCwd}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
@@ -4737,7 +4930,7 @@ export default function ChatView(props: ChatViewProps) {
                         </ComposerSurface.Host>
                         <div className="min-h-0">
                           <div
-                            data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
+                            data-terminal-open={terminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
                             {showComposerContextStrip && (
@@ -4914,8 +5107,17 @@ export default function ChatView(props: ChatViewProps) {
                   usage={{
                     providerInstanceId: activeProviderInstanceId,
                     model: activeUsageModel,
+                    modelSelection:
+                      [
+                        composerModelSelectionApplies ? composerSelectedModelSelection : null,
+                        activeThread?.modelSelection,
+                      ].find((selection) => selection?.instanceId === activeProviderInstanceId) ??
+                      null,
+                    providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
-                    contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
+                    contextWindow: activeContextWindow,
+                    pendingHandoff,
+                    freshSessionPending,
                   }}
                   taskList={detailsTaskList}
                 />
@@ -4934,8 +5136,8 @@ export default function ChatView(props: ChatViewProps) {
 
         {embedded ? null : (
           <ChatTerminalDrawers
-            activeThreadKey={activeThreadKey}
-            activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
+            activeThreadKey={terminalUiState.terminalOpen && !terminalOpen ? null : activeThreadKey}
+            activeTerminalOpen={terminalOpen}
             composerHeight={composerReservedHeight}
             launchContext={activeTerminalLaunchContext ?? null}
             onTerminalOpenChange={setTerminalOpenStable}
@@ -4964,14 +5166,29 @@ export default function ChatView(props: ChatViewProps) {
             settings.sharedPanelWidth ? undefined : `t3code:preview-panel-width:${activeThreadKey}`
           }
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
-          onCloseSheet={closePreviewPanelStable}
+          onCloseSheet={
+            zenControlsPanel
+              ? () => {
+                  const zenStore = useZenModeStore.getState();
+                  if (
+                    activeThreadKey &&
+                    wasOpenedFromClosed(zenStore, "rightPanel", activeThreadKey)
+                  ) {
+                    closePreviewPanelStable();
+                    return;
+                  }
+                  zenStore.setVisible("rightPanel", false);
+                }
+              : closePreviewPanelStable
+          }
           open={rightPanelOpen}
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
           layoutControls={
-            rightPanelOpen ? (
+            rightPanelControlsInPanel ? (
               <div className="mr-px flex items-center gap-1">
+                {zen.active ? <ZenModeExitControl keybindings={keybindings} /> : null}
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}
                   onToggle={toggleRightPanelMaximizedStable}
@@ -5097,17 +5314,20 @@ function usePendingHandoffRow(
   );
   const available = providerEnvironmentId === undefined ? EMPTY_PROVIDERS : providers;
   const endpoints = resolvePendingHandoff(projection, selection, available, freshSession);
-  if (endpoints === null) return null;
-  return (
-    <div className="chat-content-lane">
-      <HandoffRow
-        environmentId={environmentId}
-        endpoints={endpoints}
-        providers={resolveProvidersForCwd(available, cwd)}
-        pending
-      />
-    </div>
-  );
+  if (endpoints === null) return { endpoints: null, row: null };
+  return {
+    endpoints,
+    row: (
+      <div className="chat-content-lane">
+        <HandoffRow
+          environmentId={environmentId}
+          endpoints={endpoints}
+          providers={resolveProvidersForCwd(available, cwd)}
+          pending
+        />
+      </div>
+    ),
+  };
 }
 
 // Chromium on Linux pastes PRIMARY into the focused editable unless the middle mouseup is cancelled.

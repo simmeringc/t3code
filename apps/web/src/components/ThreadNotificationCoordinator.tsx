@@ -8,6 +8,7 @@ import {
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
@@ -24,6 +25,11 @@ import {
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { resolveThreadOpenRoute } from "../lib/sideChatPane";
+import {
+  getActiveSidebarProfile,
+  requestThreadProfileRestore,
+  useSidebarActiveProfileStore,
+} from "../sidebarProfilesStore";
 import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
@@ -353,6 +359,7 @@ export function startThreadNotifications(
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;
+            requestThreadProfileRestore(scopedThreadKey(threadRef));
             openThread();
           },
         },
@@ -385,6 +392,7 @@ export function startThreadNotifications(
         if (revealThreadPopout(threadRef)) return;
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
+        requestThreadProfileRestore(scopedThreadKey(threadRef));
         openThread();
       });
     } catch {
@@ -623,6 +631,12 @@ export function startThreadNotifications(
   };
 
   const syncProjectScope = () => {
+    // Profiles organize the sidebar without silencing notifications or sounds from other profiles.
+    if (getActiveSidebarProfile() !== null) {
+      scopedProjectKeys = null;
+      closeHiddenPending();
+      return;
+    }
     const settings = selectProjectGroupingSettings(getClientSettings());
     const groups = buildSidebarProjectSnapshots(
       {
@@ -644,6 +658,9 @@ export function startThreadNotifications(
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
     if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
+  });
+  const unsubscribeActiveProfile = useSidebarActiveProfileStore.subscribe((state, previous) => {
+    if (state.activeProfileId !== previous.activeProfileId) syncProjectScope();
   });
   const unsubscribeProjects = [
     registry.subscribe(environmentProjects.projectsAtom, syncProjectScope),
@@ -679,6 +696,7 @@ export function startThreadNotifications(
   return () => {
     unsubscribeSettings();
     unsubscribeProjectScope();
+    unsubscribeActiveProfile();
     for (const unsubscribe of unsubscribeProjects) unsubscribe();
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();

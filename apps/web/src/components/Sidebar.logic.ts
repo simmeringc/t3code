@@ -22,8 +22,8 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
@@ -31,6 +31,8 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   effectiveSnoozed,
   hasUnseenPermissionDenial,
+  hasUnseenRunFailure,
+  threadWokeAt,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -43,6 +45,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
+import { parseTimestampDate } from "../timestampFormat";
 import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import { observeIntersection } from "../lib/observeIntersection";
@@ -1134,6 +1137,90 @@ export function resolveAdjacentThreadId<T>(input: {
   return threadIds[(currentIndex + step + threadIds.length) % threadIds.length] ?? null;
 }
 
+export function resolveSidebarRowState(
+  thread: SidebarThreadSummary,
+  lastVisitedAt: string | undefined,
+  wokeAt: string | null,
+) {
+  const withVisit = thread.lastVisitedAt === lastVisitedAt ? thread : { ...thread, lastVisitedAt };
+  const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
+  const lastVisitedDate =
+    wokeAtDate === null || lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
+  return {
+    status: resolveThreadListRowStatus(withVisit),
+    isUnread: hasUnseenCompletion(withVisit),
+    isWoke:
+      wokeAtDate !== null &&
+      (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
+      thread.settledOverride !== "settled",
+  };
+}
+
+function hasActionablePlanPrompt(thread: ThreadStatusInput): boolean {
+  return (
+    !thread.hasPendingUserInput &&
+    thread.interactionMode === "plan" &&
+    isLatestRunSettled(thread.latestRun, thread.runtime) &&
+    thread.hasActionableProposedPlan
+  );
+}
+
+function isThreadDoneForCycle(
+  thread: SidebarThreadSummary,
+  lastVisitedAt: string | undefined,
+  now: string,
+): boolean {
+  if (thread.archivedAt !== null) return false;
+  const { status, isUnread, isWoke } = resolveSidebarRowState(
+    thread,
+    lastVisitedAt,
+    threadWokeAt(thread, { now }),
+  );
+  return (
+    status === "ready" &&
+    isUnread &&
+    !isWoke &&
+    thread.latestRun?.status !== "failed" &&
+    !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks)
+  );
+}
+
+export function resolveDoneThreadKeys(
+  threads: readonly SidebarThreadSummary[],
+  localLastVisitedAtById: Readonly<Record<string, string>>,
+  now: string,
+): string[] {
+  return threads
+    .flatMap((thread, index) => {
+      const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+      const lastVisitedAt = resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        localLastVisitedAtById[key],
+      );
+      if (!isThreadDoneForCycle(thread, lastVisitedAt, now)) return [];
+      const completedAtMs = toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0;
+      return [{ key, completedAtMs, index }];
+    })
+    .toSorted((left, right) => right.completedAtMs - left.completedAtMs || left.index - right.index)
+    .map((entry) => entry.key);
+}
+
+export function resolveCyclicThreadId<T>(input: {
+  threadIds: readonly T[];
+  currentThreadId: T | null;
+  direction: ThreadTraversalDirection;
+}): T | null {
+  const { currentThreadId, direction, threadIds } = input;
+  if (threadIds.length === 0) return null;
+  const currentIndex = currentThreadId === null ? -1 : threadIds.indexOf(currentThreadId);
+  if (currentIndex === -1) {
+    return direction === "previous" ? (threadIds.at(-1) ?? null) : (threadIds[0] ?? null);
+  }
+  if (threadIds.length === 1) return null;
+  const delta = direction === "previous" ? -1 : 1;
+  return threadIds[(currentIndex + delta + threadIds.length) % threadIds.length] ?? null;
+}
+
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
   thread: ThreadListStatusInput,
@@ -1322,8 +1409,8 @@ export function resolveThreadStatusPill(input: {
           : goal === true
             ? msg({ context: "thread status: working on a goal" })`Goal`
             : msg("Working"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      colorClass: "text-working-foreground",
+      dotClass: "bg-working",
       pulse: true,
     };
   }
@@ -1339,8 +1426,8 @@ export function resolveThreadStatusPill(input: {
 
   const waiting = {
     label: msg("Waiting"),
-    colorClass: "text-sidebar-muted-foreground",
-    dotClass: "bg-sidebar-muted-foreground",
+    colorClass: "text-orange-600 dark:text-orange-400",
+    dotClass: "bg-orange-500 dark:bg-orange-400",
     pulse: false,
   };
   if (status === "waiting") return waiting;
@@ -1358,12 +1445,7 @@ export function resolveThreadStatusPill(input: {
 
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
 
-  const hasPlanReadyPrompt =
-    !thread.hasPendingUserInput &&
-    thread.interactionMode === "plan" &&
-    isLatestRunSettled(thread.latestRun, thread.runtime) &&
-    thread.hasActionableProposedPlan;
-  if (hasPlanReadyPrompt) {
+  if (hasActionablePlanPrompt(thread)) {
     return {
       label: msg("Plan Ready"),
       colorClass: "text-violet-600 dark:text-violet-300/90",
@@ -1512,4 +1594,52 @@ export function sortScopedProjectsForSidebar<
       left.environmentId.localeCompare(right.environmentId) ||
       left.id.localeCompare(right.id),
   );
+}
+
+export interface ThreadGroupDestination {
+  readonly projectRef: ScopedProjectRef;
+  readonly projectLabel: string;
+  /** The machine's name, when the destinations are on more than one machine. */
+  readonly environmentLabel: string | null;
+}
+
+/**
+ * Where "New thread in group" can start a thread: each project and machine that holds a member
+ * of the group, in member order. `projectLabel` returns null where a thread cannot start: the
+ * project is gone or archived, or its machine is offline, has Thread groups off, or does not
+ * let this client start threads.
+ */
+export function threadGroupDestinations(input: {
+  readonly members: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  }>;
+  readonly projectLabel: (projectRef: ScopedProjectRef) => string | null;
+  readonly environmentLabel: (environmentId: EnvironmentId) => string | null;
+}): ThreadGroupDestination[] {
+  const seen = new Set<string>();
+  const destinations: Array<Omit<ThreadGroupDestination, "environmentLabel">> = [];
+  for (const { environmentId, projectId } of input.members) {
+    const key = `${environmentId}:${projectId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const projectRef = { environmentId, projectId };
+    const projectLabel = input.projectLabel(projectRef);
+    if (projectLabel !== null) destinations.push({ projectRef, projectLabel });
+  }
+  const machines = new Set(destinations.map(({ projectRef }) => projectRef.environmentId));
+  return destinations.map((destination) => ({
+    ...destination,
+    environmentLabel:
+      machines.size > 1 ? input.environmentLabel(destination.projectRef.environmentId) : null,
+  }));
+}
+
+export function synchronizeStatusPulse(event: React.AnimationEvent<Element>): void {
+  if (event.animationName !== "status-pulse") return;
+  for (const animation of event.currentTarget.getAnimations?.() ?? []) {
+    if ("animationName" in animation && animation.animationName === "status-pulse") {
+      animation.startTime = 0;
+    }
+  }
 }

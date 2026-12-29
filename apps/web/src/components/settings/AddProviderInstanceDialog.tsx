@@ -39,6 +39,7 @@ import {
   usePersistEnvironmentProviderInstanceMutation,
 } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { sortByProviderLabel } from "../../providerDisplayOrder";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -69,8 +70,16 @@ const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const ACP_DEFINITION = providerClients.get(ACP_DRIVER_KIND)!;
 const PROVIDER_OPTIONS = [
-  ...NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured !== false),
-  ...NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured === false),
+  ...sortByProviderLabel(
+    NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured !== false),
+    (option) => option.label,
+    (option) => option.driverKind,
+  ),
+  ...sortByProviderLabel(
+    NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured === false),
+    (option) => option.label,
+    (option) => option.driverKind,
+  ),
 ];
 
 /** The agent form's fields that must be filled in, apart from the ones that go under Advanced. */

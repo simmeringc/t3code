@@ -1,15 +1,22 @@
 import { APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
+import { getClientSettings } from "~/hooks/useSettings";
+import { getSidebarProfiles } from "~/sidebarProfilesStore";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
+import {
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
+  type KeybindingCommand,
+  type SidebarProfileJumpKeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 import { type NavigateOptions, RouterContextProvider, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
+import { sidebarProfileJumpIndexFromCommand } from "../keybindings";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { isBrowserSurfaceFocused } from "../lib/previewFocus";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
@@ -17,6 +24,7 @@ import { usePanelAnimationSettings } from "../panelAnimations";
 import type { AppRouter } from "../router";
 import {
   type CommandHandlers,
+  dispatchMenuAction,
   registerCommands,
   runMainWindowCommand,
 } from "../shortcuts/dispatcher";
@@ -108,6 +116,34 @@ function startPopoutWindow(view: Window): () => void {
     event.stopPropagation();
     moveWorkspaceFocus(direction, undefined, view.document);
   };
+  const revealAndDispatch =
+    (
+      command:
+        | "workspace.toggleZen"
+        | "sidebar.toggleBoringMultiline"
+        | "sidebar.previousProfile"
+        | "sidebar.nextProfile"
+        | SidebarProfileJumpKeybindingCommand,
+    ) =>
+    (event: KeyboardEvent) => {
+      const index = sidebarProfileJumpIndexFromCommand(command);
+      if (
+        index !== null ||
+        command === "sidebar.previousProfile" ||
+        command === "sidebar.nextProfile"
+      ) {
+        const settings = getClientSettings();
+        const profileCount = getSidebarProfiles().length;
+        if (!settings.sidebarProfilesEnabled || !profileCount || (index ?? 0) > profileCount)
+          return false;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || event.isComposing) return;
+      void Promise.resolve(window.desktopBridge?.revealWindow())
+        .catch(() => undefined)
+        .then(() => dispatchMenuAction(command));
+    };
   const stops = [
     startWorkspaceFocusIn(view.document),
     registerCommands(commands, { view }),
@@ -127,7 +163,31 @@ function startPopoutWindow(view: Window): () => void {
     ),
     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
     registerCommands(
-      { "workspace.focusNext": moveFocus(1), "workspace.focusPrevious": moveFocus(-1) },
+      {
+        "workspace.focusNext": moveFocus(1),
+        "workspace.focusPrevious": moveFocus(-1),
+        "sidebar.toggleBoringMultiline": revealAndDispatch("sidebar.toggleBoringMultiline"),
+        "sidebar.previousProfile": revealAndDispatch("sidebar.previousProfile"),
+        "sidebar.nextProfile": revealAndDispatch("sidebar.nextProfile"),
+        ...Object.fromEntries(
+          SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command) => [
+            command,
+            revealAndDispatch(command),
+          ]),
+        ),
+        "workspace.toggleZen": revealAndDispatch("workspace.toggleZen"),
+        "project.addLocal": (event) => {
+          const bridge = window.desktopBridge;
+          if (bridge?.pickFolder === undefined) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          void bridge
+            .revealWindow()
+            .catch(() => undefined)
+            .finally(() => dispatchMenuAction("project.addLocal"));
+        },
+      },
       { view, capture: true },
     ),
     registerOpenFavoriteEditorCommand(view),

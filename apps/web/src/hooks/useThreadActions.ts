@@ -1,4 +1,8 @@
 import {
+  captureShelfMovement,
+  type SidebarMovement,
+} from "../components/sidebar/sidebarMovementUndo";
+import {
   gitCommandErrorDetail,
   markedTextEnglish,
   type MarkedText,
@@ -14,7 +18,9 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   sessionGrantsScope,
@@ -25,7 +31,8 @@ import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { type M, getMessages, useMessages, msg, part, plural } from "gt-react";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { type M, getMessages, mSource, useMessages, msg, part, plural } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
@@ -38,6 +45,17 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
+import { getClientSettings } from "./useSettings";
+import {
+  filterThreadsForActiveProfileScope,
+  getActiveSidebarProfile,
+  useSidebarActiveProfileStore,
+} from "../sidebarProfilesStore";
+import {
+  buildSidebarProjectSnapshots,
+  resolveSidebarProjectScope,
+} from "../sidebarProjectGrouping";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import {
   readArchivedProject,
@@ -47,7 +65,6 @@ import {
   refreshArchivedThreadsForEnvironment,
 } from "../lib/archivedThreadsState";
 import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
-import { announce } from "../lib/announce";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { readLocalApi } from "../localApi";
 import {
@@ -75,7 +92,11 @@ import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
-import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  threadPinPermitted,
+  threadTriagePermitted,
+  useOrchestrationCommand,
+} from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
@@ -349,20 +370,25 @@ export function canTurnThreadIntoProject(threadRef: ScopedThreadRef): boolean {
   return project !== null && isScratchProject(project, config.scratchWorkspaceRoot);
 }
 
-function threadOperationFailure(target: ScopedThreadRef, m: M) {
-  return readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+function threadOperationFailure(
+  target: ScopedThreadRef,
+  m: M,
+  requiredScope: AuthEnvironmentScope = AuthOrchestrationOperateScope,
+) {
+  return readEnvironmentScope(target.environmentId, requiredScope)
     ? null
     : AsyncResult.failure(
         Cause.fail(
           new EnvironmentAuthorizationError({
             message: m(msg("This connection cannot change threads.")),
-            requiredScope: AuthOrchestrationOperateScope,
+            requiredScope,
           }),
         ),
       );
 }
 
 export function useThreadActions() {
+  const persistent = useClientSettings((s) => s.sidebarPersistentMovementUndo);
   const m = useMessages();
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
     reportFailure: false,
@@ -383,18 +409,24 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
-  const pinThreadMutation = useOrchestrationCommand(threadEnvironment.pin, {
-    reportFailure: false,
-  });
-  const unpinThreadMutation = useOrchestrationCommand(threadEnvironment.unpin, {
-    reportFailure: false,
-  });
+  const pinThreadMutation = useOrchestrationCommand(
+    threadEnvironment.pin,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
+  const unpinThreadMutation = useOrchestrationCommand(
+    threadEnvironment.unpin,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
     reportFailure: false,
   });
-  const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
-    reportFailure: false,
-  });
+  const reorderPinnedThreadMutation = useOrchestrationCommand(
+    threadEnvironment.reorderPin,
+    { reportFailure: false },
+    threadPinPermitted,
+  );
   const reorderActiveThreadMutation = useOrchestrationCommand(threadEnvironment.reorderActive, {
     reportFailure: false,
   });
@@ -464,7 +496,13 @@ export function useThreadActions() {
     return resolveThreadRouteRef(currentRouteParams);
   };
 
-  const unarchiveThread = async (target: ScopedThreadRef, opts: { navigate?: boolean } = {}) => {
+  const unarchiveThread = async (
+    target: ScopedThreadRef,
+    opts: { navigate?: boolean; undo?: boolean } = {},
+  ) => {
+    const record = opts.undo
+      ? null
+      : captureShelfMovement(readArchivedThreadShell(target), "Unarchived");
     ThreadUndo.invalidate("archive", scopedThreadKey(target));
     const requestingRouteHref = router.state.location.href;
     const result = await unarchiveThreadMutation({
@@ -474,6 +512,7 @@ export function useThreadActions() {
     if (result._tag === "Failure") {
       return result;
     }
+    record?.(result);
     refreshArchivedThreadsForEnvironment(target.environmentId);
     if (opts.navigate) {
       // The reply arrives before the shell stream, and the route sends an unlisted thread home.
@@ -489,7 +528,10 @@ export function useThreadActions() {
     return result;
   };
 
-  const archiveThread = async (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
+  const archiveThread = async (
+    target: ScopedThreadRef,
+    opts: { onArchived?: () => void; movement?: SidebarMovement } = {},
+  ) => {
     const resolved = resolveThreadTarget(target);
     if (!resolved) return AsyncResult.success(undefined);
     const { thread, threadRef } = resolved;
@@ -514,6 +556,7 @@ export function useThreadActions() {
     const stopWatchingHistory = router.history.subscribe(({ action }) => {
       if (action.type !== "REPLACE") navigatedDuringArchive = true;
     });
+    const record = persistent ? captureShelfMovement(thread, "Archived", opts.movement) : null;
     const action = ThreadUndo.begin("archive", scopedThreadKey(threadRef));
     const archiveResult = await archiveThreadMutation({
       environmentId: threadRef.environmentId,
@@ -531,9 +574,10 @@ export function useThreadActions() {
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     opts.onArchived?.();
     showThreadUndoNotice({
+      recordMovement: record ? () => record(archiveResult) : null,
       action: "Archived",
       claim: action,
-      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
+      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft, undo: true }),
       failureTitle: msg("Failed to undo archive"),
     });
 
@@ -724,9 +768,8 @@ export function useThreadActions() {
       );
     };
     const orphanedWorktreePath = await findOrphanedWorktreePath(survivingThreads);
-    const displayWorktreePath = orphanedWorktreePath
-      ? formatWorktreePathForDisplay(orphanedWorktreePath)
-      : null;
+    const displayWorktreePath = () =>
+      orphanedWorktreePath ? formatWorktreePathForDisplay(orphanedWorktreePath) : null;
     const localApi = readLocalApi();
     let canDeleteWorktree = false;
     if (
@@ -752,7 +795,7 @@ export function useThreadActions() {
         localApi.dialogs.confirm(
           [
             m(msg("This thread is the only one linked to this worktree:")),
-            displayWorktreePath ?? orphanedWorktreePath,
+            displayWorktreePath() ?? orphanedWorktreePath,
             "",
             m(msg("Delete the worktree too?")),
           ].join("\n"),
@@ -778,8 +821,41 @@ export function useThreadActions() {
     const shouldNavigateToFallback =
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
+    const activeProfile = getActiveSidebarProfile();
+    const fallbackThreads = (() => {
+      if (!activeProfile) return threads;
+      if (activeProfile.projectKeys.length === 0) return [];
+      const settings = selectProjectGroupingSettings(getClientSettings());
+      const groups = buildSidebarProjectSnapshots(
+        {
+          projects: readProjects(),
+          settings,
+          groupScratchProjects: true,
+          primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
+          resolveEnvironmentLabel: () => null,
+        },
+        mSource,
+      );
+      const subFilter = useSidebarActiveProfileStore.getState().profileSubFilter;
+      const scopeKeys =
+        subFilter !== null &&
+        subFilter.profileId === activeProfile.id &&
+        subFilter.projectKeys.length > 0
+          ? subFilter.projectKeys
+          : activeProfile.projectKeys;
+      const scope = resolveSidebarProjectScope({
+        groups,
+        keys: scopeKeys,
+        settings,
+      });
+      return filterThreadsForActiveProfileScope({
+        threads,
+        activeProfile,
+        scopedProjectKeys: scope.scopedProjectKeys,
+      });
+    })();
     const fallbackThreadId = getFallbackThreadIdAfterDelete({
-      threads,
+      threads: fallbackThreads,
       deletedThreadId: threadRef.threadId,
       deletedThreadIds,
       sortOrder: sidebarThreadSortOrder,
@@ -914,7 +990,7 @@ export function useThreadActions() {
             : m(msg("Worktree deleted, but Git status refresh failed")),
           description: removalFailed
             ? m(
-                msg`Could not remove ${{ path: displayWorktreePath ?? orphanedWorktreePath }}. ${{ message }}`,
+                msg`Could not remove ${{ path: displayWorktreePath() ?? orphanedWorktreePath }}. ${{ message }}`,
               )
             : message,
         }),
@@ -924,7 +1000,11 @@ export function useThreadActions() {
     return deleteResult;
   };
 
-  const unsettleThread = async (target: ScopedThreadRef, restoreUnsettledAt?: string | null) => {
+  const unsettleThread = async (
+    target: ScopedThreadRef,
+    restoreUnsettledAt?: string | null,
+    movement?: SidebarMovement | false,
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -937,7 +1017,11 @@ export function useThreadActions() {
     }
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
     // reason "user" pins active until real activity, suppressing auto-settle.
-    return unsettleThreadMutation({
+    const record =
+      movement === false
+        ? null
+        : captureShelfMovement(readThreadShell(target), "Reopened", movement);
+    const result = await unsettleThreadMutation({
       environmentId: target.environmentId,
       input: {
         threadId: target.threadId,
@@ -945,6 +1029,7 @@ export function useThreadActions() {
         ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
       },
     });
+    return record ? record(result) : result;
   };
 
   const setThreadAutoSettle = async (target: ScopedThreadRef, enabled: boolean) => {
@@ -990,13 +1075,17 @@ export function useThreadActions() {
     });
   };
 
-  const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
-    const result = await sendPin(target, opts);
-    if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
-    return result;
+  const pinThread = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string } = {},
+    movement?: SidebarMovement,
+  ) => {
+    const orderKey = opts.orderKey ?? topOfPinnedRunOrderKey();
+    const record = captureShelfMovement(readThreadShell(target), "Pinned", movement, orderKey);
+    return record(await sendPin(target, { orderKey: orderKey ?? null }));
   };
 
-  const unpinThread = async (target: ScopedThreadRef) => {
+  const unpinThread = async (target: ScopedThreadRef, movement?: SidebarMovement) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1010,12 +1099,14 @@ export function useThreadActions() {
     const thread = readThreadShell(target);
     const undoPlan = ThreadUndo.planThreadUndo("unpin", thread);
     const action = ThreadUndo.begin("pin", scopedThreadKey(target));
+    const record = persistent ? captureShelfMovement(thread, "Unpinned", movement) : null;
     const result = await unpinThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
     });
     if (result._tag === "Success" && action.isCurrent()) {
       showThreadUndoNotice({
+        recordMovement: record ? () => record(result) : null,
         action: "Unpinned",
         claim: action,
         undo: () => runUndoPlan(target, undoPlan),
@@ -1027,7 +1118,7 @@ export function useThreadActions() {
     return result;
   };
 
-  const settleThread = async (target: ScopedThreadRef) => {
+  const settleThread = async (target: ScopedThreadRef, movement?: SidebarMovement) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1047,6 +1138,7 @@ export function useThreadActions() {
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
+    const record = persistent ? captureShelfMovement(resolved?.thread, "Settled", movement) : null;
     const result = await settleThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
@@ -1059,6 +1151,7 @@ export function useThreadActions() {
       markThreadVisited(scopedThreadKey(target), wokeAt);
     }
     showThreadUndoNotice({
+      recordMovement: record ? () => record(result) : null,
       action: "Settled",
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
@@ -1101,8 +1194,9 @@ export function useThreadActions() {
   const confirmAndUnpinThread = async (
     target: ScopedThreadRef,
     confirmation?: ReturnType<typeof requestUnpinConfirmation>,
+    movement?: SidebarMovement,
   ) => {
-    const permissionFailure = threadOperationFailure(target, m);
+    const permissionFailure = threadOperationFailure(target, m, AuthPinsWriteScope);
     if (permissionFailure) return permissionFailure;
     const title = resolveThreadTarget(target)?.thread.title;
     const confirmationResult = await (confirmation ??
@@ -1120,7 +1214,7 @@ export function useThreadActions() {
     if (!confirmationResult.value) {
       return AsyncResult.success(undefined);
     }
-    return unpinThread(target);
+    return unpinThread(target, movement);
   };
 
   const reorderPinnedThread = async (target: ScopedThreadRef, orderKey: string) => {
@@ -1158,7 +1252,7 @@ export function useThreadActions() {
     });
   };
 
-  const unsnoozeThread = async (target: ScopedThreadRef) => {
+  const unsnoozeThread = async (target: ScopedThreadRef, movement?: SidebarMovement | false) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1170,13 +1264,20 @@ export function useThreadActions() {
       );
     }
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
-    return unsnoozeThreadMutation({
+    const record =
+      movement === false ? null : captureShelfMovement(readThreadShell(target), "Woke", movement);
+    const result = await unsnoozeThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, reason: "user" },
     });
+    return record ? record(result) : result;
   };
 
-  const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
+  const snoozeThread = async (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    movement?: SidebarMovement,
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1201,6 +1302,9 @@ export function useThreadActions() {
     // Read before the snooze replaces it: Undo puts an earlier wake time back.
     const undoPlan = ThreadUndo.planThreadUndo("snooze", resolved?.thread);
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
+    const record = persistent
+      ? captureShelfMovement(resolved?.thread, "Snoozed", movement, snoozedUntil)
+      : null;
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, snoozedUntil },
@@ -1210,6 +1314,7 @@ export function useThreadActions() {
       return result;
     }
     showThreadUndoNotice({
+      recordMovement: record ? () => record(result) : null,
       action: "Snoozed",
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
@@ -1234,13 +1339,13 @@ export function useThreadActions() {
         }
         switch (step.action) {
           case "unsettle": {
-            const result = await unsettleThread(target, step.restoreUnsettledAt);
+            const result = await unsettleThread(target, step.restoreUnsettledAt, false);
             cancelledOnDevice =
               result._tag === "Success" && ThreadUndo.cancelledOnDevice(result.value);
             return result;
           }
           case "unsnooze":
-            return unsnoozeThread(target);
+            return unsnoozeThread(target, false);
           case "pin":
             return sendPin(target, step.orderKey === undefined ? {} : { orderKey: step.orderKey });
           case "reorderActive":

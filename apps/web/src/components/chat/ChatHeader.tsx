@@ -19,6 +19,7 @@ import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -74,6 +75,7 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  startRenameRef?: { current: (() => void) | null } | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -89,8 +91,8 @@ function resolveRenameCommit(input: {
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
-  activeThreadTitle,
-  activeThreadLinkOrigin,
+  activeThreadTitle: originalTitle,
+  activeThreadLinkOrigin: origin,
   isServerThread,
   activeProject,
   originTitle,
@@ -102,9 +104,13 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  startRenameRef,
 }: ChatHeaderProps) {
   const gt = useGT();
   const m = useMessages();
+  const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const activeThreadTitle = originalTitle;
+  const activeThreadLinkOrigin = origin;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
@@ -116,7 +122,6 @@ export const ChatHeader = memo(function ChatHeader({
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
-  const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -197,6 +202,7 @@ export const ChatHeader = memo(function ChatHeader({
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
     if (
+      renamingTitle !== null ||
       !isServerThread ||
       !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
     )
@@ -205,9 +211,20 @@ export const ChatHeader = memo(function ChatHeader({
     setRenaming({
       environmentId: activeThreadEnvironmentId,
       threadId: activeThreadId,
-      title: activeThreadTitle,
+      title: originalTitle,
     });
   };
+  const startRenameEvent = useEffectEvent(startRename);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes ChatHeader's inline rename trigger to ChatView's thread.rename shortcut
+  useEffect(() => {
+    if (!startRenameRef) return;
+    startRenameRef.current = startRenameEvent;
+    return () => {
+      if (startRenameRef.current === startRenameEvent) {
+        startRenameRef.current = null;
+      }
+    };
+  }, [startRenameRef]);
   const closeRename = () => {
     flushSync(() => setRenaming(null));
     titleButtonRef.current?.focus({ preventScroll: true });
@@ -217,7 +234,7 @@ export const ChatHeader = memo(function ChatHeader({
     if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
     const resolution = resolveRenameCommit({
       title,
-      originalTitle: renamingTitle ?? activeThreadTitle,
+      originalTitle: renamingTitle ?? originalTitle,
     });
     if (resolution.action === "reject-empty") {
       toastManager.add({ type: "warning", title: gt`Thread title cannot be empty` });
@@ -322,7 +339,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? "pr-18" : "pr-36 sm:pr-32",
       )}
       onContextMenu={handleHeaderContextMenu}
     >

@@ -66,6 +66,7 @@ function ProjectScopeRowIcon(props: {
 
 export interface SidebarProjectScopeMenuProps {
   readonly triggerRef: RefObject<HTMLButtonElement | null>;
+  readonly activeProfileName?: string | null;
   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
@@ -88,6 +89,7 @@ export interface SidebarProjectScopeMenuProps {
  */
 export function SidebarProjectScopeMenu({
   triggerRef,
+  activeProfileName = null,
   environments,
   excludedEnvironmentIds,
   onChangeEnvironmentFilter,
@@ -126,7 +128,9 @@ export function SidebarProjectScopeMenu({
   const projectLabel =
     scopedProjectGroups.length > 0
       ? gt`Projects: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
-      : gt`Projects`;
+      : activeProfileName
+        ? gt`Filter ${{ profile: activeProfileName }}`
+        : gt`Projects`;
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
     query: "",
@@ -183,7 +187,9 @@ export function SidebarProjectScopeMenu({
 
   const labelForKey = (key: string) => {
     if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
-    if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
+    if (key === ALL_PROJECTS_SCOPE_VALUE) {
+      return activeProfileName ? gt`All in ${{ profile: activeProfileName }}` : gt`All projects`;
+    }
     return projectGroupByScopeKey.get(key)?.displayName ?? key;
   };
 

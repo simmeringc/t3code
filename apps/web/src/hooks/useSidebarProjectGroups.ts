@@ -20,7 +20,8 @@ import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/envi
 import { useProjects } from "../state/entities";
 import { environmentProjects } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
-import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import { useEffectiveManualProjectOrder } from "../components/sidebar/boringProjectOrder";
+import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
 
 interface ProjectSortRankEntry {
@@ -168,7 +169,7 @@ export function sortLogicalProjectsByRanks<
 
 export function useSidebarProjectGroups(excludedEnvironmentIds?: ReadonlySet<EnvironmentId>) {
   const projects = useProjects();
-  const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const projectOrder = useEffectiveManualProjectOrder();
   const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const ranks = useProjectSortRanks(sortOrder, "visible");
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
