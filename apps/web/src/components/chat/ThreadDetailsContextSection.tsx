@@ -430,6 +430,7 @@ function MainContextRow({
 }
 
 function SubagentContextRow({
+  environmentId,
   item,
   title,
   modelDisplay,
@@ -441,6 +442,7 @@ function SubagentContextRow({
   onStop,
   interactiveProps,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly item: ContextSubagentItem;
   readonly title: string;
   readonly modelDisplay: ContextModelDisplay;
@@ -530,7 +532,11 @@ function SubagentContextRow({
                 trailingVisibilityClass,
               )}
             >
-              {hasElapsed ? <AgentElapsed agent={item.timing} compact /> : statusLabel}
+              {hasElapsed ? (
+                <AgentElapsed environmentId={environmentId} agent={item.timing} compact />
+              ) : (
+                statusLabel
+              )}
             </span>
           </div>
           <div className="grid grid-cols-[4rem_minmax(2.5rem,1fr)_auto] items-center gap-x-2 ps-3 text-2xs">
@@ -576,7 +582,9 @@ function SubagentContextRow({
             modelDisplay={modelDisplay}
             header={title}
             subtitle={`${originLabel} · ${statusLabel}`}
-            elapsed={hasElapsed ? <AgentElapsed agent={item.timing} /> : null}
+            elapsed={
+              hasElapsed ? <AgentElapsed environmentId={environmentId} agent={item.timing} /> : null
+            }
             compactions={compactions}
             footerHint={item.childThreadId ? gt`Click to open` : null}
           />
@@ -834,6 +842,7 @@ export function ThreadDetailsContextSection({
     return (
       <SubagentContextRow
         key={item.key}
+        environmentId={environmentId}
         item={item}
         title={item.title}
         modelDisplay={subagentModelDisplay}

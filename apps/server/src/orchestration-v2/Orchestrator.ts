@@ -21194,6 +21194,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     launchedFrom,
   }: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>) {
     if (
+      !AUTOMATIC_THREAD_GROUPS ||
       launchedFrom === undefined ||
       launchedFrom.environmentId !== undefined ||
       !(yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled

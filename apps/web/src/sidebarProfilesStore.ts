@@ -733,18 +733,27 @@ interface BadgeEntry {
   readonly priority: number;
 }
 const badgeEntryByLabel = new Map<string, BadgeEntry>([
-  [msg("Pending Approval"), { kind: "attention", priority: 9 }],
-  [msg("Needs you"), { kind: "attention", priority: 8 }],
-  [msg("Awaiting Input"), { kind: "attention", priority: 8 }],
-  [msg("Guest Request"), { kind: "attention", priority: 7 }],
-  [msg("Failed"), { kind: "failed", priority: 6 }],
-  [msg("Working"), { kind: "working", priority: 5 }],
-  [msg("Connecting"), { kind: "working", priority: 4 }],
-  [msg("Waiting"), { kind: "waiting", priority: 3 }],
-  [msg("Plan Ready"), { kind: "done", priority: 2 }],
-  [msg("Completed"), { kind: "done", priority: 1 }],
+  [mSource(msg("Pending Approval")), { kind: "attention", priority: 9 }],
+  [mSource(msg("Needs you")), { kind: "attention", priority: 8 }],
+  [mSource(msg("Awaiting Input")), { kind: "attention", priority: 8 }],
+  [mSource(msg("Guest Request")), { kind: "attention", priority: 7 }],
+  [mSource(msg("Failed")), { kind: "failed", priority: 6 }],
+  [
+    mSource(msg({ context: "thread status: usage limited" })`Limited`),
+    { kind: "failed", priority: 6 },
+  ],
+  [mSource(msg("Working")), { kind: "working", priority: 5 }],
+  [
+    mSource(msg({ context: "thread status: working on a goal" })`Goal`),
+    { kind: "working", priority: 5 },
+  ],
+  [mSource(msg("Setting up")), { kind: "working", priority: 4 }],
+  [mSource(msg("Connecting")), { kind: "working", priority: 4 }],
+  [mSource(msg("Waiting")), { kind: "waiting", priority: 3 }],
+  [mSource(msg("Plan Ready")), { kind: "done", priority: 2 }],
+  [mSource(msg("Completed")), { kind: "done", priority: 1 }],
 ]);
-const CONNECTING_LABEL = msg("Connecting");
+const CONNECTING_LABEL = mSource(msg("Connecting"));
 
 export function resolveProfileBadges(input: {
   readonly profiles: readonly SidebarProfile[];
@@ -817,9 +826,10 @@ export function resolveProfileBadges(input: {
       thread: { ...thread, lastVisitedAt: input.lastVisitedAt(thread) },
     });
     if (!pill) continue;
+    const pillLabel = mSource(pill.label);
     // Host connectionPhase "connecting" emits a non-pulsing muted pill; skip it like offline/reconnecting.
-    if (pill.label === CONNECTING_LABEL && !pill.pulse) continue;
-    const entry = badgeEntryByLabel.get(pill.label);
+    if (pillLabel === CONNECTING_LABEL && !pill.pulse) continue;
+    const entry = badgeEntryByLabel.get(pillLabel);
     if (!entry) continue;
     add(null, entry, pill);
     const ids = profilesByProject.get(`${thread.environmentId}:${thread.projectId}`);

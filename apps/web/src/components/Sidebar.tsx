@@ -3458,6 +3458,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = resolveTarget(activeKey, overId);
     if (target === null) return null;
     const outline = outlinesById.get(activeKey);
+    const listed = outline?.section ?? sectionByThreadKey.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";
       const order = pinned ? target.pinnedOrder : target.activeOrder;

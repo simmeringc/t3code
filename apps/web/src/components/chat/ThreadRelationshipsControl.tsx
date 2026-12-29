@@ -831,8 +831,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
 
   // A linked environment's agent may have delegated this thread from there.
   const delegatedFrom = currentThread?.delegatedFrom;
-  const hasProjectionSubagents =
-    !hideSubagents && partitionProjectionSubagents(projection).eligible.length > 0;
   const showDisconnect = !hideSubagents && canDetach;
 
   const lineageVisible =
@@ -845,8 +843,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           runningCount > 0 ||
           remoteActive.length > 0 ||
           remotePrevious.length > 0 ||
-          threadHasSubagents ||
-          hasProjectionSubagents)) ||
+          threadHasSubagents)) ||
       // Disconnect lives in this heading, so a thread with only side chats still shows it.
       (showDisconnect && sideChats.length > 0));
   const sideChatsVisible = props.showSideChats && sideChats.length > 0;

@@ -3,7 +3,6 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
 import { promptLinkRepositoryOf } from "@t3tools/client-runtime/prompt-links";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
-import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -1147,9 +1146,7 @@ function OpenCommandPaletteDialog(props: {
               title: gt`No project`,
               shortcutCommand: "chat.newWithoutProject",
               run: () =>
-                runNewDraftWithProfileRestore(() =>
-                  startScratchThread(scratchTargetEnvironmentId),
-                ),
+                runNewDraftWithProfileRestore(() => startScratchThread(scratchTargetEnvironmentId)),
             },
     }),
     rowOrderKey("new-thread-in"),

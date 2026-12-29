@@ -716,12 +716,24 @@ describe("profile badges", () => {
       updatedAt: now,
     },
   });
+  const completedRuntime = {
+    status: "completed" as const,
+    providerInstanceId: working.providerInstanceId,
+    providerName: null,
+    activeRunId: null,
+    lastError: null,
+    updatedAt: now,
+  };
   const waiting = makeThreadFixture({
+    runtime: completedRuntime,
     pendingBackgroundTasks: [{ taskId: "job", kind: "command", awaited: true }],
   });
-  const done = makeThreadFixture({ latestRun });
-  const failed = makeThreadFixture({ latestRun: { ...latestRun, status: "failed" } });
-  const approval = makeThreadFixture({ hasPendingApprovals: true });
+  const done = makeThreadFixture({ latestRun, runtime: completedRuntime });
+  const failed = makeThreadFixture({
+    latestRun: { ...latestRun, status: "failed" },
+    runtime: { ...completedRuntime, status: "failed" },
+  });
+  const approval = makeThreadFixture({ hasPendingApprovals: true, runtime: completedRuntime });
   const base = {
     profiles: [work, home],
     projectGroups: [
@@ -761,7 +773,12 @@ describe("profile badges", () => {
           pendingBackgroundTasks: [{ taskId: "job", kind: "command", needsUserAction: true }],
         }),
         makeThreadFixture({ pendingGuestMessageCount: 1 }),
-        makeThreadFixture({ latestRun, interactionMode: "plan", hasActionableProposedPlan: true }),
+        makeThreadFixture({
+          latestRun,
+          runtime: completedRuntime,
+          interactionMode: "plan",
+          hasActionableProposedPlan: true,
+        }),
         connecting,
       ],
     });
@@ -856,6 +873,7 @@ describe("profile badges", () => {
     const guest = makeThreadFixture({ pendingGuestMessageCount: 1 });
     const planReady = makeThreadFixture({
       latestRun,
+      runtime: completedRuntime,
       interactionMode: "plan",
       hasActionableProposedPlan: true,
     });
