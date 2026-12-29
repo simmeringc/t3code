@@ -29,6 +29,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import {
@@ -986,6 +987,87 @@ describe("branch pull requests linked elsewhere", () => {
       current = fresh;
       expectFullScanResult(fresh, h.registry.get(h.visibleAtom));
       step(patch(next(), BYSTANDER, { itemCount: 11 }));
+    }),
+  );
+});
+
+describe("optimistic visit and markUnread", () => {
+  it.effect("applies markUnread and visit immediately and rolls back on failure", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
+      const completedAt = DateTime.makeUnsafe("2026-01-01T00:01:00.000Z");
+      const visitedAt = DateTime.makeUnsafe("2026-01-01T00:02:00.000Z");
+      const expiredSnooze = DateTime.makeUnsafe("2026-01-01T00:00:30.000Z");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            latestRunCompletedAt: completedAt,
+            lastVisitedAt: visitedAt,
+            snoozedUntil: expiredSnooze,
+            snoozedAt: expiredSnooze,
+          },
+        ],
+      });
+
+      const unreadFiber = yield* Effect.forkChild(
+        h.commands.markUnread.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID },
+        }),
+        { startImmediately: true },
+      );
+      const unreadReq = yield* Queue.take(h.requests);
+      expect(unreadReq.command.type).toBe("thread.mark-unread");
+      const unreadShell = h.registry.get(h.visibleAtom)?.threads[0];
+      expect(unreadShell?.lastVisitedAt).toEqual(
+        DateTime.subtract(completedAt, { milliseconds: 1 }),
+      );
+      expect(unreadShell?.snoozedUntil).toBeNull();
+      expect(unreadShell?.snoozedAt).toBeNull();
+      yield* Deferred.succeed(unreadReq.reply, { sequence: 2 });
+      yield* Fiber.join(unreadFiber);
+
+      const visitFiber = yield* Effect.forkChild(
+        h.commands.visit.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, visitedAt: "2026-01-01T00:03:00.000Z" },
+        }),
+        { startImmediately: true },
+      );
+      const visitReq = yield* Queue.take(h.requests);
+      expect(visitReq.command.type).toBe("thread.visit");
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.lastVisitedAt).toEqual(
+        DateTime.makeUnsafe("2026-01-01T00:03:00.000Z"),
+      );
+      yield* Deferred.fail(visitReq.reply, new Error("boom"));
+      expect(Exit.isFailure(yield* Effect.exit(Fiber.join(visitFiber)))).toBe(true);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.lastVisitedAt).toEqual(
+        DateTime.subtract(completedAt, { milliseconds: 1 }),
+      );
+    }),
+  );
+
+  it.effect("preserves legacy undefined lastVisitedAt on optimistic visit", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...SNAPSHOT.threads[0]!, lastVisitedAt: undefined }],
+      });
+      const visitFiber = yield* Effect.forkChild(
+        h.commands.visit.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, visitedAt: "2026-01-01T00:03:00.000Z" },
+        }),
+        { startImmediately: true },
+      );
+      const visitReq = yield* Queue.take(h.requests);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.lastVisitedAt).toBeUndefined();
+      yield* Deferred.succeed(visitReq.reply, { sequence: 2 });
+      yield* Fiber.join(visitFiber);
     }),
   );
 });

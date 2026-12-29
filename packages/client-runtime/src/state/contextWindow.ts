@@ -112,6 +112,7 @@ function isRetiredProviderThreadItem(
 function compactionSnapshot(
   item: CompactionItem,
   maxTokens: number | null,
+  autoCompactThreshold: number | null,
   updatedAt: string,
 ): ContextWindowSnapshot | null {
   const usedTokens = asFiniteNumber(item.afterTokenCount);
@@ -137,7 +138,7 @@ function compactionSnapshot(
     toolUses: null,
     durationMs: null,
     compactsAutomatically: true,
-    autoCompactThreshold: null,
+    autoCompactThreshold,
     cost: null,
     updatedAt,
   };
@@ -169,6 +170,8 @@ export function deriveLatestContextWindowSnapshot(
       return compactionSnapshot(
         latestCompletedCompaction,
         liveUsage?.maxTokens ?? asFiniteNumber(providerThread?.contextUsage?.maxTokens),
+        liveUsage?.autoCompactThreshold ??
+          asFiniteNumber(providerThread?.contextUsage?.autoCompactThreshold),
         compactedAt,
       );
     }
@@ -248,6 +251,7 @@ export function deriveLatestContextWindowSnapshot(
     }
     const snapshot = compactionSnapshot(
       item,
+      null,
       null,
       DateTime.formatIso(item.startedAt ?? item.updatedAt),
     );

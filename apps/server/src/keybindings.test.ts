@@ -246,23 +246,30 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         const configState = yield* keybindings.loadConfigState;
         assert.deepEqual(
           configState.keybindings
-            .filter((entry) => entry.shortcut.key === "b" && entry.shortcut.shiftKey)
+            .filter(
+              (entry) =>
+                entry.shortcut.key === "b" &&
+                entry.shortcut.modKey &&
+                entry.shortcut.shiftKey &&
+                !entry.shortcut.altKey &&
+                !entry.shortcut.ctrlKey,
+            )
             .map((entry) => entry.command),
           ["threadPanel.toggle", "script.custom-panel.run", "script.custom-composer.run"],
         );
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  it.effect("moves the saved Ctrl+Tab defaults to sidebar order only once", () =>
+  it.effect("moves the saved Ctrl+Tab defaults back to recent threads only once", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-      const recent = { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" } as const;
-      const custom = { key: "ctrl+j", command: "thread.recent.next" } as const;
+      const sidebarNext = { key: "ctrl+tab", command: "thread.next", when: "isDesktop" } as const;
+      const custom = { key: "ctrl+j", command: "thread.next" } as const;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
         { key: "mod+shift+]", command: "thread.next" },
         { key: "mod+shift+[", command: "thread.previous" },
-        recent,
-        { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
+        sidebarNext,
+        { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
         custom,
       ]);
 
@@ -272,68 +279,44 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepEqual(
         persisted.filter((rule) => rule.key.endsWith("+tab")),
         [
-          { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
-          { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+          { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
+          { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
         ],
       );
       assert.deepEqual(
-        persisted.filter((rule) => rule.command === "thread.recent.next"),
-        [custom],
+        persisted.filter((rule) => rule.command === "thread.next"),
+        [{ key: "mod+shift+]", command: "thread.next" }, custom],
       );
 
-      // A user can opt back into recent threads after upgrading.
+      // A user can opt back into sidebar order after migrating.
       yield* keybindings.upsertKeybindingRule({
-        ...recent,
-        replace: { ...recent, command: "thread.next" },
+        ...sidebarNext,
+        replace: { ...sidebarNext, command: "thread.recent.next" },
       });
       yield* keybindings.syncDefaultKeybindingsOnStartup;
-      assert.deepEqual((yield* readKeybindingsConfig(keybindingsConfigPath)).at(-1), recent);
+      assert.deepEqual((yield* readKeybindingsConfig(keybindingsConfigPath)).at(-1), sidebarNext);
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  it.effect("adds Ctrl+Tab to stable configs that already recorded the first migrations", () =>
+  it.effect("moves saved Hyper+0..9 profile jump defaults to Hyper+F1..F10 only once", () =>
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-      const saved: readonly KeybindingRule[] = [
-        { key: "mod+shift+[", command: "thread.previous" },
-        { key: "mod+shift+]", command: "thread.next" },
-      ];
-      const keybindings = yield* Keybindings.Keybindings;
-      const tabRulesAfterSync = Effect.gen(function* () {
-        yield* keybindings.syncDefaultKeybindingsOnStartup;
-        const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
-        return persisted.filter((rule) => rule.key.endsWith("+tab"));
-      });
-      const tabRulesAfterUpgrade = Effect.fnUntraced(function* (rules: readonly KeybindingRule[]) {
-        yield* writeKeybindingsConfig(keybindingsConfigPath, rules);
-        yield* fileSystem.writeFileString(
-          path.join(path.dirname(keybindingsConfigPath), "keybindings-migrations"),
-          "thread.next:ctrl+tab\nthread.previous:ctrl+shift+tab\n",
-        );
-        return yield* tabRulesAfterSync;
-      });
-      assert.deepEqual(yield* tabRulesAfterUpgrade(saved), [
-        { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
-        { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "cmd+ctrl+alt+shift+0", command: "sidebar.profile.0", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+1", command: "sidebar.profile.1", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+9", command: "sidebar.profile.9", when: "isMac" },
       ]);
 
-      // Deleting them afterwards sticks.
-      yield* writeKeybindingsConfig(keybindingsConfigPath, saved);
-      assert.deepEqual(yield* tabRulesAfterSync, []);
-
-      // A condition the user narrowed is not widened by a second rule.
-      const narrowed: readonly KeybindingRule[] = [
-        { key: "ctrl+tab", command: "thread.next", when: "isDesktop && !terminalFocus" },
-        { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop && !terminalFocus" },
-      ];
-      assert.deepEqual(yield* tabRulesAfterUpgrade([...saved, ...narrowed]), narrowed);
-
-      // A direction the user moved to another key keeps only that key.
-      const remapped: KeybindingRule = { key: "ctrl+alt+y", command: "thread.next" };
-      assert.deepEqual(yield* tabRulesAfterUpgrade([...saved, remapped]), [
-        { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      const migrated = persisted.filter((rule) =>
+        ["sidebar.profile.0", "sidebar.profile.1", "sidebar.profile.9"].includes(rule.command),
+      );
+      assert.deepEqual(migrated, [
+        { key: "cmd+ctrl+alt+shift+f10", command: "sidebar.profile.0", when: "isMac" },
+        { key: "cmd+ctrl+alt+shift+f1", command: "sidebar.profile.1" },
+        { key: "cmd+ctrl+alt+shift+f9", command: "sidebar.profile.9" },
       ]);
     }).pipe(Effect.provide(layerKeybindings())),
   );
@@ -630,6 +613,41 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
 
       const persistedRaw = yield* fs.readFileString(keybindingsConfigPath);
       assert.equal(persistedRaw, "{ not-json");
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
+  it.effect("strips retired custom commands on startup without blocking default sync", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.makeDirectory(path.dirname(keybindingsConfigPath), { recursive: true });
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          { key: "cmd+ctrl+alt+shift+h", command: "privacy.toggle", when: "isMac" },
+          { key: "cmd+ctrl+alt+shift+i", command: "recap.toggle", when: "isMac" },
+          { key: "mod+shift+k", command: "terminal.toggle" },
+        ]),
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const state = yield* keybindings.loadConfigState;
+      assert.deepEqual(state.issues, []);
+
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.isFalse(
+        persisted.some(
+          (rule) =>
+            (rule.command as string) === "privacy.toggle" ||
+            (rule.command as string) === "recap.toggle",
+        ),
+      );
+      assert.isTrue(
+        persisted.some((rule) => rule.command === "terminal.toggle" && rule.key === "mod+shift+k"),
+      );
+      assert.isTrue(persisted.some((rule) => rule.command === "sidebar.toggle"));
     }).pipe(Effect.provide(layerKeybindings())),
   );
 });

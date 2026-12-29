@@ -8,6 +8,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -17,6 +18,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-i18n";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 
 import { translatableMessage } from "../errors/translatable.ts";
 import { EnvironmentRpcUnavailableError, isLostTransportCause } from "../rpc/client.ts";
@@ -35,7 +37,9 @@ import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
   type StartThreadTurnInput,
+  type ThreadCommandInput,
   type UpdateThreadMetadataInput,
+  type VisitThreadInput,
   archiveThread,
   closeGuestShare,
   resolveGuestMessage,
@@ -98,6 +102,19 @@ export type LoadEarlierThreadHistoryInput = {
   readonly throughStart?: boolean;
   readonly runId?: RunId | null;
 };
+
+function applyVisit(
+  thread: OrchestrationV2ThreadShell,
+  visitedAtInput: string,
+): OrchestrationV2ThreadShell {
+  if (thread.lastVisitedAt === undefined) return thread;
+  const visitedAt = DateTime.make(visitedAtInput);
+  if (Option.isNone(visitedAt)) return thread;
+  const movesForward =
+    thread.lastVisitedAt === null ||
+    DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
+  return movesForward ? { ...thread, lastVisitedAt: visitedAt.value } : thread;
+}
 
 export function createThreadEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
@@ -321,6 +338,13 @@ export function createThreadEnvironmentAtoms<R, E>(
     input: { readonly threadId: ThreadId; readonly server: string; readonly noticeAt: number },
   ) =>
     mcpNoticeSignedInFamily(JSON.stringify([mcpSignInKey(environmentId, input), input.noticeAt]));
+  const withShellReceipt =
+    <I, A, E, R2>(execute: (input: I) => Effect.Effect<A, E, R2>) =>
+    (input: I, registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+      withCommandDispatch(execute(input), (session) => ({
+        session,
+        history: registry.get(commandHistoryAtom(environmentId)),
+      }));
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
@@ -338,8 +362,22 @@ export function createThreadEnvironmentAtoms<R, E>(
     reorderPin: threadCommand("reorder-pin", reorderPinnedThread),
     setAutoSettle: threadCommand("set-auto-settle", setThreadAutoSettle),
     reorderActive: threadCommand("reorder-active", reorderActiveThread),
-    visit: threadCommand("visit", visitThread),
-    markUnread: threadCommand("mark-unread", markThreadUnread),
+    visit: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:visit",
+      execute: (input: VisitThreadInput, registry, environmentId) =>
+        withShellReceipt(visitThread)(input, registry, environmentId).pipe(
+          Effect.map(({ value }) => value),
+        ),
+      scheduler,
+    }),
+    markUnread: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:mark-unread",
+      execute: (input: ThreadCommandInput, registry, environmentId) =>
+        withShellReceipt(markThreadUnread)(input, registry, environmentId).pipe(
+          Effect.map(({ value }) => value),
+        ),
+      scheduler,
+    }),
     updateMetadata: threadCommand("update-metadata", updateThreadMetadata),
     linkPullRequest: threadCommand("link-pull-request", linkThreadPullRequest),
     unlinkPullRequest: threadCommand("unlink-pull-request", unlinkThreadPullRequest),
@@ -567,6 +605,10 @@ export function createThreadEnvironmentAtoms<R, E>(
     setModelSelection: optimistic.wrap(
       commands.setModelSelection,
       ThreadShellUpdates.setModelSelection,
+    ),
+    visit: optimistic.wrap(
+      commands.visit,
+      (input) => (thread) => applyVisit(thread, input.visitedAt),
     ),
     markUnread: early(commands.markUnread, () => ThreadShellUpdates.markUnread),
     setGroup: early(commands.setGroup, ThreadShellUpdates.setGroup),

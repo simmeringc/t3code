@@ -380,6 +380,13 @@ import {
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
+  LocalTcpPortsError,
+  LocalTcpPortsSnapshot,
+  LocalTcpStopError,
+  LocalTcpStopInput,
+  LocalTcpStopResult,
+} from "./localPorts.ts";
+import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
@@ -451,6 +458,13 @@ import {
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
+import * as RepoCi from "./repoCi.ts";
+import {
+  ThreadContextSummariesInput,
+  ThreadContextSummariesResult,
+  ThreadContextSummaryError,
+} from "./threadContext.ts";
+import { UsageAnalyticsInput, UsageAnalyticsSummary } from "./usageAnalytics.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -636,6 +650,8 @@ export const WS_METHODS = {
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
+  previewListLocalTcpPorts: "preview.listLocalTcpPorts",
+  previewStopLocalTcpProcess: "preview.stopLocalTcpProcess",
   previewStopLocalServer: "preview.stopLocalServer",
 
   deviceConfigure: "device.configure",
@@ -709,6 +725,12 @@ export const WS_METHODS = {
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
+  ciGetRepoStatus: "ci.getRepoStatus",
+  ciGetRunJobs: "ci.getRunJobs",
+  ciListAllReposStatus: "ci.listAllReposStatus",
+  ciRerunFailedJobs: "ci.rerunFailedJobs",
+  usageGetAnalytics: "usage.getAnalytics",
+  threadContextSummaries: "orchestration.getThreadContextSummaries",
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetWrappedHistory: "server.getWrappedHistory",
 
@@ -1364,6 +1386,42 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsCiGetRepoStatusRpc = Rpc.make(WS_METHODS.ciGetRepoStatus, {
+  payload: RepoCi.CiGetRepoStatusInput,
+  success: RepoCi.CiGetRepoStatusResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsCiGetRunJobsRpc = Rpc.make(WS_METHODS.ciGetRunJobs, {
+  payload: RepoCi.CiGetRunJobsInput,
+  success: RepoCi.CiGetRunJobsResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsCiListAllReposStatusRpc = Rpc.make(WS_METHODS.ciListAllReposStatus, {
+  payload: RepoCi.CiListAllReposStatusInput,
+  success: RepoCi.CiListAllReposStatusResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsCiRerunFailedJobsRpc = Rpc.make(WS_METHODS.ciRerunFailedJobs, {
+  payload: RepoCi.CiRerunFailedJobsInput,
+  success: RepoCi.CiRerunFailedJobsResult,
+  error: Schema.Union([RepoCi.RepoCiError, EnvironmentAuthorizationError]),
+});
+
+const WsUsageGetAnalyticsRpc = Rpc.make(WS_METHODS.usageGetAnalytics, {
+  payload: UsageAnalyticsInput,
+  success: UsageAnalyticsSummary,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsThreadContextSummariesRpc = Rpc.make(WS_METHODS.threadContextSummaries, {
+  payload: ThreadContextSummariesInput,
+  success: ThreadContextSummariesResult,
+  error: Schema.Union([EnvironmentAuthorizationError, ThreadContextSummaryError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2306,6 +2364,18 @@ const WsSubscribeHtmlPreviewThemeRpc = Rpc.make(WS_METHODS.subscribeHtmlPreviewT
   stream: true,
 });
 
+const WsPreviewListLocalTcpPortsRpc = Rpc.make(WS_METHODS.previewListLocalTcpPorts, {
+  payload: Schema.Struct({}),
+  success: LocalTcpPortsSnapshot,
+  error: Schema.Union([LocalTcpPortsError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewStopLocalTcpProcessRpc = Rpc.make(WS_METHODS.previewStopLocalTcpProcess, {
+  payload: LocalTcpStopInput,
+  success: LocalTcpStopResult,
+  error: Schema.Union([LocalTcpStopError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewStopLocalServerRpc = Rpc.make(WS_METHODS.previewStopLocalServer, {
   payload: PreviewStopLocalServerInput,
   error: Schema.Union([PreviewStopLocalServerError, EnvironmentAuthorizationError]),
@@ -2902,6 +2972,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsCiGetRepoStatusRpc,
+  WsCiGetRunJobsRpc,
+  WsCiListAllReposStatusRpc,
+  WsCiRerunFailedJobsRpc,
+  WsUsageGetAnalyticsRpc,
+  WsThreadContextSummariesRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
@@ -3057,6 +3133,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewReportStatusRpc,
   WsSubscribePreviewEventsRpc,
   WsSubscribeHtmlPreviewThemeRpc,
+  WsPreviewListLocalTcpPortsRpc,
+  WsPreviewStopLocalTcpProcessRpc,
   WsPreviewStopLocalServerRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,

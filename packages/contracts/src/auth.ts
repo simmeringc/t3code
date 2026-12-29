@@ -30,6 +30,8 @@ export type ServerAuthSessionMethod = typeof ServerAuthSessionMethod.Type;
 
 export const AuthOrchestrationReadScope = "orchestration:read" as const;
 export const AuthOrchestrationOperateScope = "orchestration:operate" as const;
+/** Pinning only. `orchestration:operate` already covers it; see `isPinOnlyRpc`. */
+export const AuthPinsWriteScope = "pins:write" as const;
 export const AuthSettingsWriteScope = "settings:write" as const;
 // Also decides where credentials go: secret providers, references, and key-bearing endpoints.
 export const AuthProvidersManageScope = "providers:manage" as const;
@@ -51,6 +53,7 @@ export const AuthRelayConfigureScope = "relay:configure" as const;
 export const AuthEnvironmentScope = Schema.Literals([
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
+  AuthPinsWriteScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
@@ -103,6 +106,7 @@ const authScopeResponseFields = {
 const legacyParents: Partial<Record<AuthEnvironmentScope, AuthEnvironmentScope>> = {
   [AuthFilesystemReadScope]: AuthOrchestrationReadScope,
   [AuthDiagnosticsReadScope]: AuthOrchestrationReadScope,
+  [AuthPinsWriteScope]: AuthOrchestrationOperateScope,
   [AuthSettingsWriteScope]: AuthOrchestrationOperateScope,
   [AuthProvidersManageScope]: AuthOrchestrationOperateScope,
   [AuthEnvironmentMaintainScope]: AuthOrchestrationOperateScope,
@@ -135,6 +139,12 @@ export function sessionGrantsScope(
   scope: AuthEnvironmentScope,
 ): boolean {
   if (!session.authenticated) return false;
+  if (
+    scope === AuthPinsWriteScope &&
+    (session.permissions ?? session.scopes)?.includes(AuthOrchestrationOperateScope)
+  ) {
+    return true;
+  }
   if (session.permissions !== undefined) return session.permissions.includes(scope);
   if (session.scopes?.includes(scope)) return true;
   if (session.auth?.serverUpdateScope !== undefined) return false;
@@ -174,6 +184,8 @@ export const AuthStandardClientScopes = [
 
 export const AuthAdministrativeClientScopes = [
   ...AuthStandardClientScopes,
+  // Held only so it can be delegated: standard clients pin through orchestration:operate.
+  AuthPinsWriteScope,
   AuthRelayConfigureScope,
 ] as const;
 

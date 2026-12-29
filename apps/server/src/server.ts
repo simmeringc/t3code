@@ -140,6 +140,8 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
+import * as RepoCiService from "./sourceControl/RepoCiService.ts";
+import * as LocalTcpPortsService from "./preview/LocalTcpPortsService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
@@ -155,6 +157,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as PushoverAwarenessNotifier from "./relay/PushoverAwarenessNotifier.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
@@ -267,6 +270,8 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
+import * as ThreadContextSummaryService from "./orchestration-v2/ThreadContextSummaryService.ts";
+import * as UsageAnalyticsService from "./usage/UsageAnalyticsService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -616,6 +621,13 @@ const layerTerminal = TerminalManager.layer(
 );
 
 const layerPreview = Layer.empty.pipe(
+  Layer.provideMerge(
+    LocalTcpPortsService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(ProcessRunner.layer, ProjectStore.layer, ProjectionStoreV2.layer),
+      ),
+    ),
+  ),
   Layer.provideMerge(PreviewTunnel.layer),
   Layer.provideMerge(PreviewManager.layer),
   Layer.provideMerge(layerPortScanner),
@@ -809,6 +821,12 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const service = yield* PushoverAwarenessNotifier.PushoverAwarenessNotifier;
+      yield* service.start();
+    }),
+  ).pipe(Layer.provide(PushoverAwarenessNotifier.layer)),
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   HostTimeZone.layer,
@@ -989,8 +1007,18 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
-  Layer.provideMerge(layerUsage),
+const layerRuntimeDependencies = RepoCiService.layer.pipe(
+  Layer.provide(GitVcsDriver.layer),
+  Layer.provideMerge(layerRuntimeCoreDependencies),
+  Layer.provideMerge(
+    ThreadContextSummaryService.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  ),
+  Layer.provideMerge(
+    UsageAnalyticsService.layer.pipe(
+      Layer.provideMerge(layerUsage),
+      Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStoreV2.layer)),
+    ),
+  ),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
   Layer.provideMerge(ThreadViewers.layer),

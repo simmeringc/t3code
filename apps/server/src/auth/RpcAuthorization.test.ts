@@ -7,6 +7,7 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPinsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
@@ -24,7 +25,7 @@ import {
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
@@ -81,9 +82,16 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.terminalClear,
       WS_METHODS.terminalClose,
       WS_METHODS.previewStopLocalServer,
+      WS_METHODS.previewStopLocalTcpProcess,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
     }
+  });
+
+  it("lets readers list local TCP ports", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.previewListLocalTcpPorts)).toBe(
+      AuthOrchestrationReadScope,
+    );
   });
 
   it("still lets readers load settings the way installed Swift clients ask", () => {
@@ -174,6 +182,55 @@ describe("RPC scope middleware", () => {
     }),
   );
 });
+
+it.effect("lets a pins-only session change pins and nothing else", () =>
+  Effect.gen(function* () {
+    const authorize = (method: string, payload: unknown) => {
+      const rpc = WsRpcGroup.requests.get(method)!;
+      return Effect.gen(function* () {
+        const guard = yield* RpcScopeAuthorization;
+        return yield* guard(Effect.succeed("allowed" as never), {
+          rpc,
+          payload,
+        } as unknown as Parameters<typeof guard>[1]).pipe(
+          Effect.match({
+            onSuccess: () => "allowed",
+            onFailure: (error) => (error as { _tag: string })._tag,
+          }),
+        );
+      }).pipe(
+        Effect.provide(RpcAuthorization.layer([AuthOrchestrationReadScope, AuthPinsWriteScope])),
+      );
+    };
+    const commandId = CommandId.make("command");
+    const thread = { commandId, threadId: ThreadId.make("thread") };
+    const project = { type: "project.update", commandId, projectId: ProjectId.make("project") };
+    const dispatch = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const mutate = WS_METHODS.projectsMutate;
+
+    for (const [method, payload] of [
+      [dispatch, { ...thread, type: "thread.pin" }],
+      [dispatch, { ...thread, type: "thread.unpin" }],
+      [dispatch, { ...thread, type: "thread.pin.reorder", orderKey: "a" }],
+      [mutate, { ...project, pinned: true }],
+    ] as const) {
+      expect(yield* authorize(method, payload)).toBe("allowed");
+    }
+    for (const [method, payload] of [
+      [dispatch, { ...thread, type: "thread.settle" }],
+      [dispatch, { ...thread, type: "thread.active.reorder", orderKey: "a" }],
+      [mutate, project],
+      [mutate, { ...project, pinned: true, title: "Renamed" }],
+      [mutate, { ...project, pinned: true, workspaceRoot: "/elsewhere" }],
+      [mutate, { ...project, pinned: true, archived: true }],
+      [mutate, { ...project, type: "project.delete" }],
+      [WS_METHODS.serverUpdateSettings, { patch: { sidebarProfiles: [] } }],
+      [WS_METHODS.terminalWrite, { ...thread, type: "thread.pin" }],
+    ] as const) {
+      expect(yield* authorize(method, payload)).toBe("EnvironmentAuthorizationError");
+    }
+  }),
+);
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {
@@ -1015,4 +1072,83 @@ it.effect("requires provider management to send /logout through chat", () =>
       "manager",
     ]);
   }).pipe(Effect.scoped),
+);
+
+it.effect("keeps all three CI reads and the rerun write independently authorized", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.ciGetRepoStatus,
+      WS_METHODS.ciGetRunJobs,
+      WS_METHODS.ciListAllReposStatus,
+      WS_METHODS.ciRerunFailedJobs,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const fetchedAt = "2026-01-01T00:00:00Z";
+    const client = (
+      scope: typeof AuthOrchestrationReadScope | typeof AuthSourceControlWriteScope,
+    ) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.ciGetRepoStatus, () =>
+              Effect.succeed({
+                state: "not_github" as const,
+                repository: null,
+                currentBranch: null,
+                defaultBranch: null,
+                currentBranchRuns: [],
+                defaultBranchRuns: [],
+                deployments: [],
+                fetchedAt,
+                rateLimitResetAt: null,
+                errorMessage: null,
+              }),
+            ),
+            group.toLayerHandler(WS_METHODS.ciGetRunJobs, () =>
+              Effect.succeed({ jobs: [], totalCount: 0, truncated: false, fetchedAt }),
+            ),
+            group.toLayerHandler(WS_METHODS.ciListAllReposStatus, () =>
+              Effect.succeed({ repos: [], capped: false, fetchedAt }),
+            ),
+            group.toLayerHandler(WS_METHODS.ciRerunFailedJobs, () =>
+              Effect.succeed({ outcome: "accepted" as const, message: "accepted" }),
+            ),
+            RpcAuthorization.layer([scope]),
+          ),
+        ),
+      );
+    const reader = yield* client(AuthOrchestrationReadScope);
+    const writer = yield* client(AuthSourceControlWriteScope);
+    const target = {
+      projectId: ProjectId.make("active"),
+      runId: 1,
+      runAttempt: 1,
+      headSha: "a".repeat(40),
+    };
+    const reads = (rpc: typeof reader) =>
+      [
+        rpc[WS_METHODS.ciGetRepoStatus](target),
+        rpc[WS_METHODS.ciGetRunJobs](target),
+        rpc[WS_METHODS.ciListAllReposStatus]({}),
+      ] as const;
+    for (const read of reads(reader)) expect((yield* read).fetchedAt).toBe(fetchedAt);
+    for (const error of yield* Effect.all(reads(writer), { mode: "result" }))
+      expect(error).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: AuthOrchestrationReadScope,
+        },
+      });
+    expect(yield* reader[WS_METHODS.ciRerunFailedJobs](target).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthSourceControlWriteScope,
+    });
+    expect((yield* writer[WS_METHODS.ciRerunFailedJobs](target)).outcome).toBe("accepted");
+  }),
 );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
@@ -11,6 +12,8 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_UNIFIED_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
@@ -170,6 +173,16 @@ describe("resolveIdleCompaction", () => {
       expect(encoded.idleCompaction).toBe(mode);
     }
   });
+});
+
+it("defaults older clients to window alignment and round-trips only supported anchors", () => {
+  expect(decodeClientSettings({}).chatAlignment).toBe("window");
+  for (const chatAlignment of ["window", "lane", "canvas"]) {
+    expect(encodeClientSettings(decodeClientSettings({ chatAlignment })).chatAlignment).toBe(
+      chatAlignment,
+    );
+  }
+  expect(() => decodeClientSettings({ chatAlignment: "unknown" })).toThrow();
 });
 
 describe("ClientSettings quit confirmation", () => {
@@ -403,3 +416,129 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+it("enables CI status preferences for older clients and preserves opt-outs", () => {
+  const defaults = {
+    ciStatusPollingEnabled: true,
+    ciStatusShowDeployments: true,
+    ciStatusShowOtherRepos: true,
+  };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  for (const key of Object.keys(defaults)) {
+    const choices = { ...defaults, [key]: false };
+    expect(encodeClientSettings(decodeClientSettings(choices))).toMatchObject(choices);
+  }
+});
+
+it("defaults Zen preferences without persisting the session", () => {
+  const defaults = {
+    zenModeScope: "sidebars-and-right-panel",
+    zenModeExpandChat: false,
+    zenModeFullScreen: true,
+  };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  for (const zenModeScope of ["sidebars", "sidebars-and-right-panel", "all"]) {
+    const choices = { zenModeScope, zenModeExpandChat: true, zenModeFullScreen: false };
+    const encoded = encodeClientSettings(decodeClientSettings({ ...choices, zenModeActive: true }));
+    expect(encoded).toMatchObject(choices);
+    expect(encoded).not.toHaveProperty("zenModeActive");
+  }
+  expect(() => decodeClientSettings({ zenModeScope: "unknown" })).toThrow();
+});
+
+describe("usage and live ports client settings", () => {
+  it("provides defaults and round-trips usage and live port preferences", () => {
+    expect(decodeClientSettings({})).toMatchObject({
+      threadDetailsUsageShowAllProviders: true,
+      threadDetailsUsageShowSubPools: false,
+      usageLimitsShowUsed: false,
+      usageHeatmapRange: "13w",
+      usageActiveHoursStart: 8,
+      usageActiveHoursEnd: 24,
+      livePortsShowOtherLocalPorts: false,
+      livePortsTcpDiscoveryEnabled: false,
+      livePortsFavoritePorts: [],
+    });
+    const custom = decodeClientSettings({
+      threadDetailsUsageShowAllProviders: false,
+      threadDetailsUsageShowSubPools: true,
+      usageHeatmapRange: "53w",
+      usageActiveHoursStart: 6,
+      usageActiveHoursEnd: 22,
+      livePortsShowOtherLocalPorts: true,
+      livePortsTcpDiscoveryEnabled: true,
+      livePortsFavoritePorts: [3000, 5173],
+    });
+    expect(encodeClientSettings(custom)).toMatchObject({
+      threadDetailsUsageShowAllProviders: false,
+      threadDetailsUsageShowSubPools: true,
+      usageHeatmapRange: "53w",
+      usageActiveHoursStart: 6,
+      usageActiveHoursEnd: 22,
+      livePortsShowOtherLocalPorts: true,
+      livePortsTcpDiscoveryEnabled: true,
+      livePortsFavoritePorts: [3000, 5173],
+    });
+  });
+});
+
+it("preserves saved sidebar profiles while disabled and defaults older clients to All projects", () => {
+  const defaults = { sidebarProfilesEnabled: true, sidebarProfiles: [] };
+  expect(DEFAULT_CLIENT_SETTINGS).toMatchObject(defaults);
+  expect(DEFAULT_UNIFIED_SETTINGS).toMatchObject(defaults);
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  const profile = { id: "p1", name: "Work", color: "blue", projectKeys: ["local:a", "remote:b"] };
+  const saved = { sidebarProfilesEnabled: false, sidebarProfiles: [profile] };
+  expect(decodeClientSettings(encodeClientSettings(decodeClientSettings(saved)))).toMatchObject(
+    saved,
+  );
+  for (const invalid of [{ id: "" }, { name: " " }, { color: "unknown" }, { projectKeys: [" "] }]) {
+    expect(() => decodeClientSettings({ sidebarProfiles: [{ ...profile, ...invalid }] })).toThrow();
+  }
+});
+
+it("distinguishes unmigrated and cleared sidebar orders across client versions", () => {
+  const defaults = {
+    boringSidebarThreadGroups: true,
+    boringSidebarManualOrder: true,
+    boringSidebarFloatOnStateChange: true,
+    boringSidebarFloatGroupedOnStateChange: true,
+    sidebarPersistentMovementUndo: true,
+    sidebarManualProjectOrder: null,
+  };
+  expect(decodeClientSettings({})).toMatchObject(defaults);
+  const previous = ClientSettingsSchema.mapFields(
+    Struct.omit([
+      "boringSidebarThreadGroups",
+      "boringSidebarManualOrder",
+      "boringSidebarFloatOnStateChange",
+      "boringSidebarFloatGroupedOnStateChange",
+      "sidebarPersistentMovementUndo",
+      "sidebarManualProjectOrder",
+    ]),
+  );
+  for (const sidebarManualProjectOrder of [null, [], ["local:a", "remote:b"]]) {
+    const choices = {
+      boringSidebarEnabled: true,
+      boringSidebarThreadGroups: false,
+      boringSidebarManualOrder: false,
+      boringSidebarFloatOnStateChange: false,
+      boringSidebarFloatGroupedOnStateChange: false,
+      sidebarPersistentMovementUndo: false,
+      sidebarManualProjectOrder,
+    };
+    const encoded = encodeClientSettings(decodeClientSettings(choices));
+    expect(decodeClientSettings({ ...encoded, futureSetting: true })).toMatchObject(choices);
+    const downgraded = Schema.decodeSync(previous)(encoded);
+    expect(downgraded).not.toHaveProperty("sidebarManualProjectOrder");
+    expect(decodeClientSettings(Schema.encodeSync(previous)(downgraded))).toMatchObject({
+      ...defaults,
+      boringSidebarEnabled: true,
+    });
+  }
+  expect(() => decodeClientSettings({ sidebarManualProjectOrder: [" "] })).toThrow();
+});

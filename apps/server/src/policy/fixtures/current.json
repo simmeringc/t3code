@@ -123,6 +123,8 @@
       },
       "locked": true
     },
+    "syncedSidebarProfiles": { "value": null, "locked": true },
+    "syncedSidebarProjectOrder": { "value": null, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

@@ -13,6 +13,7 @@ import {
 import {
   type UsageAccessRequest,
   type UsageProviderKind,
+  type UsageModelSelector,
   type UsageSource,
   type UsagePricing,
   type UsageSummaryInput,
@@ -58,6 +59,7 @@ import { grokUsageFormat } from "./grokTranscriptUsage.ts";
 import {
   canonicalModelFilter,
   makeUsageDayFormatter,
+  mergeUsageCopies,
   preAggregateFileRecords,
   resolveModelAliases,
   usageTimestampFilter,
@@ -346,9 +348,85 @@ const decodeCachedSources = Schema.decodeUnknownOption(
   }),
 );
 
+interface AnalyticsRecord {
+  record: UsageRecord;
+  readonly filePath: string;
+  readonly root: string;
+}
+
+export interface AnalyticsScan {
+  readonly records: readonly Readonly<AnalyticsRecord>[];
+  readonly rates: RateTable;
+  readonly priceOverrides: RateTable;
+  readonly modelAliases: ReadonlyMap<string, string>;
+  readonly providerRateModels: ReadonlyMap<
+    UsageProviderKind,
+    (model: string) => string | undefined
+  >;
+  readonly instanceProviders: ReadonlyMap<string, UsageProviderKind>;
+}
+
+function collectAnalyticsRecords(input: UsageSummaryInput, inWindow: (ms: number) => boolean) {
+  const records: AnalyticsRecord[] = [];
+  const seen = new Map<string, AnalyticsRecord | null>();
+  const add = (record: UsageRecord, filePath: string, root: string) => {
+    const filter = input.modelFilter;
+    if (filter) {
+      const matches = (selector: UsageModelSelector) =>
+        selector.model === record.model.trim() &&
+        (selector.provider === undefined || selector.provider === record.provider);
+      if ((filter.include && !filter.include.some(matches)) || filter.exclude?.some(matches))
+        return;
+    }
+    const key = record.dedupeKey;
+    const held = key === null ? undefined : seen.get(key);
+    if (held !== undefined) {
+      if (held) {
+        // Old Grok caches can contain the maximum of several turns under one prompt id.
+        held.record =
+          record.provider === "grok"
+            ? smallerGrokCopy(held.record, record)
+            : mergeUsageCopies(held.record, record);
+      }
+      return;
+    }
+    const entry = inWindow(record.timestampMs) ? { record, filePath, root } : null;
+    if (key !== null) seen.set(key, entry);
+    if (entry) records.push(entry);
+  };
+  return { add, records };
+}
+
+function smallerGrokCopy(first: UsageRecord, copy: UsageRecord): UsageRecord {
+  const a = first.totals;
+  const b = copy.totals;
+  const calls =
+    first.modelCalls !== undefined && copy.modelCalls !== undefined
+      ? Math.min(first.modelCalls, copy.modelCalls)
+      : (first.modelCalls ?? copy.modelCalls);
+  return {
+    ...first,
+    ...(calls !== undefined ? { modelCalls: calls } : {}),
+    reportedCostUsd:
+      first.reportedCostUsd === null || copy.reportedCostUsd === null
+        ? (first.reportedCostUsd ?? copy.reportedCostUsd)
+        : Math.min(first.reportedCostUsd, copy.reportedCostUsd),
+    totals: {
+      uncachedInputTokens: Math.min(a.uncachedInputTokens, b.uncachedInputTokens),
+      cachedInputTokens: Math.min(a.cachedInputTokens, b.cachedInputTokens),
+      cacheCreationTokens: Math.min(a.cacheCreationTokens, b.cacheCreationTokens),
+      outputTokens: Math.min(a.outputTokens, b.outputTokens),
+      reasoningTokens: Math.min(a.reasoningTokens, b.reasoningTokens),
+    },
+  };
+}
+
 export class UsageService extends Context.Service<
   UsageService,
   {
+    readonly readRecordsForAnalytics: (
+      input: Pick<UsageSummaryInput, "sinceDay" | "untilDay" | "timeZone" | "modelFilter">,
+    ) => Effect.Effect<AnalyticsScan, UsageReadError>;
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
     readonly readRates: Effect.Effect<RateTable | null>;
@@ -1613,6 +1691,7 @@ export const make = Effect.gen(function* () {
   }
 
   interface ScannedDir {
+    readonly isCurrent?: Effect.Effect<boolean>;
     readonly provider: UsageProviderKind;
     readonly dir: string;
     readonly volumeId: string;
@@ -1895,7 +1974,11 @@ export const make = Effect.gen(function* () {
 
   const summaryCache = new Map<
     string,
-    { readonly summary: UsageSummary; readonly scannedAtMs: number }
+    {
+      readonly summary: UsageSummary;
+      readonly scannedAtMs: number;
+      readonly checks: readonly Effect.Effect<boolean>[];
+    }
   >();
 
   const summaryCacheKey = (
@@ -1917,19 +2000,25 @@ export const make = Effect.gen(function* () {
       cacheVer,
     ]);
 
-  const rememberSummary = (key: string, summary: UsageSummary, scannedAtMs: number) => {
+  const rememberSummary = (
+    key: string,
+    summary: UsageSummary,
+    scannedAtMs: number,
+    checks: readonly Effect.Effect<boolean>[],
+  ) => {
     if (summaryCache.has(key)) summaryCache.delete(key);
-    summaryCache.set(key, { summary, scannedAtMs });
+    summaryCache.set(key, { summary, scannedAtMs, checks });
     if (summaryCache.size > SUMMARY_CACHE_CAPACITY) {
       const oldest = summaryCache.keys().next().value;
       if (oldest !== undefined) summaryCache.delete(oldest);
     }
   };
 
-  const scanSummary = Effect.fn("UsageService.scanSummary")(function* (
+  const scanUsage = Effect.fn("UsageService.scanSummary")(function* (
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
+    forAnalytics = false,
   ) {
     if (input.sinceDay > input.untilDay) {
       return yield* new UsageReadError({
@@ -2023,7 +2112,11 @@ export const make = Effect.gen(function* () {
       const cachedSummary = summaryCache.get(
         summaryCacheKey(input, settings, ratesVersion, fileCacheVersion),
       );
-      if (cachedSummary !== undefined && startedAtMs - cachedSummary.scannedAtMs <= maxStaleMs) {
+      if (
+        cachedSummary !== undefined &&
+        startedAtMs - cachedSummary.scannedAtMs <= maxStaleMs &&
+        (yield* Effect.all(cachedSummary.checks)).every(Boolean)
+      ) {
         return {
           summary: { ...cachedSummary.summary, scanDurationMs: 0 },
           fromMemory: false,
@@ -2395,6 +2488,7 @@ export const make = Effect.gen(function* () {
       }
     }
     const crossFileSessions = sharedSessions(allFiles);
+    const analytics = forAnalytics ? collectAnalyticsRecords(input, inWindow) : undefined;
 
     const rollupContextKey = isDaily
       ? encodeUsageRecordKey([
@@ -2462,6 +2556,7 @@ export const make = Effect.gen(function* () {
       for (const file of filesByDir[index] ?? []) {
         const cached = activeCachedFiles.get(file);
         const canUseRollup =
+          !analytics &&
           isDaily &&
           cached !== undefined &&
           isIsolatedCachedFile(cached) &&
@@ -2545,7 +2640,9 @@ export const make = Effect.gen(function* () {
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
           const sessionId = file.cached?.sessionId ?? record.sessionId;
-          if (aggregator.add(usageRecord, dir, sessionId)) {
+          if (analytics) {
+            analytics.add(usageRecord, file.path, dir);
+          } else if (aggregator.add(usageRecord, dir, sessionId)) {
             counted = true;
             if (sessionId.length > 0) sessionIds.add(sessionId);
           }
@@ -2587,6 +2684,28 @@ export const make = Effect.gen(function* () {
           ? { refreshing: true }
           : {}),
       });
+    }
+
+    if (analytics) {
+      const drivers = new Map<string, UsageProviderKind>([["grok", "grok"]]);
+      for (const driver of BUILT_IN_USAGE_DRIVERS) {
+        if (driver.usage) drivers.set(driver.driverKind, driver.usage.provider);
+      }
+      const instanceProviders = new Map(drivers);
+      for (const [id, instance] of Object.entries(settings.providerInstances)) {
+        const provider = drivers.get(instance.driver);
+        if (provider) instanceProviders.set(id, provider);
+      }
+      return {
+        analytics: {
+          records: analytics.records,
+          rates: scanRates,
+          priceOverrides,
+          modelAliases,
+          providerRateModels,
+          instanceProviders,
+        } satisfies AnalyticsScan,
+      };
     }
 
     yield* settingsService
@@ -2668,6 +2787,7 @@ export const make = Effect.gen(function* () {
         summaryCacheKey(input, settings, scanRatesVersion, scanFileCacheVersion),
         summary,
         effectiveScannedAtMs,
+        scannedDirs.flatMap((dir) => (dir.isCurrent ? [dir.isCurrent] : [])),
       );
       if (isDaily) {
         rememberPersistedSummary(
@@ -2681,6 +2801,35 @@ export const make = Effect.gen(function* () {
 
     yield* Effect.annotateCurrentSpan({ "usage.rollups_built": rollupsBuilt });
     return { summary, fromMemory };
+  });
+
+  const readRecordsForAnalytics = Effect.fn("UsageService.readRecordsForAnalytics")(function* (
+    input: Pick<UsageSummaryInput, "sinceDay" | "untilDay" | "timeZone" | "modelFilter">,
+  ) {
+    const result = yield* scanUsage(
+      { ...input, awaitRefresh: true },
+      yield* readSettings,
+      false,
+      true,
+    );
+    if (!result.analytics) {
+      return yield* new UsageReadError({ reason: "scanFailed", detail: "Missing usage records" });
+    }
+    yield* schedulePersist;
+    return result.analytics;
+  });
+
+  const scanSummary = Effect.fnUntraced(function* (
+    input: UsageSummaryInput,
+    settings: ServerSettingsValue,
+    provisional: boolean,
+  ) {
+    // scanUsage owns the span for both paths.
+    const result = yield* scanUsage(input, settings, provisional);
+    if (!result.summary) {
+      return yield* new UsageReadError({ reason: "scanFailed", detail: "Missing usage summary" });
+    }
+    return result;
   });
 
   const readWindow = Effect.fn("UsageService.readWindow")(function* (
@@ -2758,7 +2907,7 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-  return { readSummary, refreshRates, readRates, awaitPersisted } as const;
+  return { readSummary, readRecordsForAnalytics, refreshRates, readRates, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

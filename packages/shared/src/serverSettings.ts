@@ -429,6 +429,14 @@ function setMembership(names: readonly string[], name: string, include: boolean)
   return include ? [...names, name] : names.filter((entry) => entry !== name);
 }
 
+/** A computer that was offline can send an old copy late; it must not undo a newer edit. */
+function newestCopy<T extends { readonly updatedAt: number }>(
+  current: T | null,
+  incoming: T | null | undefined,
+): T | null {
+  return incoming && incoming.updatedAt > (current?.updatedAt ?? 0) ? incoming : current;
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -437,6 +445,8 @@ export function applyServerSettingsPatch(
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     migrateModelPreferences,
+    syncedSidebarProfiles: syncedSidebarProfilesPatch,
+    syncedSidebarProjectOrder: syncedSidebarProjectOrderPatch,
     setModelFavorites,
     setModelsHidden,
     setProviderModelOrder,
@@ -517,6 +527,13 @@ export function applyServerSettingsPatch(
         : undefined;
   const initialFavorites =
     patch.favorites ?? current.favorites ?? migrateModelPreferences?.favorites ?? null;
+  const syncedSidebarProfiles = newestCopy(
+    current.syncedSidebarProfiles,
+    syncedSidebarProfilesPatch,
+  );
+  const sidebarProfiles = syncedSidebarProfilesPatch
+    ? (syncedSidebarProfiles?.profiles ?? null)
+    : (patch.sidebarProfiles ?? current.sidebarProfiles);
   const favorites =
     setModelFavorites?.reduce(
       (current, change) => {
@@ -582,6 +599,12 @@ export function applyServerSettingsPatch(
       : next.eagerMcpServers,
     favorites,
     providerModelPreferences: nextModelPreferences,
+    sidebarProfiles,
+    syncedSidebarProfiles,
+    syncedSidebarProjectOrder: newestCopy(
+      current.syncedSidebarProjectOrder,
+      syncedSidebarProjectOrderPatch,
+    ),
     ...(worktreeCleanupPatch === undefined
       ? {}
       : {

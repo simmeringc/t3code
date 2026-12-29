@@ -6,6 +6,7 @@ import {
   MAX_KEYBINDINGS_COUNT,
   ResolvedKeybindingRule,
   ResolvedKeybindingsConfig,
+  SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts/keybindings";
 import {
   type ServerRemoveKeybindingInput,
@@ -115,28 +116,14 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly replaceWith?: KeybindingRule;
 }> = [
   {
-    id: "thread.next:ctrl+tab",
-    match: { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
-    replaceWith: defaultKeybinding("thread.next", "ctrl+tab"),
+    id: "thread.recent.next:ctrl+tab",
+    match: { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
+    replaceWith: defaultKeybinding("thread.recent.next", "ctrl+tab"),
   },
   {
-    id: "thread.previous:ctrl+shift+tab",
-    match: { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
-    replaceWith: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
-  },
-  // Stable releases before 0.1.17 never had the thread.recent.* defaults above, and 0.1.17 recorded
-  // those IDs without adding Ctrl+Tab, so these need their own.
-  {
-    id: "thread.next:add-ctrl+tab",
-    match: defaultKeybinding("thread.next", "mod+shift+]"),
-    onlyStock: true,
-    add: defaultKeybinding("thread.next", "ctrl+tab"),
-  },
-  {
-    id: "thread.previous:add-ctrl+shift+tab",
-    match: defaultKeybinding("thread.previous", "mod+shift+["),
-    onlyStock: true,
-    add: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
+    id: "thread.recent.previous:ctrl+shift+tab",
+    match: { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
+    replaceWith: defaultKeybinding("thread.recent.previous", "ctrl+shift+tab"),
   },
   {
     id: "composer.sendBackground:mod+enter",
@@ -162,6 +149,33 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     add: defaultKeybinding("usage.period.quarter", "mod+alt+4"),
     replaceWith: defaultKeybinding("usage.period.quarter", "mod+shift+4"),
   },
+  ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+    id: `${command}:hyper-f-key`,
+    match: { key: `cmd+ctrl+alt+shift+${index}`, command, when: "isMac" },
+    replaceWith: defaultKeybinding(command, `cmd+ctrl+alt+shift+f${index === 0 ? 10 : index}`),
+  })),
+  ...(
+    [
+      ["workspace.toggleZen", "cmd+ctrl+alt+shift+z", "isMac"],
+      ["sidebar.toggleBoring", "cmd+ctrl+alt+shift+b", "isMac"],
+      ["sidebar.toggleBoringMultiline", "cmd+ctrl+alt+shift+m", "isMac"],
+      ["sidebar.previousProfile", "cmd+ctrl+alt+shift+,", "isMac"],
+      ["sidebar.nextProfile", "cmd+ctrl+alt+shift+.", "isMac"],
+      ["project.addLocal", "cmd+ctrl+alt+shift+o", "isDesktop && isMac"],
+      ["thread.previousDone", "cmd+ctrl+alt+shift+[", "isMac"],
+      ["thread.nextDone", "cmd+ctrl+alt+shift+]", "isMac"],
+      ["thread.rename", "cmd+ctrl+alt+shift+r", "isMac"],
+      ["thread.toggleRead", "cmd+ctrl+alt+shift+x", "isMac"],
+      ["thread.archive", "cmd+ctrl+alt+shift+v", "isMac"],
+      ...SIDEBAR_PROFILE_JUMP_KEYBINDING_COMMANDS.slice(1).map(
+        (command, idx) => [command, `cmd+ctrl+alt+shift+f${idx + 1}`, "isMac"] as const,
+      ),
+    ] as const
+  ).map(([command, key, oldWhen]) => ({
+    id: `${command}:cross-platform-hyper`,
+    match: { key, command, when: oldWhen },
+    replaceWith: defaultKeybinding(command, key),
+  })),
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {
@@ -344,6 +358,18 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const RETIRED_CUSTOM_KEYBINDING_COMMANDS = new Set<string>(["privacy.toggle", "recap.toggle"]);
+
+  function isRetiredCustomKeybindingEntry(entry: unknown): boolean {
+    return (
+      typeof entry === "object" &&
+      entry !== null &&
+      "command" in entry &&
+      typeof entry.command === "string" &&
+      RETIRED_CUSTOM_KEYBINDING_COMMANDS.has(entry.command)
+    );
+  }
+
   // Entries this build cannot decode, such as a typo or a command from a newer
   // build, are written back unchanged so editing another shortcut keeps them.
   const loadWritableCustomKeybindingsConfig = Effect.fn(function* (): Effect.fn.Return<
@@ -366,16 +392,18 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    return rawConfig.map((entry) => {
-      const decodedRule = decodeKeybindingRuleExit(entry);
-      if (
-        decodedRule._tag === "Success" &&
-        decodeResolvedKeybindingFromConfigExit(decodedRule.value)._tag === "Success"
-      ) {
-        return { value: entry, rule: decodedRule.value };
-      }
-      return { value: entry, rule: null };
-    });
+    return rawConfig
+      .filter((entry) => !isRetiredCustomKeybindingEntry(entry))
+      .map((entry) => {
+        const decodedRule = decodeKeybindingRuleExit(entry);
+        if (
+          decodedRule._tag === "Success" &&
+          decodeResolvedKeybindingFromConfigExit(decodedRule.value)._tag === "Success"
+        ) {
+          return { value: entry, rule: decodedRule.value };
+        }
+        return { value: entry, rule: null };
+      });
   });
 
   const loadRuntimeCustomKeybindingsConfig = Effect.fn(function* (): Effect.fn.Return<
@@ -383,11 +411,12 @@ const make = Effect.gen(function* () {
       readonly keybindings: readonly KeybindingRule[];
       readonly issues: readonly ServerConfigIssue[];
       readonly entries: ReadonlyArray<unknown>;
+      readonly hasRetiredEntries: boolean;
     },
     KeybindingsConfigError
   > {
     if (!(yield* readConfigExists)) {
-      return { keybindings: [], issues: [], entries: [] };
+      return { keybindings: [], issues: [], entries: [], hasRetiredEntries: false };
     }
 
     const rawConfig = yield* readRawConfig;
@@ -398,12 +427,19 @@ const make = Effect.gen(function* () {
         keybindings: [],
         issues: [malformedConfigIssue(detail)],
         entries: [],
+        hasRetiredEntries: false,
       };
     }
 
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
+    const entries: unknown[] = [];
+    let hasRetiredEntries = false;
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetiredCustomKeybindingEntry(entry)) {
+        hasRetiredEntries = true;
+        continue;
+      }
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -430,9 +466,10 @@ const make = Effect.gen(function* () {
         continue;
       }
       keybindings.push(decodedRule.value);
+      entries.push(entry);
     }
 
-    return { keybindings, issues, entries: decodedEntries.value };
+    return { keybindings, issues, entries, hasRetiredEntries };
   });
 
   const appliedMigrationsPath = path.join(
@@ -640,7 +677,11 @@ const make = Effect.gen(function* () {
       const replacements = matchedDefaults.filter(
         ({ add, replaceWith }) => replaceWith && (!add || defaultsToAppend.includes(add)),
       );
-      if (defaultsToAppend.length > 0 || replacements.length > 0) {
+      if (
+        defaultsToAppend.length > 0 ||
+        replacements.length > 0 ||
+        runtimeConfig.hasRetiredEntries
+      ) {
         // With no issues every entry decoded, so the written-back raw entries line up by index.
         const updatedConfig = customConfig.map(
           (entry, index) =>

@@ -17,6 +17,32 @@ import {
   resolveShortcutForComposerModifier,
 } from "./keybindings.ts";
 
+it("matches shifted Option glyphs to the physical Hyper shortcuts on macOS", () => {
+  for (const [key, code, command] of [
+    ["¯", "Comma", "sidebar.previousProfile"],
+    ["˘", "Period", "sidebar.nextProfile"],
+    ["F10", "F10", "sidebar.profile.0"],
+    ["F1", "F1", "sidebar.profile.1"],
+    ["F2", "F2", "sidebar.profile.2"],
+    ["F3", "F3", "sidebar.profile.3"],
+    ["F4", "F4", "sidebar.profile.4"],
+    ["F5", "F5", "sidebar.profile.5"],
+    ["F6", "F6", "sidebar.profile.6"],
+    ["F7", "F7", "sidebar.profile.7"],
+    ["F8", "F8", "sidebar.profile.8"],
+    ["F9", "F9", "sidebar.profile.9"],
+    ["Â", "KeyM", "sidebar.toggleBoringMultiline"],
+    ["˛", "KeyX", "thread.toggleRead"],
+  ] as const) {
+    const event = { key, code, metaKey: true, ctrlKey: true, altKey: true, shiftKey: true };
+    expect(
+      DEFAULT_RESOLVED_KEYBINDINGS.filter((rule) =>
+        matchesKeybindingShortcut(event, rule.shortcut, "MacIntel"),
+      ).map((rule) => rule.command),
+    ).toEqual([command]);
+  }
+});
+
 describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
   it("computes a stable deterministic hex digest that changes when defaults change", () => {
     expect(KEYBINDINGS_DEFAULTS_DIGEST).toMatch(/^[0-9a-f]{16}$/);

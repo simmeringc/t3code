@@ -45,7 +45,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProjectScript, type ProjectMutation } from "./project.ts";
+import { ProjectIconColor, ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -367,8 +367,14 @@ export const LoadBalancingWeights = Schema.Record(
 
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
+export const ZenModeScope = Schema.Literals(["sidebars", "sidebars-and-right-panel", "all"]);
+export type ZenModeScope = typeof ZenModeScope.Type;
+
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
+
+export const ChatAlignment = Schema.Literals(["window", "lane", "canvas"]);
+export type ChatAlignment = typeof ChatAlignment.Type;
 
 /** How wide inline HTML previews grow: "chat" keeps them in the chat column. */
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
@@ -461,6 +467,28 @@ const SavedTelemetryTier = Schema.Unknown.pipe(
   Schema.withDecodingDefault(Effect.succeed(DEFAULT_TELEMETRY_TIER)),
 );
 
+export const SidebarProfile = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  color: ProjectIconColor,
+  projectKeys: Schema.Array(TrimmedNonEmptyString),
+});
+export type SidebarProfile = typeof SidebarProfile.Type;
+
+/** `updatedAt` is epoch milliseconds. Every connected environment keeps a copy; the newest wins. */
+export const SyncedSidebarProfiles = Schema.Struct({
+  updatedAt: Schema.Finite,
+  profiles: Schema.Array(SidebarProfile),
+});
+export type SyncedSidebarProfiles = typeof SyncedSidebarProfiles.Type;
+
+export const SyncedSidebarProjectOrder = Schema.Struct({
+  updatedAt: Schema.Finite,
+  sortOrder: SidebarProjectSortOrder,
+  projectKeys: Schema.Array(TrimmedNonEmptyString),
+});
+export type SyncedSidebarProjectOrder = typeof SyncedSidebarProjectOrder.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -475,11 +503,44 @@ export const ClientSettingsSchema = Schema.Struct({
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
+  ciStatusPollingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  ciStatusShowDeployments: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  ciStatusShowOtherRepos: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  zenModeScope: ZenModeScope.pipe(
+    Schema.withDecodingDefault(Effect.succeed("sidebars-and-right-panel" as const)),
+  ),
+  zenModeFullScreen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  zenModeExpandChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
+  chatAlignment: ChatAlignment.pipe(Schema.withDecodingDefault(Effect.succeed("window" as const))),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),
+  threadDetailsUsageShowAllProviders: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  threadDetailsUsageShowSubPools: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   usageLimitsShowUsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  usageHeatmapRange: Schema.Literals(["13w", "53w"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("13w" as const)),
+  ),
+  usageActiveHoursStart: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(8)),
+  ),
+  usageActiveHoursEnd: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(24)),
+  ),
+  livePortsShowOtherLocalPorts: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  livePortsTcpDiscoveryEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  livePortsFavoritePorts: Schema.Array(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed("label" as const))),
   loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
@@ -608,6 +669,14 @@ export const ClientSettingsSchema = Schema.Struct({
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  boringSidebarThreadGroups: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  boringSidebarManualOrder: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  boringSidebarFloatOnStateChange: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  boringSidebarFloatGroupedOnStateChange: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -656,6 +725,19 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarProjectSortOrder: SidebarProjectSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_SORT_ORDER)),
   ),
+  sidebarManualProjectOrder: Schema.NullOr(Schema.Array(TrimmedNonEmptyString)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  // Zero means never synced. Covers the sort order and the manual order.
+  sidebarProjectOrderUpdatedAt: Schema.Finite.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  sidebarPersistentMovementUndo: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  sidebarProfilesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarProfiles: Schema.Array(SidebarProfile).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  sidebarProfilesUpdatedAt: Schema.Finite.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   sidebarThreadSortOrder: SidebarThreadSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_SORT_ORDER)),
   ),
@@ -1552,6 +1634,16 @@ export const ServerSettings = Schema.Struct({
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // Mirrors syncedSidebarProfiles for builds that predate it.
+  sidebarProfiles: Schema.NullOr(Schema.Array(SidebarProfile)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  syncedSidebarProfiles: Schema.NullOr(SyncedSidebarProfiles).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  syncedSidebarProjectOrder: Schema.NullOr(SyncedSidebarProjectOrder).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -2327,7 +2419,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   }
 }
 
-export type UnifiedSettings = Omit<ServerSettings, keyof ModelPreferences> & ClientSettings;
+export type UnifiedSettings = Omit<ServerSettings, keyof ModelPreferences | "sidebarProfiles"> &
+  ClientSettings;
 export const DEFAULT_UNIFIED_SETTINGS: UnifiedSettings = {
   ...DEFAULT_SERVER_SETTINGS,
   ...DEFAULT_CLIENT_SETTINGS,
@@ -2353,6 +2446,10 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
+  sidebarProfiles: Schema.optionalKey(Schema.NullOr(Schema.Array(SidebarProfile))),
+  // Kept only when newer than the saved copy.
+  syncedSidebarProfiles: Schema.optionalKey(Schema.NullOr(SyncedSidebarProfiles)),
+  syncedSidebarProjectOrder: Schema.optionalKey(Schema.NullOr(SyncedSidebarProjectOrder)),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({

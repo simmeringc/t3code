@@ -297,6 +297,8 @@ import {
 } from "./attachmentStore.ts";
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
+import * as RepoCiService from "./sourceControl/RepoCiService.ts";
+import * as LocalTcpPortsService from "./preview/LocalTcpPortsService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -341,6 +343,8 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
+import * as ThreadContextSummaryService from "./orchestration-v2/ThreadContextSummaryService.ts";
+import * as UsageAnalyticsService from "./usage/UsageAnalyticsService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -3523,6 +3527,10 @@ const layerWsRpc = (
               );
         const usage = yield* UsageService.UsageService;
         const wrapped = yield* WrappedService.WrappedService;
+        const repoCi = yield* RepoCiService.RepoCiService;
+        const usageAnalytics = yield* UsageAnalyticsService.UsageAnalyticsService;
+        const threadContextSummaries =
+          yield* ThreadContextSummaryService.ThreadContextSummaryService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -3537,6 +3545,7 @@ const layerWsRpc = (
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
+        const localTcpPorts = yield* LocalTcpPortsService.LocalTcpPortsService;
         const portDiscovery = yield* PortScanner.PortDiscovery;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -4494,6 +4503,13 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.ciGetRepoStatus]: (input) => repoCi.getRepoStatus(input),
+          [WS_METHODS.ciGetRunJobs]: (input) => repoCi.getRunJobs(input),
+          [WS_METHODS.ciListAllReposStatus]: (input) => repoCi.listAllReposStatus(input),
+          [WS_METHODS.ciRerunFailedJobs]: (input) => repoCi.rerunFailedJobs(input),
+          [WS_METHODS.usageGetAnalytics]: (input) => usageAnalytics.getSummary(input),
+          [WS_METHODS.threadContextSummaries]: (input) =>
+            threadContextSummaries.getSummaries(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -5130,6 +5146,8 @@ const layerWsRpc = (
           [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
           [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
           [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
+          [WS_METHODS.previewListLocalTcpPorts]: () => localTcpPorts.listPorts(),
+          [WS_METHODS.previewStopLocalTcpProcess]: (input) => localTcpPorts.stopProcess(input),
           [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
           [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
             Stream.callback<DiscoveredLocalServerList>((queue) =>

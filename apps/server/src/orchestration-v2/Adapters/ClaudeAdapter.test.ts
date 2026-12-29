@@ -8478,6 +8478,48 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    { name: "a different window", live: 967_000, reported: [567_000, 967_000] },
+    { name: "auto-compaction off", live: undefined, reported: [567_000, undefined] },
+  ])("prefers the running session over configured compaction settings ($name)", (row) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "600000" },
+        environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
+        query: { autoCompactThreshold: Effect.sync(() => row.live) },
+      });
+      yield* h.startTurn("First turn.");
+      yield* h.claude.emitAndWait(
+        F.assistantText("Working.", {
+          messageId: "msg_live",
+          usage: {
+            input_tokens: 1_000,
+            output_tokens: 50,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        }),
+      );
+      yield* h.harness.awaitEvent(
+        (e): e is Extract<typeof e, { readonly type: "provider_turn.updated" }> =>
+          e.type === "provider_turn.updated" &&
+          e.providerTurn.tokenUsage !== undefined &&
+          e.providerTurn.tokenUsage.autoCompactThreshold === row.live,
+      );
+      yield* h.claude.emitAndWait(F.result({ result: "Done." }));
+      yield* h.awaitTerminal(1);
+      assert.deepEqual(
+        h.harness
+          .eventsOf("provider_turn.updated")
+          .flatMap((e) =>
+            e.providerTurn.tokenUsage ? [e.providerTurn.tokenUsage.autoCompactThreshold] : [],
+          ),
+        row.reported,
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.skipIf(process.getuid === undefined)(
     "streams a running command's output from the temp folder Claude's user settings name",
     () =>
@@ -8521,6 +8563,74 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provide(layerAdapterTest),
       ),
+  );
+
+  it.effect(
+    "queries live autoCompactThreshold without background compaction and refreshes after /autocompact",
+    () =>
+      Effect.gen(function* () {
+        let liveThreshold: number | undefined = 367_000;
+        let queryReads = 0;
+        const h = yield* makeClaudeHarness({
+          backgroundCompaction: false,
+          // A developer's own autoCompactWindow setting would replace the live read.
+          environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+          modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
+          query: {
+            autoCompactThreshold: Effect.sync(() => {
+              queryReads += 1;
+              return liveThreshold;
+            }),
+          },
+        });
+        yield* h.startTurn("First turn.");
+        yield* h.claude.emitAndWait(
+          F.assistantText("Working.", {
+            messageId: "msg_live_1",
+            usage: {
+              input_tokens: 1_000,
+              output_tokens: 50,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+          }),
+        );
+        yield* h.harness.awaitEvent(
+          (e): e is Extract<typeof e, { readonly type: "provider_turn.updated" }> =>
+            e.type === "provider_turn.updated" &&
+            e.providerTurn.tokenUsage?.autoCompactThreshold === 367_000,
+        );
+        yield* h.claude.emitAndWait(F.result({ result: "Done." }));
+        yield* h.awaitTerminal(1);
+        assert.equal(queryReads, 1);
+
+        // /autocompact invalidates the cached session threshold so the next turn reads the new one.
+        liveThreshold = 567_000;
+        yield* h.startTurn("/autocompact 600k");
+        yield* h.claude.emitAndWait(F.result({ result: "Updated." }));
+        yield* h.awaitTerminal(2);
+
+        yield* h.startTurn("Second turn.");
+        yield* h.claude.emitAndWait(
+          F.assistantText("Updated threshold.", {
+            messageId: "msg_live_2",
+            usage: {
+              input_tokens: 2_000,
+              output_tokens: 60,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+          }),
+        );
+        yield* h.harness.awaitEvent(
+          (e): e is Extract<typeof e, { readonly type: "provider_turn.updated" }> =>
+            e.type === "provider_turn.updated" &&
+            e.providerTurn.tokenUsage?.autoCompactThreshold === 567_000,
+        );
+        yield* h.claude.emitAndWait(F.result({ result: "Done." }));
+        yield* h.awaitTerminal(3);
+        assert.equal(queryReads, 2);
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(

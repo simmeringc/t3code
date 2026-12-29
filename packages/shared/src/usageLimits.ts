@@ -5,6 +5,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   UsageLimitsReport,
   ProviderConsumeResetCreditInput,
+  ServerProviderUsageCreditBalance,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
   UsageLimitSourceAccount,
@@ -604,6 +605,7 @@ export interface LimitPoolMember {
 }
 
 export interface LimitPoolWindow {
+  readonly creditBalance: ServerProviderUsageCreditBalance | null;
   readonly id: string;
   readonly kind: ServerProviderUsageWindow["kind"];
   readonly label: string;
@@ -849,6 +851,26 @@ function compensatedSum(values: readonly number[]): number {
   return sum + correction;
 }
 
+export function sortLimitPoolsAlphabetically<T extends Pick<LimitPool, "driver">>(
+  pools: readonly T[],
+  labelForDriver: (driver: ServerProvider["driver"]) => string,
+): T[] {
+  return [...pools].sort((a, b) =>
+    labelForDriver(a.driver).localeCompare(labelForDriver(b.driver), undefined, {
+      sensitivity: "base",
+    }),
+  );
+}
+
+function poolCreditBalance(members: readonly LimitPoolMember[]) {
+  const balances = members.map(({ window }) => window.creditBalance);
+  if (!balances.every((balance) => balance !== undefined)) return null;
+  if (balances.length === 1) return balances[0]!;
+  const sum = (key: keyof ServerProviderUsageCreditBalance) =>
+    compensatedSum(balances.map((balance) => balance[key]).sort((a, b) => a - b));
+  return { usedUsd: sum("usedUsd"), remainingUsd: sum("remainingUsd"), limitUsd: sum("limitUsd") };
+}
+
 function poolWindows(accounts: readonly LimitAccount[], now: number): readonly LimitPoolWindow[] {
   const byKey = new Map<string, LimitPoolMember[]>();
   for (const account of accounts) {
@@ -869,7 +891,12 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     const first = members[0]!.window;
     const id = members[0]!.account.driver === "codex" ? key : first.id;
     // One unknown plan makes the pool incomparable by plan, so every member then counts once.
-    const capacities = members.map((m) => planCapacity(m.account, first.kind));
+    const creditBalance = poolCreditBalance(members);
+    const capacities = members.map((m) =>
+      creditBalance && creditBalance.limitUsd > 0
+        ? m.window.creditBalance!.limitUsd
+        : planCapacity(m.account, first.kind),
+    );
     const weights = capacities.every((capacity) => capacity !== undefined)
       ? capacities
       : members.map(() => 1);
@@ -914,6 +941,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       id,
       kind: first.kind,
       label: first.label,
+      creditBalance,
       members,
       columns: accounts.map(
         (account) => memberByAccount.get(account.key) ?? { account, window: null },

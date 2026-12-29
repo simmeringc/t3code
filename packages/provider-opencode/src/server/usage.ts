@@ -93,24 +93,30 @@ function parseOpenCodeMessage(
   const paid = typeof cost === "number" && Number.isFinite(cost) && cost > 0;
   if (totalTokens(totals) === 0 && !paid) return null;
   const prefix = LITELLM_PREFIXES.get(providerId);
-  const rateModel =
-    prefix !== undefined && !model.includes("/")
+  const router = providerId === "openrouter";
+  const stripped = model.replace(/(?::(?:nitro|floor|online|exacto|thinking|extended))+$/, "");
+  const rateModel = router
+    ? model.startsWith("openrouter/")
+      ? stripped
+      : `openrouter/${stripped}`
+    : prefix !== undefined && !model.includes("/")
       ? `${prefix}/${model}`
       : providerId === "nvidia"
         ? nvidiaRateModel(model)
         : undefined;
   const free =
-    OPENCODE_GATEWAYS.has(providerId) &&
-    (model.endsWith("-free") || FREE_GATEWAY_MODELS.has(`${providerId}/${model}`));
+    (OPENCODE_GATEWAYS.has(providerId) &&
+      (model.endsWith("-free") || FREE_GATEWAY_MODELS.has(`${providerId}/${model}`))) ||
+    (router && /[:-]free$/.test(model));
   return {
     provider: "opencode",
     timestampMs,
     model,
-    ...(rateModel ? { rateModel } : {}),
+    ...(rateModel && rateModel !== model ? { rateModel } : {}),
     sessionId: fallback.sessionId || text(message.sessionID),
     totals,
     // OpenCode records zero for unknown rates and paid subscriptions alike, so only its own
-    // gateways' free models report zero; shared pricing estimates every other zero.
+    // gateways' free models (and OpenRouter :free) report zero; shared pricing estimates every other zero.
     reportedCostUsd: paid || (free && cost === 0) ? cost : null,
     speed: "standard",
     dedupeKey: id ? `opencode:${id}` : null,
@@ -118,6 +124,7 @@ function parseOpenCodeMessage(
 }
 
 export interface OpenCodeUsageReadResult {
+  readonly stamps: ReadonlyMap<string, string>;
   readonly files: readonly { readonly path: string; readonly records: readonly UsageRecord[] }[];
   readonly missing: boolean;
   readonly error: boolean;
@@ -154,6 +161,7 @@ interface CachedDatabaseSnapshot {
 }
 
 interface CachedRootScan {
+  readonly stamps: ReadonlyMap<string, string>;
   readonly scannedAtMs: number;
   readonly coveredSinceMs: number;
   readonly files: readonly { readonly path: string; readonly records: readonly UsageRecord[] }[];
@@ -456,6 +464,73 @@ const preciseStat = (target: string) =>
     catch: () => undefined,
   }).pipe(Effect.option);
 
+// A reused WAL can keep its size and timestamps. The WAL salts and wal-index
+// change counter distinguish checkpoints and commits while a writer stays open.
+const readWalHeaderTag = (dbPath: string) => {
+  const header = (suffix: string, size: number) =>
+    Effect.tryPromise({
+      try: async () => {
+        const file = await NodeFSP.open(dbPath + suffix, "r");
+        try {
+          const { buffer, bytesRead } = await file.read(Buffer.alloc(size), 0, size, 0);
+          return buffer.toString("hex", 0, bytesRead);
+        } finally {
+          await file.close();
+        }
+      },
+      catch: () => undefined,
+    }).pipe(Effect.orElseSucceed(() => ""));
+  return Effect.all([header("-wal", 32), header("-shm", 48)], { concurrency: "unbounded" }).pipe(
+    Effect.map((tags) => tags.join("/")),
+  );
+};
+
+const databaseStamp = Effect.fn("OpenCode.databaseStamp")(function* (dbPath: string) {
+  const [main, wal, shm, tag] = yield* Effect.all(
+    [
+      preciseStat(dbPath),
+      preciseStat(`${dbPath}-wal`),
+      preciseStat(`${dbPath}-shm`),
+      readWalHeaderTag(dbPath),
+    ],
+    { concurrency: "unbounded" },
+  );
+  const stamp = (info: Option.Option<import("node:fs").BigIntStats>) =>
+    Option.match(info, {
+      onNone: () => "none",
+      onSome: (stat) => `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`,
+    });
+  // Size and times of the main file change at every WAL checkpoint, so only the snapshot keys on
+  // them; rows key on the file's identity and match their message id, as VACUUM renumbers rowids.
+  const identity = Option.match(main, {
+    onNone: () => "none",
+    onSome: (stat) => `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`,
+  });
+  const fullStamp = `${identity}/${stamp(main)}/${stamp(wal)}/${stamp(shm)}/${tag}`;
+
+  return { identity, fullStamp };
+});
+
+const unchangedDatabases = Effect.fn("OpenCode.unchangedDatabases")(function* (
+  root: string,
+  stamps: ReadonlyMap<string, string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const names = yield* fs
+    .readDirectory(root)
+    .pipe(Effect.catch((error) => Effect.succeed(isNotFound(error) ? [] : undefined)));
+  if (!names) return false;
+  const databases = names.filter((name) => OPENCODE_DB_NAME_PATTERN.test(name));
+  if (databases.length !== stamps.size) return false;
+  for (const name of databases) {
+    const dbPath = path.join(root, name);
+    if (!stamps.has(dbPath) || (yield* databaseStamp(dbPath)).fullStamp !== stamps.get(dbPath))
+      return false;
+  }
+  return true;
+});
+
 const isNotFound = (cause: PlatformError.PlatformError) => cause.reason._tag === "NotFound";
 const MESSAGE_PAGE_SIZE = 64;
 
@@ -517,24 +592,14 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
       },
     }),
   );
+  const stamps = new Map<string, string>();
   for (const name of databases) {
     found = true;
     const file = { path: path.join(root, name), records: [] as UsageRecord[] };
     files.push(file);
     // Taken before the snapshot opens, so a write that races the scan invalidates its rows.
-    const [main, wal] = yield* Effect.forEach([file.path, `${file.path}-wal`], preciseStat);
-    const stamp = (info: Option.Option<import("node:fs").BigIntStats>) =>
-      Option.match(info, {
-        onNone: () => "none",
-        onSome: (stat) => `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`,
-      });
-    // Size and times of the main file change at every WAL checkpoint, so only the snapshot keys on
-    // them; rows key on the file's identity and match their message id, as VACUUM renumbers rowids.
-    const identity = Option.match(main!, {
-      onNone: () => "none",
-      onSome: (stat) => `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`,
-    });
-    const fullStamp = `${identity}/${stamp(main!)}/${stamp(wal!)}`;
+    const { identity, fullStamp } = yield* databaseStamp(file.path);
+    stamps.set(file.path, fullStamp);
     const cachedSnapshot = dbSnapshotCache.get(file.path);
     if (
       cachedSnapshot !== undefined &&
@@ -891,7 +956,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
   if (snapshotChanged && options?.stateDir !== undefined) {
     yield* schedulePersistForStateDir(options.stateDir);
   }
-  const result = { files, missing: !found && !error, error };
+  const result = { stamps, files, missing: !found && !error, error };
   if (!error) {
     const scannedAtMs = yield* Clock.currentTimeMillis;
     const previousRoot = rootScanCache.get(root);
@@ -905,6 +970,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
     const coveredSinceMs = keepWider ? previousRoot.coveredSinceMs : sinceMs;
     const cachedFiles = keepWider ? previousRoot.files : files;
     rootScanCache.set(root, {
+      stamps,
       scannedAtMs,
       coveredSinceMs,
       files: cachedFiles,
@@ -973,6 +1039,12 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
         path: file.path,
         records: file.records.filter((record) => record.timestampMs >= windowStartMs),
       }));
+    const fs = yield* FileSystem.FileSystem;
+    const validate = (root: string, stamps: ReadonlyMap<string, string>) =>
+      unchangedDatabases(root, stamps).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
     const nowMs = yield* Clock.currentTimeMillis;
     return yield* Effect.forEach(
       roots,
@@ -984,10 +1056,13 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
             maxStaleMs > 0 &&
             cachedRoot !== undefined &&
             cachedRoot.coveredSinceMs <= windowStartMs &&
-            nowMs - cachedRoot.scannedAtMs <= maxStaleMs
+            nowMs - cachedRoot.scannedAtMs <= maxStaleMs &&
+            fromMemory !== true &&
+            (yield* unchangedDatabases(dir, cachedRoot.stamps))
           ) {
             return {
               dir,
+              isCurrent: validate(dir, cachedRoot.stamps),
               files: cachedRoot.missing && !cachedRoot.error ? null : filterFiles(cachedRoot.files),
               status: cachedRoot.error ? ("partial" as const) : ("ok" as const),
               ...(cachedRoot.error ? { message: "Some OpenCode history could not be read." } : {}),
@@ -1070,6 +1145,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
           );
           return {
             dir,
+            isCurrent: validate(dir, result.stamps),
             files: result.missing && !result.error ? null : result.files,
             status: result.error ? ("partial" as const) : ("ok" as const),
             ...(result.error ? { message: "Some OpenCode history could not be read." } : {}),
