@@ -542,3 +542,21 @@ it("distinguishes unmigrated and cleared sidebar orders across client versions",
   }
   expect(() => decodeClientSettings({ sidebarManualProjectOrder: [" "] })).toThrow();
 });
+
+it("defaults and validates mobilePushIdleSeconds and mobilePushIdleScope on ServerSettings", () => {
+  const defaults = decodeServerSettings({});
+  expect(defaults.mobilePushIdleSeconds).toBe(0);
+  expect(defaults.mobilePushIdleScope).toBe("all");
+
+  const custom = decodeServerSettings({
+    mobilePushIdleSeconds: 60,
+    mobilePushIdleScope: "completed-only",
+  });
+  expect(custom.mobilePushIdleSeconds).toBe(60);
+  expect(custom.mobilePushIdleScope).toBe("completed-only");
+
+  expect(() => decodeServerSettings({ mobilePushIdleSeconds: -1 })).toThrow();
+  expect(() => decodeServerSettings({ mobilePushIdleSeconds: 3601 })).toThrow();
+  expect(() => decodeServerSettings({ mobilePushIdleSeconds: 1.5 })).toThrow();
+  expect(() => decodeServerSettings({ mobilePushIdleScope: "invalid" })).toThrow();
+});

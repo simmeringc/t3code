@@ -1038,6 +1038,28 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "mobile-push-idle-seconds",
+    title: msg("Mobile alerts when away"),
+    to: "/settings/general",
+    primaryEnvironmentOnly: true,
+    searchTerms: [
+      msg(
+        "mobile push notification idle away computer desk quiet live activity t3 connect phone seconds",
+      ),
+    ],
+  },
+  {
+    id: "mobile-push-idle-scope",
+    title: msg("Mobile idle gate scope"),
+    to: "/settings/general",
+    primaryEnvironmentOnly: true,
+    searchTerms: [
+      msg(
+        "mobile push idle scope blocking approval input failure completed finished turns phone alerts",
+      ),
+    ],
+  },
+  {
     id: "telemetry",
     title: msg("Telemetry"),
     to: "/settings/general",

@@ -304,5 +304,13 @@ describe("searchSettings", () => {
       id: "live-ports-tcp-discovery",
       to: "/settings/appearance",
     });
+    expect(searchSettings("mobile alerts when away")[0]).toMatchObject({
+      id: "mobile-push-idle-seconds",
+      to: "/settings/general",
+    });
+    expect(searchSettings("mobile idle gate scope")[0]).toMatchObject({
+      id: "mobile-push-idle-scope",
+      to: "/settings/general",
+    });
   });
 });

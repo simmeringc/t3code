@@ -57,6 +57,14 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as HostIdleTime from "./HostIdleTime.ts";
+import {
+  evaluateMobilePushIdleGate,
+  readMobilePushIdleSettings,
+  shouldIdleGateRelayPhase,
+  suppressedTerminalKey,
+} from "./mobilePushIdleGate.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -469,6 +477,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
+  const serverSettingsOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const hostIdleTimeOpt = yield* Effect.serviceOption(HostIdleTime.HostIdleTime);
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
@@ -606,6 +616,35 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       Effect.forkIn(scope),
     );
   });
+  const suppressedTerminalIdentityByThread = new Map<ThreadId, string>();
+  const deferredWaitingRechecks = new Map<ThreadId, Fiber.Fiber<void>>();
+  const cancelDeferredWaitingRecheck = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const timer = deferredWaitingRechecks.get(threadId);
+    deferredWaitingRechecks.delete(threadId);
+    if (timer !== undefined) yield* Fiber.interrupt(timer);
+  });
+  const cancelAllDeferredWaitingRechecks = Effect.suspend(() =>
+    Effect.forEach([...deferredWaitingRechecks.keys()], cancelDeferredWaitingRecheck, {
+      discard: true,
+    }),
+  );
+  let scheduleDeferredWaitingRecheck: (
+    threadId: ThreadId,
+    delayMs: number,
+  ) => Effect.Effect<void> = () => Effect.void;
+  const checkIdleGate = Effect.fnUntraced(function* (
+    phase: RelayAgentActivityState["phase"] | null | undefined,
+  ) {
+    const idleSettings = yield* readMobilePushIdleSettings(serverSettingsOpt);
+    if (!shouldIdleGateRelayPhase(phase, idleSettings)) {
+      return { action: "allow" } as const;
+    }
+    const idleSeconds = yield* Option.match(hostIdleTimeOpt, {
+      onNone: () => Effect.succeed<number | null>(null),
+      onSome: (hostIdleTime) => hostIdleTime.readIdleSeconds(idleSettings.mobilePushIdleSeconds),
+    });
+    return evaluateMobilePushIdleGate({ phase, settings: idleSettings, idleSeconds });
+  });
   const resetPublishedConnection = Effect.gen(function* () {
     publishedRelayConfig = undefined;
     cachedRelayClient = undefined;
@@ -613,6 +652,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     heldCompletions.clear();
     heartbeatDueByWorkingThread.clear();
     publishedWaitByThread.clear();
+    suppressedTerminalIdentityByThread.clear();
+    yield* cancelAllDeferredWaitingRechecks;
     yield* Ref.set(publishedStateByThreadRef, new Map());
   });
 
@@ -759,6 +800,18 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       snapshot.waitRequestId,
       threadShell?.latestRunId,
     );
+    const terminalKey = suppressedTerminalKey(snapshot.state, threadShell?.latestRunId);
+    if (terminalKey !== null && suppressedTerminalIdentityByThread.get(threadId) === terminalKey) {
+      publishConfirmDeadlines.delete(threadId);
+      heldCompletions.delete(threadId);
+      yield* cancelDeferredWaitingRecheck(threadId);
+      yield* setPendingRemoval(threadId, false);
+      return;
+    }
+    suppressedTerminalIdentityByThread.delete(threadId);
+    if (!isWaitingPhase(snapshot.state?.phase)) {
+      yield* cancelDeferredWaitingRecheck(threadId);
+    }
     if (
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !relayMayHoldRow
@@ -845,24 +898,38 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
             })
           : null;
       if (unsettled?.state?.phase === "completed") {
-        const completion = unsettled.state;
-        yield* setPendingRemoval(threadId, true);
-        yield* publishState({
-          projectId: unsettled.projectId,
-          state: completion,
-          reason: unsettled.reason,
-        }).pipe(withRelayClientTracing);
-        heldCompletions.delete(threadId);
-        publishedWaitByThread.delete(threadId);
-        publishConfirmDeadlines.set(threadId, nowMs + 5_000);
-        yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
-          new Map(publishedStates).set(
-            threadId,
-            agentAwarenessPublishIdentity(completion, null, threadShell?.latestRunId),
-          ),
-        );
-        yield* schedulePublishConfirm(threadId);
-        return;
+        const unsettledGate = yield* checkIdleGate(unsettled.state.phase);
+        if (unsettledGate.action === "suppress-terminal") {
+          heldCompletions.delete(threadId);
+          const unsettledKey = suppressedTerminalKey(unsettled.state, threadShell?.latestRunId);
+          if (unsettledKey !== null) {
+            suppressedTerminalIdentityByThread.set(threadId, unsettledKey);
+          }
+          if (!relayMayHoldRow) {
+            publishConfirmDeadlines.delete(threadId);
+            yield* setPendingRemoval(threadId, false);
+            return;
+          }
+        } else {
+          const completion = unsettled.state;
+          yield* setPendingRemoval(threadId, true);
+          yield* publishState({
+            projectId: unsettled.projectId,
+            state: completion,
+            reason: unsettled.reason,
+          }).pipe(withRelayClientTracing);
+          heldCompletions.delete(threadId);
+          publishedWaitByThread.delete(threadId);
+          publishConfirmDeadlines.set(threadId, nowMs + 5_000);
+          yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
+            new Map(publishedStates).set(
+              threadId,
+              agentAwarenessPublishIdentity(completion, null, threadShell?.latestRunId),
+            ),
+          );
+          yield* schedulePublishConfirm(threadId);
+          return;
+        }
       }
     } else {
       publishConfirmDeadlines.delete(threadId);
@@ -900,6 +967,55 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       heartbeatDue && projectedState !== null
         ? { ...projectedState, updatedAt: DateTime.formatIso(yield* DateTime.now) }
         : projectedState;
+    const isExistingPublishedWait =
+      state !== null &&
+      isWaitingPhase(state.phase) &&
+      publishedWait !== undefined &&
+      publishedWait.identity === waitIdentity(state, snapshot.waitRequestId);
+    if (!isExistingPublishedWait) {
+      const idleDecision = yield* checkIdleGate(state?.phase);
+      if (idleDecision.action === "suppress-terminal") {
+        if (relayMayHoldRow) {
+          yield* publishState({
+            projectId: snapshot.projectId,
+            state: null,
+            reason: "idle-suppressed-clear",
+          }).pipe(withRelayClientTracing);
+        }
+        publishConfirmDeadlines.delete(threadId);
+        heldCompletions.delete(threadId);
+        heartbeatDueByWorkingThread.delete(threadId);
+        publishedWaitByThread.delete(threadId);
+        yield* cancelDeferredWaitingRecheck(threadId);
+        if (terminalKey !== null) {
+          suppressedTerminalIdentityByThread.set(threadId, terminalKey);
+        }
+        yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
+          new Map(publishedStates).set(threadId, CLEARED_PUBLISH_IDENTITY),
+        );
+        yield* setPendingRemoval(threadId, false);
+        yield* Effect.logDebug("agent activity terminal alert suppressed; host active", {
+          environmentId,
+          threadId,
+          statePhase: state?.phase ?? null,
+          clearedLiveCard: relayMayHoldRow,
+        });
+        return;
+      }
+      if (idleDecision.action === "suppress-waiting") {
+        publishConfirmDeadlines.delete(threadId);
+        heldCompletions.delete(threadId);
+        yield* scheduleDeferredWaitingRecheck(threadId, idleDecision.recheckDelayMs);
+        yield* Effect.logDebug("agent activity waiting alert deferred; host active", {
+          environmentId,
+          threadId,
+          statePhase: state?.phase ?? null,
+          recheckDelayMs: idleDecision.recheckDelayMs,
+        });
+        return;
+      }
+    }
+    yield* cancelDeferredWaitingRecheck(threadId);
     // The relay may keep a result even if its answer is lost, so the next run still clears it.
     if (isTerminalOrRemoved && state !== null) yield* setPendingRemoval(threadId, true);
     yield* publishState({
@@ -1165,6 +1281,33 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         unlinkedRetryDelayMs = Math.min(unlinkedRetryDelayMs * 2, 60_000);
       }
     }
+  });
+
+  scheduleDeferredWaitingRecheck = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    delayMs: number,
+  ) {
+    yield* cancelDeferredWaitingRecheck(threadId);
+    const generation = linkGeneration;
+    let timer: Fiber.Fiber<void> | undefined;
+    timer = yield* Effect.sleep(delayMs).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          if (deferredWaitingRechecks.get(threadId) === timer) {
+            deferredWaitingRechecks.delete(threadId);
+          }
+          return generation === linkGeneration ? worker.enqueue(threadId) : Effect.void;
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("deferred waiting alert recheck failed", {
+          threadId,
+          cause: Cause.pretty(cause),
+        }),
+      ),
+      Effect.forkIn(scope),
+    );
+    deferredWaitingRechecks.set(threadId, timer);
   });
 
   schedulePublishConfirm = (threadId) => {

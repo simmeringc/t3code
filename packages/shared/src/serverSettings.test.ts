@@ -789,6 +789,22 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
         .speechPostProcessingModelSelection,
     ).toBeNull();
   });
+
+  it("patches mobilePushIdleSeconds and mobilePushIdleScope cleanly", () => {
+    const updated = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      mobilePushIdleSeconds: 60,
+      mobilePushIdleScope: "completed-only",
+    });
+    expect(updated.mobilePushIdleSeconds).toBe(60);
+    expect(updated.mobilePushIdleScope).toBe("completed-only");
+
+    const reset = applyServerSettingsPatch(updated, {
+      mobilePushIdleSeconds: 0,
+      mobilePushIdleScope: "all",
+    });
+    expect(reset.mobilePushIdleSeconds).toBe(0);
+    expect(reset.mobilePushIdleScope).toBe("all");
+  });
 });
 
 describe("resolveReviewGuideModelSelection", () => {

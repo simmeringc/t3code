@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { MobilePushIdleSettings } from "./MobilePushIdleSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -588,6 +589,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt`In-app notifications`]
       : []),
+    ...(settings.mobilePushIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds
+      ? [gt`Mobile alerts when away`]
+      : []),
+    ...(settings.mobilePushIdleScope !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope
+      ? [gt`Mobile idle gate scope`]
+      : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt`Project Grouping`]
       : []),
@@ -825,6 +832,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
+      mobilePushIdleSeconds: DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds,
+      mobilePushIdleScope: DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       sharedPanelWidth: DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth,
@@ -1018,6 +1027,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <MobilePushIdleSettings />
         {isElectron ? (
           <SettingsRow
             {...setting("host-request-notifications")}

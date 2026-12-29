@@ -43,7 +43,9 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
+import * as HostIdleTime from "./HostIdleTime.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
 const SECOND_THREAD_ID = ThreadId.make("relay-thread-2");
@@ -172,6 +174,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
+    readonly serverSettings?: {
+      readonly mobilePushIdleSeconds?: number;
+      readonly mobilePushIdleScope?: "all" | "completed-only";
+    };
+    readonly readIdleSeconds?: (thresholdSeconds?: number) => Effect.Effect<number | null>;
   } = {},
 ) {
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -276,12 +283,25 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getById: () => Ref.get(currentProject).pipe(Effect.asSome),
   };
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
+  const layerOptionalIdle =
+    options.serverSettings === undefined && options.readIdleSeconds === undefined
+      ? Layer.empty
+      : Layer.mergeAll(
+          ServerSettings.layerTest(options.serverSettings ?? {}),
+          Layer.succeed(
+            HostIdleTime.HostIdleTime,
+            HostIdleTime.HostIdleTime.of({
+              readIdleSeconds: options.readIdleSeconds ?? (() => Effect.succeed(null)),
+            }),
+          ),
+        );
   const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
     Effect.provide(
       Layer.mergeAll(
         EnvironmentKeys.layer,
         ServerEnvironment.layerIdentity,
         FetchHttpClient.layer,
+        layerOptionalIdle,
       ).pipe(
         Layer.provideMerge(layerSecrets),
         Layer.provide(layerConfig),
@@ -1358,3 +1378,252 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
   }),
 );
+
+describe("computer-idle gate for mobile push alerts", () => {
+  it.effect(
+    "suppresses completed while active, dismisses Live Activity with null, and skips later repeats",
+    () =>
+      Effect.gen(function* () {
+        let idleSeconds: number | null = 12;
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "all" },
+          readIdleSeconds: () => Effect.succeed(idleSeconds),
+        });
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications.length, 1);
+        assert.equal(publications[0]?.state?.phase, "running");
+
+        const completedAt = DateTime.makeUnsafe("2026-09-04T12:00:05.000Z");
+        yield* Ref.set(
+          currentShell,
+          shell({
+            status: "completed",
+            latestRunId: RunId.make("run-1"),
+            latestRunCompletedAt: completedAt,
+            updatedAt: completedAt,
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        // Live Activity card cleared cleanly via null instead of alerting completed.
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase ?? null),
+          ["running", null],
+        );
+
+        // Even after the user later walks away and metadata changes (rename/model), the suppressed run does not re-alert.
+        idleSeconds = 120;
+        yield* Ref.set(
+          currentShell,
+          shell({
+            status: "completed",
+            title: "Auto-generated title",
+            latestRunId: RunId.make("run-1"),
+            latestRunCompletedAt: completedAt,
+            updatedAt: completedAt,
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        assert.equal(publications.length, 2);
+      }),
+  );
+
+  it.effect(
+    "sends completed normally when idle >= threshold, when reader returns null (fail-open), or when disabled (0)",
+    () =>
+      Effect.gen(function* () {
+        for (const scenario of [
+          { mobilePushIdleSeconds: 60, idleSeconds: 60 as number | null },
+          { mobilePushIdleSeconds: 60, idleSeconds: Number.POSITIVE_INFINITY as number | null },
+          { mobilePushIdleSeconds: 60, idleSeconds: null as number | null },
+          { mobilePushIdleSeconds: 0, idleSeconds: 0 as number | null },
+        ]) {
+          const { relay, currentShell, publications } = yield* makeTestRelay({
+            serverSettings: { mobilePushIdleSeconds: scenario.mobilePushIdleSeconds },
+            readIdleSeconds: () => Effect.succeed(scenario.idleSeconds),
+          });
+          yield* relay.publishThread(THREAD_ID);
+          yield* Ref.set(
+            currentShell,
+            shell({ status: "completed", latestRunId: RunId.make("r1") }),
+          );
+          yield* relay.publishThread(THREAD_ID);
+          yield* TestClock.adjust("5 seconds");
+          yield* relay.drain;
+          assert.deepEqual(
+            publications.map((publication) => publication.state?.phase ?? null),
+            ["running", "completed"],
+          );
+        }
+      }),
+  );
+
+  it.effect("lets blocking alerts break through when scope is completed-only", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "completed-only" },
+        readIdleSeconds: () => Effect.succeed(3),
+      });
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("req-approval"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["running", "waiting_for_approval"],
+      );
+    }),
+  );
+
+  it.effect(
+    "defers blocking waiting alerts while active and sends automatically when the user walks away",
+    () =>
+      Effect.gen(function* () {
+        let idleSeconds: number | null = 10;
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "all" },
+          readIdleSeconds: () => Effect.succeed(idleSeconds),
+        });
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications[0]?.state?.phase, "running");
+
+        yield* Ref.set(
+          currentShell,
+          shell({
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("req-walk-away"),
+              kind: "command",
+              createdAt: DateTime.makeUnsafe(NOW),
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        // Suppressed while active (10s < 60s), schedules re-check in 50s.
+        assert.equal(publications.length, 1);
+
+        // Still active when first re-check fires -> remains suppressed.
+        yield* TestClock.adjust("50 seconds");
+        yield* relay.drain;
+        assert.equal(publications.length, 1);
+
+        // User walks away -> next re-check fires and alerts phone.
+        idleSeconds = 65;
+        yield* TestClock.adjust("50 seconds");
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase ?? null),
+          ["running", "waiting_for_approval"],
+        );
+      }),
+  );
+
+  it.effect("cancels deferred waiting re-check once resolved at the desk", () =>
+    Effect.gen(function* () {
+      let idleSeconds: number | null = 5;
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "all" },
+        readIdleSeconds: () => Effect.succeed(idleSeconds),
+      });
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("req-desk"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(publications.length, 1);
+
+      // User approves at desk -> returns to running before timer expires.
+      yield* Ref.set(currentShell, shell({ status: "running", pendingRuntimeRequest: null }));
+      yield* relay.publishThread(THREAD_ID);
+
+      idleSeconds = 120;
+      yield* TestClock.adjust("2 minutes");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["running"],
+      );
+    }),
+  );
+
+  it.effect(
+    "preserves 4-minute Live Activity heartbeats after a desk-suppressed approval resumes running",
+    () =>
+      Effect.gen(function* () {
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "all" },
+          readIdleSeconds: () => Effect.succeed(5),
+        });
+        yield* relay.start();
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications.length, 1);
+
+        yield* Ref.set(
+          currentShell,
+          shell({
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("req-heartbeat"),
+              kind: "command",
+              createdAt: DateTime.makeUnsafe(NOW),
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications.length, 1);
+
+        yield* Ref.set(currentShell, shell({ status: "running", pendingRuntimeRequest: null }));
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications.length, 1);
+
+        yield* TestClock.adjust("4 minutes");
+        yield* relay.drain;
+        assert.equal(publications.length, 2);
+        assert.equal(publications[1]?.state?.phase, "running");
+      }),
+  );
+
+  it.effect(
+    "clears Live Activity without alerting when settled during 5s completion hold while active",
+    () =>
+      Effect.gen(function* () {
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "all" },
+          readIdleSeconds: () => Effect.succeed(4),
+        });
+        yield* relay.publishThread(THREAD_ID);
+        const completed = shell({ status: "completed", latestRunId: RunId.make("run-settled") });
+        yield* Ref.set(currentShell, completed);
+        yield* relay.publishThread(THREAD_ID);
+        // User settles the thread at the desk within the 5s hold.
+        yield* Ref.set(currentShell, {
+          ...completed,
+          settledOverride: "settled",
+          settledAt: DateTime.makeUnsafe(NOW),
+        });
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase ?? null),
+          ["running", null],
+        );
+      }),
+  );
+});

@@ -106,6 +106,21 @@ export const SidebarProjectGroupingMode = Schema.Literals([
 ]);
 export type SidebarProjectGroupingMode = typeof SidebarProjectGroupingMode.Type;
 const DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE: SidebarProjectGroupingMode = "repository";
+export const MIN_MOBILE_PUSH_IDLE_SECONDS = 0;
+export const MAX_MOBILE_PUSH_IDLE_SECONDS = 3_600;
+export const MobilePushIdleSeconds = Schema.Int.check(
+  Schema.isBetween({
+    minimum: MIN_MOBILE_PUSH_IDLE_SECONDS,
+    maximum: MAX_MOBILE_PUSH_IDLE_SECONDS,
+  }),
+);
+export type MobilePushIdleSeconds = typeof MobilePushIdleSeconds.Type;
+export const DEFAULT_MOBILE_PUSH_IDLE_SECONDS: MobilePushIdleSeconds = 0;
+
+export const MobilePushIdleScope = Schema.Literals(["all", "completed-only"]);
+export type MobilePushIdleScope = typeof MobilePushIdleScope.Type;
+export const DEFAULT_MOBILE_PUSH_IDLE_SCOPE: MobilePushIdleScope = "all";
+
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(
@@ -1676,6 +1691,14 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Holds an OS sleep inhibitor while any run is active; closing a laptop lid still sleeps it. */
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Suppress T3 Connect mobile push alerts while this computer has been idle fewer than N seconds (`0` = always notify). */
+  mobilePushIdleSeconds: MobilePushIdleSeconds.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_MOBILE_PUSH_IDLE_SECONDS)),
+  ),
+  /** Which T3 Connect mobile push alerts are gated while active at this computer. */
+  mobilePushIdleScope: MobilePushIdleScope.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_MOBILE_PUSH_IDLE_SCOPE)),
+  ),
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
   requireConnectDeviceApproval: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2498,6 +2521,8 @@ export const ServerSettingsPatch = Schema.Struct({
   autoUpdateProviders: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
+  mobilePushIdleSeconds: Schema.optionalKey(MobilePushIdleSeconds),
+  mobilePushIdleScope: Schema.optionalKey(MobilePushIdleScope),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
