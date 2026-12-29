@@ -2792,7 +2792,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
 
   const isContextDrag =
-    contextOnlyFolders || dragState?.contextDrag === true || dragState?.activeSection === "working";
+    (contextOnlyFolders && dragState?.activeSection !== "pinned") ||
+    dragState?.contextDrag === true ||
+    dragState?.activeSection === "working";
   const rowsAtRest = isContextDrag || dragState?.overHeader === true;
   const dragTargetSection = rowsAtRest ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
@@ -3109,7 +3111,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     contextDragKeyRef.current = activeKey;
-    contextOnlyDragRef.current = contextOnlyFolders || activeSection === "working";
+    contextOnlyDragRef.current =
+      (contextOnlyFolders && activeSection !== "pinned") || activeSection === "working";
     searchResultDragRef.current = false;
     listMotionRef.current?.suspend();
     const list = threadListRef.current;
@@ -3121,7 +3124,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       16;
     // dnd-kit compensates for the headers above the lifted row once, on pickup.
     dragScrollRef.current =
-      viewport && !contextOnlyFolders && activeSection !== "working" && !draggedGroup
+      viewport &&
+      (!contextOnlyFolders || activeSection === "pinned") &&
+      activeSection !== "working" &&
+      !draggedGroup
         ? {
             viewport,
             top: viewport.scrollTop,
@@ -3459,6 +3465,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (target === null) return null;
     const outline = outlinesById.get(activeKey);
     const listed = outline?.section ?? sectionByThreadKey.get(activeKey);
+    if (contextOnlyFolders && (listed !== "pinned" || target.section !== "pinned")) return null;
     if (outline) {
       const pinned = target.section === "pinned";
       const order = pinned ? target.pinnedOrder : target.activeOrder;
@@ -3801,7 +3808,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })().finally(movement.commit);
   };
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (contextOnlyFolders || dragState?.activeSection === "working") return;
+    if (
+      (contextOnlyFolders && dragState?.activeSection !== "pinned") ||
+      dragState?.activeSection === "working"
+    )
+      return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? (folderRows ? undefined : event.over?.id);
     if (overId !== undefined) commitDrop(String(event.active.id), String(overId));

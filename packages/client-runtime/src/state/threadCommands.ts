@@ -37,9 +37,7 @@ import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
   type StartThreadTurnInput,
-  type ThreadCommandInput,
   type UpdateThreadMetadataInput,
-  type VisitThreadInput,
   archiveThread,
   closeGuestShare,
   resolveGuestMessage,
@@ -338,13 +336,6 @@ export function createThreadEnvironmentAtoms<R, E>(
     input: { readonly threadId: ThreadId; readonly server: string; readonly noticeAt: number },
   ) =>
     mcpNoticeSignedInFamily(JSON.stringify([mcpSignInKey(environmentId, input), input.noticeAt]));
-  const withShellReceipt =
-    <I, A, E, R2>(execute: (input: I) => Effect.Effect<A, E, R2>) =>
-    (input: I, registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
-      withCommandDispatch(execute(input), (session) => ({
-        session,
-        history: registry.get(commandHistoryAtom(environmentId)),
-      }));
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
@@ -362,22 +353,8 @@ export function createThreadEnvironmentAtoms<R, E>(
     reorderPin: threadCommand("reorder-pin", reorderPinnedThread),
     setAutoSettle: threadCommand("set-auto-settle", setThreadAutoSettle),
     reorderActive: threadCommand("reorder-active", reorderActiveThread),
-    visit: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:visit",
-      execute: (input: VisitThreadInput, registry, environmentId) =>
-        withShellReceipt(visitThread)(input, registry, environmentId).pipe(
-          Effect.map(({ value }) => value),
-        ),
-      scheduler,
-    }),
-    markUnread: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:mark-unread",
-      execute: (input: ThreadCommandInput, registry, environmentId) =>
-        withShellReceipt(markThreadUnread)(input, registry, environmentId).pipe(
-          Effect.map(({ value }) => value),
-        ),
-      scheduler,
-    }),
+    visit: threadCommand("visit", visitThread),
+    markUnread: threadCommand("mark-unread", markThreadUnread),
     updateMetadata: threadCommand("update-metadata", updateThreadMetadata),
     linkPullRequest: threadCommand("link-pull-request", linkThreadPullRequest),
     unlinkPullRequest: threadCommand("unlink-pull-request", unlinkThreadPullRequest),

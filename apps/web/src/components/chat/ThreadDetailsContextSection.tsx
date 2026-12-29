@@ -5,6 +5,7 @@ import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { canDetachThreadProviderSession } from "@t3tools/client-runtime/state/thread-workflows";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import {
   THREAD_CONTEXT_SUMMARY_MAX_IDS,
@@ -39,6 +40,7 @@ import {
 } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useQuietThreadProjection } from "../../state/entities";
+import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadContextSummariesEnvironment } from "../../state/threadContextSummaries";
@@ -430,6 +432,7 @@ function MainContextRow({
 }
 
 function SubagentContextRow({
+  parentRef,
   environmentId,
   item,
   title,
@@ -442,6 +445,7 @@ function SubagentContextRow({
   onStop,
   interactiveProps,
 }: {
+  readonly parentRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
   readonly item: ContextSubagentItem;
   readonly title: string;
@@ -457,6 +461,13 @@ function SubagentContextRow({
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
+  const sideThreadTrigger = useSideThreadTrigger();
+  const linkedOpener = useLinkedThreadOpener(parentRef, item.subagent.remoteChild, title);
+  const effectiveInteractiveProps =
+    interactiveProps ??
+    (linkedOpener
+      ? sideThreadTrigger(linkedOpener.open, { panel: linkedOpener.mode === "linked" })
+      : undefined);
   const compactionCount = compactions?.count ?? 0;
   const compacting = item.isActive && compactions?.compacting === true;
   const { fill, tick, tone: usageTone, usedPercentOfLimit } = resolveContextMeter(usage);
@@ -479,7 +490,7 @@ function SubagentContextRow({
     compactionCount > 0
       ? gt`${{ value: baseAriaValue }}, compacted ${{ count: compactionCount }} times`
       : baseAriaValue;
-  const isInteractive = interactiveProps !== undefined;
+  const isInteractive = effectiveInteractiveProps !== undefined;
   const triggerClassName = cn(
     "flex w-full flex-col gap-1 rounded-lg px-2.5 py-1.5 text-left outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
     isInteractive
@@ -498,7 +509,7 @@ function SubagentContextRow({
                 type="button"
                 aria-label={gt`${{ label: title }} (${{ model: modelDisplay.shortLabel }}): ${{ value: ariaValue }}`}
                 className={triggerClassName}
-                {...interactiveProps}
+                {...effectiveInteractiveProps}
               />
             ) : (
               <div
@@ -586,7 +597,7 @@ function SubagentContextRow({
               hasElapsed ? <AgentElapsed environmentId={environmentId} agent={item.timing} /> : null
             }
             compactions={compactions}
-            footerHint={item.childThreadId ? gt`Click to open` : null}
+            footerHint={isInteractive ? gt`Click to open` : null}
           />
         </TooltipPopup>
       </Tooltip>
@@ -842,6 +853,7 @@ export function ThreadDetailsContextSection({
     return (
       <SubagentContextRow
         key={item.key}
+        parentRef={ref}
         environmentId={environmentId}
         item={item}
         title={item.title}

@@ -65,6 +65,7 @@ import {
   readThemePreference,
   useTheme,
 } from "../../hooks/useTheme";
+import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -489,6 +490,11 @@ export function useSettingsRestore(onRestored?: () => void) {
   } = useTheme();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const primarySettings = usePrimarySettings();
+  const updatePrimarySettings = useUpdatePrimarySettings();
+  const isMobilePushIdleDirty =
+    primarySettings.mobilePushIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds ||
+    primarySettings.mobilePushIdleScope !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope;
 
   const projectOrderDirty = useProjectOrderDirty();
   const isTextGenerationModelDirty = !Equal.equals(
@@ -589,10 +595,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt`In-app notifications`]
       : []),
-    ...(settings.mobilePushIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds
+    ...(primarySettings.mobilePushIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds
       ? [gt`Mobile alerts when away`]
       : []),
-    ...(settings.mobilePushIdleScope !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope
+    ...(primarySettings.mobilePushIdleScope !== DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope
       ? [gt`Mobile idle gate scope`]
       : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
@@ -832,8 +838,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
-      mobilePushIdleSeconds: DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds,
-      mobilePushIdleScope: DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       sharedPanelWidth: DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth,
@@ -914,6 +918,12 @@ export function useSettingsRestore(onRestored?: () => void) {
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     } satisfies ScopedSettingsPatch;
     clearManualProjectOrder((order) => updateSettings({ ...defaults, ...order }));
+    if (isMobilePushIdleDirty) {
+      updatePrimarySettings({
+        mobilePushIdleSeconds: DEFAULT_UNIFIED_SETTINGS.mobilePushIdleSeconds,
+        mobilePushIdleScope: DEFAULT_UNIFIED_SETTINGS.mobilePushIdleScope,
+      });
+    }
     setHiddenNavigationEntries([]);
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();

@@ -160,7 +160,7 @@ import {
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
+import { canContinueConversation, resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import { HandoffRow, PendingMergeBackRow } from "./chat/V2LifecycleRow";
 import {
   codexFeedbackMessage,
@@ -3224,6 +3224,17 @@ export default function ChatView(props: ChatViewProps) {
       entry.enabled &&
       entry.isAvailable,
   );
+  // After sending a handoff, activeProviderThread stays on the outgoing provider until the new run
+  // starts; hide its limit once no pre-send handoff preview is pending.
+  const contextWindowIsSelectedProviders =
+    activeProviderThread === undefined ||
+    !pendingHandoffSelectionUsable ||
+    pendingHandoffSelection == null ||
+    canContinueConversation(
+      activeProviderThread.providerInstanceId,
+      pendingHandoffSelection.instanceId,
+      providerStatuses,
+    );
   const { endpoints: pendingHandoff, row: pendingHandoffRow } = usePendingHandoffRow(
     environmentId,
     providerEnvironmentId,
@@ -5115,7 +5126,10 @@ export default function ChatView(props: ChatViewProps) {
                       null,
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
-                    contextWindow: activeContextWindow,
+                    contextWindow:
+                      pendingHandoff !== null || contextWindowIsSelectedProviders
+                        ? activeContextWindow
+                        : null,
                     pendingHandoff,
                     freshSessionPending,
                   }}

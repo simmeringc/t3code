@@ -42,6 +42,7 @@ import {
   RELAY_ISSUER_SECRET,
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
+import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
@@ -179,6 +180,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
       readonly mobilePushIdleScope?: "all" | "completed-only";
     };
     readonly readIdleSeconds?: (thresholdSeconds?: number) => Effect.Effect<number | null>;
+    readonly hostPowerMonitor?: HostPowerMonitor.HostPowerMonitor["Service"];
   } = {},
 ) {
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -295,6 +297,10 @@ const makeTestRelay = Effect.fnUntraced(function* (
             }),
           ),
         );
+  const layerHostPower =
+    options.hostPowerMonitor === undefined
+      ? Layer.empty
+      : Layer.succeed(HostPowerMonitor.HostPowerMonitor, options.hostPowerMonitor);
   const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -302,6 +308,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
         ServerEnvironment.layerIdentity,
         FetchHttpClient.layer,
         layerOptionalIdle,
+        layerHostPower,
       ).pipe(
         Layer.provideMerge(layerSecrets),
         Layer.provide(layerConfig),
@@ -1623,6 +1630,98 @@ describe("computer-idle gate for mobile push alerts", () => {
         assert.deepEqual(
           publications.map((publication) => publication.state?.phase ?? null),
           ["running", null],
+        );
+      }),
+  );
+
+  it.effect(
+    "wakes a deferred blocking alert immediately when the screen locks before the timer expires",
+    () =>
+      Effect.gen(function* () {
+        let idleSeconds: number | null = 5;
+        const hostPowerMonitor = yield* HostPowerMonitor.make();
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 300, mobilePushIdleScope: "all" },
+          readIdleSeconds: () => Effect.succeed(idleSeconds),
+          hostPowerMonitor,
+        });
+        yield* relay.start();
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications.length, 1);
+
+        yield* Ref.set(
+          currentShell,
+          shell({
+            pendingRuntimeRequest: {
+              id: RuntimeRequestId.make("req-lock-wake"),
+              kind: "command",
+              createdAt: DateTime.makeUnsafe(NOW),
+            },
+          }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        assert.equal(publications.length, 1);
+
+        // User locks the screen 5 seconds later (long before the 295s timer).
+        idleSeconds = null;
+        yield* hostPowerMonitor.report({
+          source: "electron-main",
+          idle: "true",
+          idleSeconds: null,
+          locked: "true",
+          suspended: false,
+          onBattery: "false",
+          lowPowerMode: "false",
+          thermalState: "nominal",
+          stale: false,
+          updatedAt: DateTime.makeUnsafe("2026-04-13T10:00:05.000Z"),
+        });
+        yield* Effect.yieldNow;
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase ?? null),
+          ["running", "waiting_for_approval"],
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps an active-desk completion suppressed if its silent clear fails transiently and retries after walk-away",
+    () =>
+      Effect.gen(function* () {
+        let idleSeconds: number | null = 4;
+        let clearFailedOnce = false;
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          serverSettings: { mobilePushIdleSeconds: 60, mobilePushIdleScope: "all" },
+          readIdleSeconds: () => Effect.succeed(idleSeconds),
+          respond: (count) => {
+            if (count === 2 && !clearFailedOnce) {
+              clearFailedOnce = true;
+              return new Response("unavailable", { status: 503 });
+            }
+            return Response.json({ ok: true, deliveries: [] });
+          },
+        });
+        yield* relay.publishThread(THREAD_ID);
+        yield* Ref.set(
+          currentShell,
+          shell({ status: "completed", latestRunId: RunId.make("run-503-clear") }),
+        );
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase ?? null),
+          ["running", null],
+        );
+
+        // User walks away before the retry fires -> retry must still clear silently, never push.
+        idleSeconds = 120;
+        yield* relay.publishThread(THREAD_ID);
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map((publication) => publication.state?.phase ?? null),
+          ["running", null, null],
         );
       }),
   );

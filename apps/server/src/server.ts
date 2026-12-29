@@ -822,7 +822,7 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer.pipe(
-    Layer.provide(HostIdleTime.layer.pipe(Layer.provide(layerHostPowerMonitor))),
+    Layer.provide(HostIdleTime.layer.pipe(Layer.provideMerge(layerHostPowerMonitor))),
   ),
   Layer.effectDiscard(
     Effect.gen(function* () {

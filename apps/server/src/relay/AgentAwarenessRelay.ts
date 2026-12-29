@@ -52,6 +52,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
+import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -479,6 +480,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const signingKey = yield* EnvironmentSigningKey;
   const serverSettingsOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const hostIdleTimeOpt = yield* Effect.serviceOption(HostIdleTime.HostIdleTime);
+  const hostPowerMonitorOpt = yield* Effect.serviceOption(HostPowerMonitor.HostPowerMonitor);
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
@@ -628,6 +630,16 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       discard: true,
     }),
   );
+  const wakeDeferredWaitingRechecks = Effect.suspend(() => {
+    const threadIds = [...deferredWaitingRechecks.keys()];
+    if (threadIds.length === 0) return Effect.void;
+    return Effect.forEach(
+      threadIds,
+      (threadId) =>
+        cancelDeferredWaitingRecheck(threadId).pipe(Effect.andThen(enqueueThreadPublish(threadId))),
+      { discard: true },
+    );
+  });
   let scheduleDeferredWaitingRecheck: (
     threadId: ThreadId,
     delayMs: number,
@@ -802,8 +814,20 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     );
     const terminalKey = suppressedTerminalKey(snapshot.state, threadShell?.latestRunId);
     if (terminalKey !== null && suppressedTerminalIdentityByThread.get(threadId) === terminalKey) {
+      if (relayMayHoldRow) {
+        yield* publishState({
+          projectId: snapshot.projectId,
+          state: null,
+          reason: "idle-suppressed-clear",
+        }).pipe(withRelayClientTracing);
+        yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
+          new Map(publishedStates).set(threadId, CLEARED_PUBLISH_IDENTITY),
+        );
+      }
       publishConfirmDeadlines.delete(threadId);
       heldCompletions.delete(threadId);
+      heartbeatDueByWorkingThread.delete(threadId);
+      publishedWaitByThread.delete(threadId);
       yield* cancelDeferredWaitingRecheck(threadId);
       yield* setPendingRemoval(threadId, false);
       return;
@@ -975,6 +999,11 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     if (!isExistingPublishedWait) {
       const idleDecision = yield* checkIdleGate(state?.phase);
       if (idleDecision.action === "suppress-terminal") {
+        // Record suppression before clearing so transient relay errors retry the silent clear
+        // instead of turning into a late completion/failure push after the user walks away.
+        if (terminalKey !== null) {
+          suppressedTerminalIdentityByThread.set(threadId, terminalKey);
+        }
         if (relayMayHoldRow) {
           yield* publishState({
             projectId: snapshot.projectId,
@@ -987,9 +1016,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         heartbeatDueByWorkingThread.delete(threadId);
         publishedWaitByThread.delete(threadId);
         yield* cancelDeferredWaitingRecheck(threadId);
-        if (terminalKey !== null) {
-          suppressedTerminalIdentityByThread.set(threadId, terminalKey);
-        }
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
           new Map(publishedStates).set(threadId, CLEARED_PUBLISH_IDENTITY),
         );
@@ -1385,6 +1411,15 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
           ),
         ),
       );
+      if (Option.isSome(hostPowerMonitorOpt)) {
+        yield* forkParked(
+          Stream.runForEach(hostPowerMonitorOpt.value.streamChanges, (power) =>
+            power.locked === "true" || power.suspended === true
+              ? wakeDeferredWaitingRechecks
+              : Effect.void,
+          ),
+        );
+      }
       const isForegroundItem = makeForegroundWorkTracker();
       yield* forkParked(
         Stream.runForEach(threads.streamReactorEvents("withTurnItems"), (event) => {
