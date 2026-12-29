@@ -171,10 +171,18 @@ const make = Effect.fn("desktop.environment.make")(function* (
     input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
-  const branding = resolveDesktopAppBranding({
+  const rawBranding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
   });
+  const isLocalT3Bundle =
+    input.isPackaged &&
+    !isDevelopment &&
+    input.platform === "darwin" &&
+    input.appPath.includes("/T3.app/");
+  const branding = isLocalT3Bundle
+    ? { ...rawBranding, baseName: "T3", displayName: "T3" }
+    : rawBranding;
   const displayName = branding.displayName;
   const stateDir = resolveDesktopStateDir({
     baseDir,

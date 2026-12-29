@@ -36,9 +36,16 @@ export const unmanagedUpdatePolicy: UpdatePolicy = {
   message: null,
 };
 
+const localCustomBuildUpdatePolicy: UpdatePolicy = {
+  mode: "off",
+  feedUrl: undefined,
+  allowNightly: false,
+  message: "Updates are managed by local custom builds.",
+};
+
 function resolveUpdatePolicy(document: ManagedPolicyDocument | undefined): UpdatePolicy {
   const updates = document?.limits?.updates;
-  if (document === undefined || updates === undefined) return unmanagedUpdatePolicy;
+  if (document === undefined || updates === undefined) return localCustomBuildUpdatePolicy;
   return {
     mode: updates.mode,
     feedUrl: updates.feedUrl,

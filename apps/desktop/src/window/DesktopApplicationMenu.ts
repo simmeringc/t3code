@@ -265,6 +265,9 @@ export const make = Effect.gen(function* () {
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
+    const addLocalProjectClick = () => {
+      runMenuEffect("project.addLocal", dispatchMenuAction("project.addLocal"));
+    };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
       _window: Electron.BaseWindow | undefined,
@@ -322,6 +325,11 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
+          {
+            label: "Add Local Project…",
+            click: addLocalProjectClick,
+          },
+          { type: "separator" as const },
           ...(environment.platform === "darwin"
             ? []
             : [
@@ -463,6 +471,11 @@ export const make = Effect.gen(function* () {
             click: zoomClick("out"),
           },
           { type: "separator" },
+          {
+            label: m(msg("Zen Mode")),
+            click: () =>
+              runMenuEffect("workspace.toggleZen", dispatchMenuAction("workspace.toggleZen")),
+          },
           { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },
         ],
       },
